@@ -18,5 +18,6 @@
 ## Description
 
 Removes each DIRECTORY, which must be empty -- `rm -r` is the command that
-deletes contents, and keeping the two apart is the point. Every DIRECTORY
+deletes contents, and keeping the two apart is the point. A file is
+refused, and so is a path that ends in `.` or `..`. Every DIRECTORY
 is attempted even after one fails; the exit status is then 1.

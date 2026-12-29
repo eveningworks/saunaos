@@ -4,16 +4,6 @@ Each entry of [bugs.md](bugs.md) longer than a line, in full, under a heading th
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
-### `rmdir .` REMOVES THE FOLDER IT IS RUN IN.
-
-`mkdir /tmp/q; cd /tmp/q; rmdir .` exits 0 and the folder is gone, with the
-shell still standing in it (measured 2026-12-28). POSIX: a last component of
-`.` is EINVAL, and Linux refuses it. The kernel joins the name to the working
-folder and collapses the `.` before anything looks at it, so the check belongs
-where the name is still as written -- `rmdir()` in tolibc, or the syscall.
-Found by `patch`'s review: removing `./f` went on to the folder. `patch` stops
-at `.` itself.
-
 ### A STACKED SEGMENTED ROW IN AN OPTIONS PAGE RUNS PAST ITS CARD'S RIGHT PADDING
 
 Seen 2026-12-19 while adding the Terminal's Bell (`terminal.ui`, Options > Shell and tabs) with the labels "Taskbar, when not looking", "Taskbar and a flash of the window" and "Off": the row stacked under its caption, and the segmented control, each segment as wide as the widest label (`snug` off), ran to x 1008 in a card whose inner edge is x 993 (a 971 px window at 1280x720). Shorter labels were shipped instead; the layout itself still lets a stacked control be wider than the card's inner width. Not yet traced to `uui_prefs` or `uui_setting_row`.
@@ -353,7 +343,3 @@ A process spawned from the RING-0 debug console leaks an unreapable zombie -- `s
 ### THE "CLOSED UNEXPECTEDLY" CARD CALLS A WINDOWS 3.x PROGRAM "DOS Prompt"
 
 **A Windows 3.x program that ends on a fault gets a card titled "DOS Prompt closed unexpectedly"** (2026-12-27, `/usr/share/w16/fault.exe` run from Retro Launcher, `w16_gui_test --only retro_round`; every run). The card's second line names the program right. toywm's `crash_notice.c` titles it from a desktop entry, and `/bin/w16` is the `Exec=` of `dosprompt.desktop` (and of the hidden `dosrun.desktop`), so every program w16 runs is taken for the DOS Prompt -- the likely cause, read from the code and not tested by a change. The program's own title or file name is what a person knows it by.
-
-### A NOTIFICATION'S SECOND LINE STARTS WITH A SPACE
-
-**A NOTIFICATION'S SECOND LINE STARTS WITH A SPACE** (2026-12-29, seen in the live session's card: "Files and settings are lost when the computer / is switched off."). `uui_label_wrap_next()` (`userland/libs/ui/uui_label.c`) skips leading spaces on ENTRY, so a caller that wraps every line never sees one, but the pointer it returns can be at the space it broke at. `utoast.c` draws that rest as it is, elided, for the second and last line; `uui_appcard.c` does the same but skips the spaces first. The fix is in the helper: return past the spaces, with a case in `tools/hostchecks/uitest/wrap_uitest.c`, and the app card's own loop goes.

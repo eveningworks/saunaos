@@ -11,6 +11,7 @@
 #include <stdlib.h>   // getcwd(NULL, 0) allocates
 #include "rt/sys.h"
 #include "syscall_abi.h"   // SYS_GETCRED
+#include "kpath.h"         // k_path_end_dots()
 
 ssize_t read(int fd, void *buf, size_t n)        { return (ssize_t)sys_read(fd, buf, n); }
 ssize_t write(int fd, const void *buf, size_t n) { return (ssize_t)sys_write(fd, buf, n); }
@@ -22,7 +23,17 @@ int   fsync(int fd)                 { return sys_fsync(fd); }
 int   fdatasync(int fd)             { return sys_fsync(fd); }
 int   unlink(const char *p)         { return sys_unlink(p); }
 int   link(const char *from, const char *to) { return sys_link(from, to); }
-int   rmdir(const char *p)          { return sys_unlink(p); }
+// SYS_UNLINK removes a file or an empty folder, and has "." collapsed by the
+// time it looks: what POSIX refuses is refused here.
+int   rmdir(const char *p) {
+    struct sys_stat st;
+    int dots = p ? k_path_end_dots(p) : 0;
+    if (dots) { errno = dots == 1 ? EINVAL : ENOTEMPTY; return -1; }
+    int e = errno;
+    if (p && sys_stat(p, &st) == 0 && !st.is_dir) { errno = ENOTDIR; return -1; }
+    errno = e;                                    // a stat that failed: unlink says why
+    return sys_unlink(p);
+}
 int   chdir(const char *p)          { return sys_chdir(p); }
 int   truncate(const char *p, off_t size) {
     if (size < 0) { errno = EINVAL; return -1; }

@@ -140,7 +140,6 @@ before writing a rate here, and before believing an old one.
 ## Seen once, cause never established
 
 - [ ] **`uitest_hostcheck.py --positive-control` FAILED 2 OF 2 RUNS on an UNCOVERED case** (2026-12-13) -- details in test-flakes-details.md
-- [ ] **`dos16_window_test`'s "a restored snapshot runs on by itself" READ A FRAME FROM BEFORE THE RESTORE, 1 OF 30 RUNS** (2026-12-29 at 4c9eb8697, the night's full run, then 5/5; the guest logs the restore; most likely the test, NOT proven for that run) -- details in test-flakes-details.md
 - [ ] **`dos16_window_test`'s SECOND OF TWO BACK-TO-BACK Escs LEFT DRIVES' MENU OPEN, 2 OF 31 RUNS** (2026-12-14 at e1f4d73e, 2026-12-21 at 120bf7be: the greyed check read `Mount None`; the test now waits on each Esc; whether a key is lost is NOT established) -- details in test-flakes-details.md
 - [ ] **`pins_gui_test`'s TWO UNPIN CHECKS FAILED TOGETHER ONCE IN A FULL `gui_regress.py`** (2026-12-04 at f22c9b6c: the menu opened, the pin stayed; 3/3 alone) -- details in test-flakes-details.md
 - [ ] **`sleep_test`'s "a 200ms sleep is not wildly long" failed once inside a full `preflight.sh`** (2026-12-01, 6c5ad8d4 plus the `sa_mask` change, which this test does not reach) -- details in test-flakes-details.md

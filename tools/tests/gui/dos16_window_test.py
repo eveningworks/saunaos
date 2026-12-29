@@ -1488,15 +1488,20 @@ def snapshot_runs_on(dbg, qmp, res, tmp):
         finally:
             qmp.key_up("ctrl")
         snap = poll(ticks, 5)                          # read once the file is there: after the take
-        on = snap is not None and poll(lambda: (v := ticks()) is not None and since(snap, v) >= 36, 15)
+        on = snap is not None and poll(lambda: (v := ticks()) is not None and since(snap, v) >= 72 and [v], 20)
+        live = on[0] if on else None                   # a count the program reached before the restore
         qmp.combo(["ctrl", "f6"])
         shown = poll(lambda: "snap-restore" in dbg.widgets(title), 10)
         qmp.send_key("ret")
         gone = poll(lambda: "snap-restore" not in dbg.widgets(title), 10)
-        back = poll(ticks, 3)                          # the first frame whose digits read: the overlay gone
-        # Back at the snapshot's count (give or take the moment between it and the shot), then on by a
-        # second's 18 ticks within 4 s, no key or pointer sent: a machine asleep for its 8 s stays put.
-        at_snap = None not in (pre, snap, back) and since(pre, back) < since(pre, snap) + 18
+        # The overlay leaves the widget list before the restored picture is drawn, so a frame can still
+        # show the paused program's count. A count never falls by itself: one below `live` is the restore.
+        # Then on by a second's 18 ticks within 4 s, no key or pointer sent: a machine asleep for its 8 s
+        # stays put.
+        back = None not in (pre, live) and poll(
+            lambda: (v := ticks()) is not None and since(pre, v) < since(pre, live) and [v], 10)
+        back = back[0] if back else None
+        at_snap = back is not None
         runs = back is not None and poll(lambda: (v := ticks()) is not None and 18 <= since(back, v) < 1000, 4)
         # Ctrl+F5's Ctrl went to the program before the F5; the snapshot must hold its release too, or the
         # restored program sees Ctrl held until it is pressed again (DOOM firing on).

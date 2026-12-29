@@ -332,7 +332,6 @@ static void draw_card(struct ugfx_surface *s, const struct uui_appcards *v, int 
         char line[160];
         const char *rest = uui_label_wrap_next(it->summary, sw, line, (int)sizeof line);
         ugfx_draw_string_clipped(s, x + p, sy, sw, line, UTHEME_TEXT, fill);
-        while (rest && *rest == ' ') rest++;
         if (rest && *rest) ugfx_draw_string_elided(s, x + p, sy + lh(), sw, rest, UTHEME_TEXT, fill);
     }
 

@@ -117,7 +117,7 @@ int uui_label_fit_wrap(struct uui_label *l, int max_rows);
 // One line of word-wrapping: copies the longest prefix of `src` that
 // fits in `max_w` pixels into `out` (at most `cap` bytes, always
 // NUL-terminated), breaking at the last SPACE rather than mid-word, and
-// returns where the next line starts.
+// returns where the next line starts: never at a space.
 //
 // IT ALWAYS CONSUMES AT LEAST ONE CHARACTER, including when a single
 // word is wider than the whole line -- such a word is broken where it

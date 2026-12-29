@@ -36,7 +36,7 @@ static int is_dir(const char *path) {
 }
 
 int main(void) {
-    utest_begin("fsposix_test", "the empty path, directory rename, link()", 0);
+    utest_begin("fsposix_test", "the empty path, directory rename, rmdir(), link()", 0);
     tmppath(base, sizeof base, TMP_PERSISTENT, "fsposix_test");
     mkdir(base, 0755);
 
@@ -79,6 +79,22 @@ int main(void) {
           access(at("empty/inside"), F_OK) == 0,
           "...and its contents moved with it");
     utest_check(rename(at("file"), at("file")) == 0, "a rename onto itself is a no-op");
+
+    // --- rmdir() removes a folder named by its name, and only a folder ---
+    mkdir(at("rm"), 0755);
+    touch(at("rmfile"));
+    errno = 0;
+    utest_check(rmdir(at("rmfile")) < 0 && errno == ENOTDIR && access(at("rmfile"), F_OK) == 0,
+          "rmdir() of a file is ENOTDIR, and the file stays");
+    unlink(at("rmfile"));
+    errno = 0;
+    utest_check(rmdir(at("rm/.")) < 0 && errno == EINVAL && is_dir(at("rm")),
+          "rmdir(\"rm/.\") is EINVAL, and the folder stays");
+    errno = 0;
+    utest_check(rmdir(at("rm/..")) < 0 && errno == ENOTEMPTY && is_dir(at("rm")), "rmdir(\"rm/..\") is ENOTEMPTY");
+    errno = 0;
+    utest_check(rmdir(at("nothere")) < 0 && errno == ENOENT, "rmdir() of nothing is ENOENT");
+    utest_check(rmdir(at("rm/")) == 0 && !is_dir(at("rm")), "rmdir(\"rm/\") removes it");
 
     // --- link() --------------------------------------------------------
     int r = link(at("file"), at("file2"));

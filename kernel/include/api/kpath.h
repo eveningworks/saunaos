@@ -102,6 +102,19 @@ int k_path_component_from_disk(char *name);
 // "/". Returns 1 on success, 0 if it wouldn't fit in `cap`.
 int k_path_dirname(const char *path, char *out, size_t cap);
 
+// The dots a path AS WRITTEN ends in: 1 for ".", 2 for "..", 0 for a name.
+// Asked before the path is resolved, which collapses them -- rmdir(".")
+// removed the folder it was run in.
+static inline int k_path_end_dots(const char *path) {
+    size_t e = 0;
+    while (path[e]) e++;
+    while (e && path[e - 1] == '/') e--;
+    size_t b = e;
+    while (b && path[b - 1] != '/') b--;
+    if (e - b == 1 && path[b] == '.') return 1;
+    return e - b == 2 && path[b] == '.' && path[b + 1] == '.' ? 2 : 0;
+}
+
 #ifdef __cplusplus
 }
 #endif

@@ -14,7 +14,9 @@
 #include "base/uargs.h"
 #include "base/cmd.h"
 #include "base/ufileop.h"
+#include "kpath.h"
 #include <errno.h>
+#include <stdio.h>
 
 static struct ufileop g_op;
 static int recursive, force;
@@ -50,6 +52,12 @@ int main(int argc, char **argv) {
 
     int failed = 0;
     for (int i = 0; i < a.argc; i++) {
+        // GNU's rule, -f or not: the folder one stands in is never what was meant.
+        if (k_path_end_dots(a.argv[i])) {
+            fprintf(stderr, "rm: refusing to remove '.' or '..': skipping '%s'\n", a.argv[i]);
+            failed = 1;
+            continue;
+        }
         struct errs e = { 0, 0 };
         struct ufileop_policy policy = { .on_error = on_error, .ctx = &e };
         if (ufileop_remove(a.argv[i], recursive, &g_op, &policy) != UFILEOP_OK &&

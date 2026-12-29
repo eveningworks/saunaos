@@ -49,6 +49,12 @@ int main(int argc, char **argv) {
     ok("it breaks at a word boundary",
        *next == '\0' || *next == ' ' || next[-1] == ' ' || src[0] == '\0', line);
     ok("it consumed something", next > src, "cursor did not move");
+    // A toast draws the rest as its second line without wrapping it again.
+    next = uui_label_wrap_next(src, ugfx_text_width("the quick"), line, sizeof line);
+    ok("a line ending exactly at a space holds the words before it", strcmp(line, "the quick") == 0, line);
+    ok("...and the rest starts on a word, not at the space", *next == 'b', next);
+    next = uui_label_wrap_next("short   ", ugfx_text_width("short"), line, sizeof line);
+    ok("spaces alone leave no second line", *next == '\0', next);
 
     // --- the whole string when it fits ---
     next = uui_label_wrap_next("short", wide, line, sizeof line);

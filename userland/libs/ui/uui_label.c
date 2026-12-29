@@ -121,7 +121,9 @@ static const char *wrap_line(const char *src, int max_w, char *out, int cap,
     // on a right-aligned or bordered draw later.
     while (take > 0 && out[take - 1] == ' ') take--;
     out[take] = '\0';
-    return src + (take > 0 ? take : fit);
+    const char *next = src + (take > 0 ? take : fit);
+    while (*next == ' ') next++;           // a caller may draw the rest as it is
+    return next;
 }
 
 const char *uui_label_wrap_next(const char *src, int max_w, char *out, int cap) {

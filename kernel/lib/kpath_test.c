@@ -156,3 +156,17 @@ KTEST("kpath", "the scratch sized for one letter resolves one letter") {
     KTEST_ASSERT(k_path_resolve("/", "f", b, sizeof b, &sc));
     KTEST_ASSERT(eq(b, "/f"));
 }
+
+KTEST("kpath", "the dots a path ends in are read as it was written") {
+    KTEST_ASSERT_EQ(k_path_end_dots("."), 1);
+    KTEST_ASSERT_EQ(k_path_end_dots("./"), 1);
+    KTEST_ASSERT_EQ(k_path_end_dots("/a/b/.//"), 1);
+    KTEST_ASSERT_EQ(k_path_end_dots(".."), 2);
+    KTEST_ASSERT_EQ(k_path_end_dots("a/../"), 2);
+    KTEST_ASSERT_EQ(k_path_end_dots("./a"), 0);
+    KTEST_ASSERT_EQ(k_path_end_dots(".a"), 0);
+    KTEST_ASSERT_EQ(k_path_end_dots("a."), 0);
+    KTEST_ASSERT_EQ(k_path_end_dots("..."), 0);
+    KTEST_ASSERT_EQ(k_path_end_dots("/"), 0);
+    KTEST_ASSERT_EQ(k_path_end_dots(""), 0);
+}

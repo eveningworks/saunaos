@@ -26,6 +26,9 @@ all succeeds. Any other failure -- a non-empty directory without `-r`,
 a read-only volume -- is still printed, and still fails. There is no
 prompt to suppress: `rm` never asks.
 
+A PATH that ends in `.` or `..` is refused, with or without `-f`, and the
+others are still removed.
+
 `-r` empties a tree from the leaves up and then removes each directory,
 because the kernel's `fs_delete()` refuses a non-empty directory —
 there is no recursive unlink behind it and there should not be. The walk
