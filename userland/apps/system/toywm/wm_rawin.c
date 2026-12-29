@@ -83,7 +83,7 @@ static int g_show_edge;
 // Motion coalesces only up to the next edge (wm_rawin_mouse()).
 // One more than a pump can deliver, since a full ring holds size - 1.
 #define WM_RAWIN_BTNS 64
-struct rawin_btn { uint8_t buttons, mods; int x, y; };
+struct rawin_btn { uint8_t buttons, mods; int x, y; unsigned at; };
 static struct rawin_btn g_btn_q[WM_RAWIN_BTNS];
 static int g_btn_head, g_btn_tail;
 // The newest mask SEEN, which is what a queued edge is compared against.
@@ -96,11 +96,18 @@ static uint8_t g_btn_latest;
 
 static uint8_t g_key_mods;
 
+// THE KEYS AND THE EDGES ARE ONE STREAM IN TWO QUEUES: `at` is each one's
+// place in it, and neither queue gives up its head while the other's is
+// older. The frame takes every key but one edge, so without it a click and
+// what was typed around it changed places under a slow frame -- the keys in
+// the field the click was leaving, or the last of a word in the new one.
+static unsigned g_at;
+
 static void btn_push(uint8_t mask, int x, int y) {
     int next = (g_btn_head + 1) % WM_RAWIN_BTNS;
     // Oldest out, so the releases survive -- wm_rawin.c's key rule.
     if (next == g_btn_tail) g_btn_tail = (g_btn_tail + 1) % WM_RAWIN_BTNS;
-    g_btn_q[g_btn_head] = (struct rawin_btn){ mask, g_key_mods, x, y };
+    g_btn_q[g_btn_head] = (struct rawin_btn){ mask, g_key_mods, x, y, g_at++ };
     g_btn_head = next;
 }
 
@@ -119,6 +126,7 @@ struct rawin_key {
     int     code;
     uint8_t mods;
     uint8_t down;
+    unsigned at;
 };
 static struct rawin_key g_keys[WM_RAWIN_KEYS];
 static int g_key_head, g_key_tail;
@@ -128,6 +136,13 @@ static int g_key_head, g_key_tail;
 // now" without consuming anything.
 static int g_wheel;
 
+// Which queue's head came first; 0 for an empty queue.
+static int key_is_next(void) {
+    return g_key_tail != g_key_head &&
+           (g_btn_tail == g_btn_head || wm_rawin_before(g_keys[g_key_tail].at, g_btn_q[g_btn_tail].at));
+}
+static int btn_is_next(void) { return g_btn_tail != g_btn_head && !key_is_next(); }
+
 static void key_push(int code, uint8_t mods, int down) {
     int next = (g_key_head + 1) % WM_RAWIN_KEYS;
     // Dropping the OLDEST keeps the most recent releases, which are the
@@ -136,6 +151,7 @@ static void key_push(int code, uint8_t mods, int down) {
     g_keys[g_key_head].code = code;
     g_keys[g_key_head].mods = mods;
     g_keys[g_key_head].down = (uint8_t)(down ? 1 : 0);
+    g_keys[g_key_head].at = g_at++;
     g_key_head = next;
 
     // WHAT IS HELD NOW, tracked from the MODIFIER KEYS' OWN transitions
@@ -250,7 +266,7 @@ void wm_rawin_pump(void) {
     // press and every release. A tap whose two edges arrived in one
     // pump takes two frames to play out, which is what makes it a
     // click rather than nothing at all.
-    if (g_btn_tail != g_btn_head) {
+    if (btn_is_next()) {
         const struct rawin_btn *e = &g_btn_q[g_btn_tail];
         g_buttons = e->buttons;
         g_show_x = e->x;
@@ -258,6 +274,10 @@ void wm_rawin_pump(void) {
         g_show_mods = e->mods;
         g_show_edge = 1;
         g_btn_tail = (g_btn_tail + 1) % WM_RAWIN_BTNS;
+    } else if (g_btn_tail != g_btn_head) {
+        // An edge waits for the keys typed before it, and the pointer
+        // stays with it: the newest position belongs after that edge.
+        g_show_edge = 0;
     } else {
         g_show_x = g_mx;
         g_show_y = g_my;
@@ -292,7 +312,7 @@ int wm_rawin_pending(void) {
 }
 
 int wm_rawin_take_key(uint8_t *out_mods, int *out_down) {
-    if (g_key_tail == g_key_head) {
+    if (!key_is_next()) {
         // The mods still answer, so a caller that asked for a key and
         // got none reads the same modifier state it would have read a
         // moment ago rather than zero.
@@ -309,7 +329,7 @@ int wm_rawin_take_key(uint8_t *out_mods, int *out_down) {
 
 uint8_t wm_rawin_mods_now(void) { return g_key_mods; }
 
-int wm_rawin_has_key(void) { return g_key_tail != g_key_head; }
+int wm_rawin_has_key(void) { return key_is_next(); }
 
 int wm_rawin_take_wheel(void) {
     int w = g_wheel;

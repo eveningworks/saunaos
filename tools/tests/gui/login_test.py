@@ -310,13 +310,9 @@ def dialog_widgets(dbg, title, want, timeout=8.0):
     return {n: (ox + r[0] + r[2] // 2, oy + r[1] + r[3] // 2) for n, r in found.items()}
 
 
-def click_in_dialog(dbg, d, name, title="Set password"):
-    """A click, then a SETTLED frame of the dialog: keys typed in the same
-    moment as a click on a field were lost, landing in neither field
-    (docs/roadmap/bugs.md) -- with the frame between, every one arrives."""
+def click_in_dialog(dbg, d, name):
     if name in d:
         dbg.input([f"click {d[name][0]} {d[name][1]}"])
-        dbg.window_settled(title)
     return name in d
 
 

@@ -1072,7 +1072,8 @@ say so. Read that line first when a check that parses `sh` output fails.
 WM times the gaps by the guest's clock and keeps a pressed button down
 through a `wait`. Two `gui key`s, or QMP's press and release around a
 host sleep, are timed by the host -- under load a tap is a hold and a
-0.3 s hold is nothing.
+0.3 s hold is nothing. Keys and clicks in one sequence arrive in the order
+written, with no `wait` between.
 
 
 ## The fast boot check, and CI

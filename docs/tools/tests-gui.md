@@ -3790,8 +3790,11 @@ runs first**: a `doom1.wad` with one
   button down moves the window WHILE THE REAL POINTER MOVES (an idle loop
   sleeps through the wait and would pass without the held-button
   re-delivery); a sequence ending with a button down, and a second while
-  one runs, refused. Seen red with the re-delivery and the waits each
-  disabled (`mutate.py`). In `gui_regress.py`.
+  one runs, refused; a word, a click at the line's start and a word in one
+  sequence land in that order in the file Notepad saves (a build from
+  before the rule wrote `xyzabc-` for `abc-xyz`). Seen red with the
+  re-delivery and the waits each disabled (`mutate.py`). In
+  `gui_regress.py`.
 - **`wait_test.py`** -- `gui wait`/`gui waited` and `gui sync TITLE`
   (`docs/design/gui-test-sync-design.md`): a window wait ends `done` only once
   the window has presented; a `--pid` that exits ends it `exited` at once,

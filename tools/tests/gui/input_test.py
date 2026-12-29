@@ -12,13 +12,17 @@ THE CHECKS, each one a broken version would fail:
   - a title-bar drag that WAITS with the button down, while the REAL pointer moves, still moves the
     window: the held button is re-delivered on every pass the real motion wakes (without that the loop
     reads the real mouse, button up, and the move after the wait is no drag);
-  - a sequence that ends with a button held is refused, and so is a second sequence while one runs.
+  - a sequence that ends with a button held is refused, and so is a second sequence while one runs;
+  - a click and the word around it arrive in the order given: typed, the caret clicked to the start of the
+    line, typed again -- a key that overtook the click lands in the wrong half of the text. The real
+    keyboard and mouse have their own queue under the same rule: wm_rawin_hostcheck.py.
 
   python3 tools/tests/gui/input_test.py [--instance N]
 """
 
 RUNNER = {
-    "covers": "`gui input`: a WM-timed tap vs hold (the switcher's own measure), a held drag across a wait, refusals",
+    "covers": "`gui input`: a WM-timed tap vs hold (the switcher's own measure), a held drag across a wait, refusals, keys and "
+              "a click in the order given",
 }
 
 import argparse
@@ -34,6 +38,34 @@ import port_guard                               # noqa: E402
 from harness import Results, poll               # noqa: E402
 
 KEY_ALT = 0xF798   # api/keyboard.h, as switcher_test.py names it
+KEY_END, CTRL_S = "0xF787", "0x13"
+ORDER = "/home/user/order.txt"
+
+
+def order_check(dbg, res):
+    """`xyz` at the end of a line, a click at its start, `abc` there -- one sequence with no waits, so all
+    of it is due in the same pass. The file Notepad saves says where each key landed."""
+    dbg.write_lines(ORDER, ["-"])
+    dbg.spawn(f"/bin/wm/apps/notepad {ORDER}", None)
+    title = os.path.basename(ORDER) + " - Notepad"
+    dbg.window_settled(title)
+    w = dbg.wait_widget(title, "toolbar") and dbg.window(title)
+
+    def laid_out():          # the text box, which is in the app's layout log alone: content-relative
+        for ln in reversed(dbg.logs("notepad: layout text ", clear=False)):
+            return [int(v) for v in ln.split("layout text ", 1)[1].split()[:4]]
+        return None
+
+    text = w and poll(laid_out, 10)
+    if not res.check("Notepad opens the line to type around", bool(text), f"window {w}, text box {text}"):
+        return
+    x, y = w["content"]["x"] + text[0] + 3, w["content"]["y"] + text[1] + 10
+    steps = [f"key {KEY_END}", *(f"key {c}" for c in "xyz"), f"click {x} {y}", *(f"key {c}" for c in "abc")]
+    ran = poll(lambda: dbg.input(steps) or None, 10)     # refused while the last check's sequence still runs
+    dbg.key(CTRL_S)
+    got = poll(lambda: (lambda t: t if "-\n" not in t else None)(dbg.as_user(f"cat {ORDER}")), 10)
+    res.check("a word, a click and a word typed in one moment land in that order", "abc-xyz" in (got or ""),
+              f"ran={ran}, the line reads {(got or dbg.as_user(f'cat {ORDER}')).strip()!r}, want 'abc-xyz'")
 
 
 def main():
@@ -102,6 +134,7 @@ def main():
         dbg.send(f"gui input wait 3000; move {x} {y + 200}")   # harmless when it lands
         busy = dbg.send("gui input tap b")
         res.check("a second sequence while one runs is refused", "still running" in busy, busy.strip())
+        order_check(dbg, res)
     finally:
         dbg.close()
     return res.finish("input_test")

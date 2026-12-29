@@ -9,9 +9,10 @@
 // Synthetic input queue
 // ---------------------------------------------------------------------
 
-struct inject_event { int x, y; uint8_t buttons; };
+struct inject_event { int x, y; uint8_t buttons; unsigned at; };
 static struct inject_event g_inject[INJECT_MAX];
 static int g_inject_head = 0, g_inject_tail = 0;
+static unsigned g_at;   // the next event's place in the order: wm_rawin.c's rule, for these two queues
 
 #define KEY_INJECT_MAX 32
 static int g_keys[KEY_INJECT_MAX];
@@ -21,6 +22,7 @@ static int g_keys[KEY_INJECT_MAX];
 // test that at all.
 static uint8_t g_key_down[KEY_INJECT_MAX];
 static uint8_t g_key_mods[KEY_INJECT_MAX]; // KEY_MOD_* bits, parallel to g_keys
+static unsigned g_key_at[KEY_INJECT_MAX];
 static int g_keys_head = 0, g_keys_tail = 0;
 
 static int g_wheel[KEY_INJECT_MAX];
@@ -49,6 +51,7 @@ int inject_push(int x, int y, uint8_t buttons) {
     g_inject[g_inject_tail].x = x;
     g_inject[g_inject_tail].y = y;
     g_inject[g_inject_tail].buttons = buttons;
+    g_inject[g_inject_tail].at = g_at++;
     g_inject_tail = next;
     return 1;
 }
@@ -59,6 +62,7 @@ int key_push(int code, uint8_t mods, int down) {
     g_keys[g_keys_tail] = code;
     g_key_mods[g_keys_tail] = mods;
     g_key_down[g_keys_tail] = (uint8_t)down;
+    g_key_at[g_keys_tail] = g_at++;
     g_keys_tail = next;
     return 1;
 }
@@ -145,6 +149,7 @@ void wm_debug_mark_input(void) { g_taken_ns = sys_monotonic_ns(); }
 // Where the last injected event went, for `gui sync`: the REAL pointer, which
 // it asks about otherwise, never moved there. Taken once.
 static int g_last_x, g_last_y, g_last_new;
+static uint8_t g_last_buttons;
 
 int wm_debug_injected_at(int *x, int *y) {
     if (!g_last_new) return 0;
@@ -154,16 +159,30 @@ int wm_debug_injected_at(int *x, int *y) {
     return 1;
 }
 
+// The next key was queued before the next pointer event.
+static int key_is_next(void) {
+    return g_keys_head != g_keys_tail &&
+           (g_inject_head == g_inject_tail || wm_rawin_before(g_key_at[g_keys_head], g_inject[g_inject_head].at));
+}
+
 int wm_debug_next_input(int *out_x, int *out_y, uint8_t *out_buttons) {
     seq_feed();
     if (g_inject_head == g_inject_tail)
         return paced_next(out_x, out_y, out_buttons) || seq_held(out_x, out_y, out_buttons);
+    if (key_is_next()) {
+        // This pass is the key's. A button already down stays down for it,
+        // as in seq_held(): the real mouse's is up.
+        if (!g_last_buttons) return 0;
+        *out_x = g_last_x; *out_y = g_last_y; *out_buttons = g_last_buttons;
+        return 1;
+    }
     *out_x = g_inject[g_inject_head].x;
     *out_y = g_inject[g_inject_head].y;
     *out_buttons = g_inject[g_inject_head].buttons;
     g_inject_head = (g_inject_head + 1) % INJECT_MAX;
     g_last_x = *out_x;
     g_last_y = *out_y;
+    g_last_buttons = *out_buttons;
     g_last_new = 1;
     g_taken_ns = sys_monotonic_ns();
     return 1;
@@ -204,7 +223,7 @@ int wm_debug_next_key_mods(uint8_t *out_mods) {
 
 int wm_debug_next_key_full(uint8_t *out_mods, int *out_down) {
     seq_feed();
-    if (g_keys_head == g_keys_tail) return 0;
+    if (!key_is_next()) return 0;
     int k = g_keys[g_keys_head];
     if (out_mods) *out_mods = g_key_mods[g_keys_head];
     if (out_down) *out_down = g_key_down[g_keys_head];

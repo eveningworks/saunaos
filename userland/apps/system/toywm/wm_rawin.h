@@ -42,8 +42,14 @@ void wm_rawin_warp(int *x, int *y);
 // changed too. A dropped PRESS is a keystroke the user repeats; a
 // dropped RELEASE is a key the client believes is held down forever,
 // which in a game is a player who will not stop walking.
+//
+// -1 too while a button edge OLDER than the next key waits for its frame:
+// keys and clicks reach the windows in the order they happened.
 int wm_rawin_take_key(uint8_t *out_mods, int *out_down);
-int wm_rawin_has_key(void);   // a key is queued -- wm.c drains them all a frame
+int wm_rawin_has_key(void);   // one can be taken now -- wm.c drains them all a frame
+
+// `a` was numbered before `b`, on a counter that may wrap.
+static inline int wm_rawin_before(unsigned a, unsigned b) { return (int)(a - b) < 0; }
 
 // The modifiers as of the last key. Replaces keyboard_mods_now() for
 // the one caller that wants modifiers without consuming a key

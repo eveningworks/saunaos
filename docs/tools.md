@@ -578,6 +578,7 @@ Full entries: [`docs/tools/hostchecks.md`](tools/hostchecks.md).
 - `uwmf_hostcheck.py` -- Check lib/uwmf's metafile decoder against an independent writer, and against hostile files
 - `w16_hostcheck.py` -- Check w16's NE parser against a second reader, and against hostile files
 - `winfnt_hostcheck.py` -- Check userland/libs/media/winfnt.c against FreeType's winfnt driver, on the HOST
+- `wm_rawin_hostcheck.py` -- Keys and clicks reach the windows in the order they happened (toywm's wm_rawin.c), on the HOST
 
 ### `tools/checks/` -- static rules over the source, all in preflight
 

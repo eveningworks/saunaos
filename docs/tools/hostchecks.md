@@ -1495,6 +1495,14 @@ the rest in the sweep. Each stays a standalone script with its own
   warm one, a short one before a rate change; a stop is silent within
   75 ms, and a card that refuses to start is not asked on every pass.
   `--positive-control` breaks eight things, one each (all red). Needs gcc; under a second.
+- **`wm_rawin_hostcheck.py`** -- the compositor's own input queues
+  (`toywm/wm_rawin.c`), the real file under a model of `wm.c`'s frame: keys
+  and button edges come out in the order they went in, each edge where it
+  happened, the pointer never past an edge still waiting, and the queues
+  empty. Five named cases (a click then a word, a word then a click...) and
+  20,000 random streams cut into random frames, since a guest cannot be made
+  to have a slow frame on demand. `--positive-control` breaks three things,
+  one each (all red). Needs gcc; under a second.
 - **`cpu16_hostcheck.py`** -- w16's 16-bit CPU interpreter
   (`userland/utils/w16/cpu16.c`) against THE HOST'S OWN CPU, and its JIT
   (`jit16*.c`) against the interpreter. THE JIT'S MODES, `32 jit` and
