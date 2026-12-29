@@ -97,6 +97,8 @@
 #define LBN_SELCHANGE     1
 #define LBN_DBLCLK        2
 #define CBN_SELCHANGE     1
+#define CBN_CLOSEUP       8
+#define CB_SHOWDROPDOWN   (WM_USER + 15)
 #define EN_CHANGE         0x0300
 #define MB_YESNO          0x0004
 #define MB_ICONEXCLAMATION 0x0030
@@ -177,6 +179,16 @@ static char *get_text(struct w16 *w, struct w16_wnd *c) {
 }
 
 static struct w16_wnd *item(struct w16 *w, struct w16_wnd *d, uint16_t id) { return w16_dlg_item(w, d->hwnd, id); }
+
+// Enter with a combo box's list open is the dialog's OK, and shuts the list instead, as 3.11's Open
+// dialog did (a template's drop-down in the Font dialog the same, not compared). 1 when it did.
+static int list_shut(struct w16 *w, struct w16_wnd *d) {
+    struct w16_wnd *f = w16_wnd_get(w, w->focus), *box = f ? w16_combo_of_edit(w, f) : 0;
+    if (box) f = box;
+    if (!f || f->parent != d->hwnd || !w16_combo_open(w, f)) return 0;
+    w16_send(w, f->hwnd, CB_SHOWDROPDOWN, 0, 0);
+    return 1;
+}
 
 // A control of a dialog not shown yet, hidden.
 static void hide(struct w16 *w, struct w16_wnd *x) {
@@ -557,7 +569,9 @@ static int ofn_proc(struct w16 *w, struct w16_wnd *d, uint16_t msg, uint16_t wp,
     if (msg != WM_COMMAND) return 0;
     uint16_t code = (uint16_t)(lp >> 16);
     switch (wp) {
-    case IDOK: ok(w, d); return 1;
+    case IDOK:
+        if (!list_shut(w, d)) ok(w, d);
+        return 1;
     case IDCANCEL: d->result = 0; d->ended = 1; return 1;
     case PSH_HELP: {                             // the owner hears it, as COMMDLG's HELPMSGSTRING
         uint16_t m = w16_atom_add(w, "commdlg_help");
@@ -582,18 +596,20 @@ static int ofn_proc(struct w16 *w, struct w16_wnd *d, uint16_t msg, uint16_t wp,
         }
         return 1;
     case CMB1:
-        if (code == CBN_SELCHANGE) {
-            struct w16_wnd *c = item(w, d, CMB1), *l = c ? w16_combo_list(w, c) : 0;
+        // Taken once the list is shut; the same type again brings its filter back over a typed one, as on
+        // 3.11 (the same drive again, below, leaves the folder).
+        if (code == CBN_SELCHANGE || code == CBN_CLOSEUP) {
+            struct w16_wnd *c = item(w, d, CMB1), *l = c && !w16_combo_open(w, c) ? w16_combo_list(w, c) : 0;
             int i = l ? (int16_t)w16_send(w, l->hwnd, LB_GETCURSEL, 0, 0) : -1;
-            if (i >= 0) set_type(w, d, i);
+            if (i >= 0 && (i != o->type || code == CBN_CLOSEUP)) set_type(w, d, i);
         }
         return 1;
     case CMB2:
-        if (code == CBN_SELCHANGE) {
-            struct w16_wnd *c = item(w, d, CMB2), *l = c ? w16_combo_list(w, c) : 0;
+        if (code == CBN_SELCHANGE || code == CBN_CLOSEUP) {
+            struct w16_wnd *c = item(w, d, CMB2), *l = c && !w16_combo_open(w, c) ? w16_combo_list(w, c) : 0;
             int i = l ? (int16_t)w16_send(w, l->hwnd, LB_GETCURSEL, 0, 0) : -1;
             const char *t = l ? w16_listbox_text(l, i) : 0;
-            if (t) {
+            if (t && (t[0] & ~0x20) != (o->dir[0] & ~0x20)) {
                 char root[4] = { t[0], ':', '\\', 0 };
                 chdir_to(w, d, root);
             }
@@ -1236,7 +1252,7 @@ static int cf_proc(struct w16 *w, struct w16_wnd *d, uint16_t msg, uint16_t wp, 
     uint16_t code = (uint16_t)(lp >> 16);
     switch (wp) {
     case IDOK:
-        if (cf_ok(w, d)) { d->result = 1; d->ended = 1; }
+        if (!list_shut(w, d) && cf_ok(w, d)) { d->result = 1; d->ended = 1; }
         return 1;
     case IDCANCEL: d->result = 0; d->ended = 1; return 1;
     case PSH_HELP: {

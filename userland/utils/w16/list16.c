@@ -115,6 +115,8 @@
 #define CBN_CLOSEUP      8
 #define CBN_SELENDOK     9
 #define CBN_SELENDCANCEL 10
+#define EN_SETFOCUS      0x0100
+#define EN_KILLFOCUS     0x0200
 #define EN_CHANGE        0x0300
 #define EM_SETSEL        (WM_USER + 1)
 #define SB_LINEUP        0
@@ -124,6 +126,7 @@
 #define SB_THUMBPOSITION 4
 #define SB_THUMBTRACK    5
 #define LIST_ID          1000         // a combo box's list's id
+#define EDIT_ID          1001         // ...and its edit's
 
 // --- LISTBOX -----------------------------------------------------------------------
 
@@ -141,6 +144,7 @@ struct listbox {
     int focused, captured;
     int folders;                      // w16_listbox_folders()
     uint16_t combo;                   // a combo box's list: the box hears its notifications
+    int from;                         // ...the selection the mouse's press found, back when it lets go outside
     int owner, strings;               // owner-drawn; and keeping strings (else an item is its data)
     int oh;                           // an owner-drawn row's height, from WM_MEASUREITEM; 0 otherwise
     int variable;                     // LBS_OWNERDRAWVARIABLE: each item its own height, measured as added
@@ -451,13 +455,14 @@ static void paint_listbox(struct w16 *w, struct w16_wnd *x, struct ugfx_surface 
         int y = oy + (i - l->top) * ih, tx = ox + 2;
         int sel = is_sel(l, i);
         tx += item_icon(s, l, i, tx, y, ih);
-        // A plain list's selection and focus span the row, as 3.11's; the folder lists (owner-drawn
-        // in COMMDLG) light only the name.
-        int tw = ugfx_text_width(l->it[i].text);
-        int hx = l->folders ? tx - 1 : ox, hw = l->folders ? (tw + 2 < ox + x->cw - tx + 1 ? tw + 2 : ox + x->cw - tx + 1) : x->cw;
+        // A list's selection and focus span the row, as 3.11's -- under the picture too in a combo
+        // box's; the folder list (owner-drawn in COMMDLG) lights only the name.
+        int name = l->folders && !l->combo, tw = ugfx_text_width(l->it[i].text);
+        int hx = name ? tx - 1 : ox, hw = name ? (tw + 2 < ox + x->cw - tx + 1 ? tw + 2 : ox + x->cw - tx + 1) : x->cw;
         if (sel) ugfx_fill_rect(s, hx, y, hw, ih, navy);
+        if (sel && !name) item_icon(s, l, i, ox + 2, y, ih);
         ugfx_draw_string_clipped(s, tx, y, ox + x->cw - tx, l->it[i].text, sel ? white : ink, UGFX_TRANSPARENT);
-        if (l->focused && i == l->caret) w16_draw_focus(s, hx, y, l->folders ? (tw + 2 < x->cw ? tw + 2 : x->cw - 2) : hw, ih);
+        if (l->focused && i == l->caret) w16_draw_focus(s, hx, y, name ? (tw + 2 < x->cw ? tw + 2 : x->cw - 2) : hw, ih);
     }
 }
 
@@ -803,6 +808,7 @@ uint32_t w16_listbox_proc(struct w16 *w, struct w16_wnd *x, uint16_t msg, uint16
             return 0;
         }
         if (!l->combo) w16_set_focus(w, x->hwnd);
+        l->from = l->sel;
         l->captured = 1;
         lb_capture(w, x->hwnd);
         if (l->multi) lb_multi_click(w, x, l, lb_index_at(x, l, my), wp);
@@ -811,23 +817,30 @@ uint32_t w16_listbox_proc(struct w16 *w, struct w16_wnd *x, uint16_t msg, uint16
         return 0;
     }
     case WM_MOUSEMOVE:
-        if (l->captured || (l->combo && (wp & 1))) {
-            int16_t my = (int16_t)(lp >> 16);
+        if (l->combo && !l->captured && (wp & 1) && w->capture == x->hwnd) {   // slid in from the box's arrow: a press now
+            if ((int16_t)lp < 0 || (int16_t)(lp >> 16) < 0 || (int16_t)lp >= x->cw || (int16_t)(lp >> 16) >= x->ch) return 0;
+            l->from = l->sel;
+            l->captured = 1;
+            lb_select(w, x, l, -1, 1);
+        } else if (l->captured) {
+            int16_t mx = (int16_t)lp, my = (int16_t)(lp >> 16);
             int i = lb_index_at(x, l, my);
             if (my < 0 && l->top > 0) lb_scroll_to(w, x, l, l->top - 1);
             if (my >= x->ch) lb_scroll_to(w, x, l, l->top + 1);
+            if (l->combo && (mx < 0 || mx >= x->cw)) i = -1;   // beside the list: nothing lit
             if (l->multi) lb_multi_drag(w, x, l, i);
             else lb_select(w, x, l, i, 1);
         }
         return 0;
     case WM_LBUTTONUP:
         if (l->captured) {
+            int16_t mx = (int16_t)lp, my = (int16_t)(lp >> 16);
+            if (l->combo && (mx < 0 || my < 0 || mx >= x->cw || my >= x->ch)) lb_select(w, x, l, l->from, 1);
             l->captured = 0;
             // A drop-down's list keeps the capture until it shuts; a simple box's never shuts.
             struct w16_wnd *box = l->combo ? w16_wnd_get(w, l->combo) : 0;
             if (!l->combo || (box && (box->style & 3) == CBS_SIMPLE)) lb_capture(w, 0);
-            int16_t mx = (int16_t)lp, my = (int16_t)(lp >> 16);
-            if (l->combo && mx >= 0 && my >= 0 && mx < x->cw && my < x->ch) lb_notify(w, x, l, LBN_PICKED);
+            if (l->combo) lb_notify(w, x, l, LBN_PICKED);   // let go outside too: the old choice, told again
         }
         return 0;
     case WM_KEYDOWN: {
@@ -888,7 +901,8 @@ uint32_t w16_listbox_proc(struct w16 *w, struct w16_wnd *x, uint16_t msg, uint16
 
 struct combo {
     uint16_t list, edit;
-    int dropped, sel_before, focused;
+    int dropped, focused;
+    int filling;                      // its edit takes the list's text: no CBN_EDITCHANGE, as on 3.11
     int open_h;                       // its height open: the template's
     int oh;                           // owner-drawn: the shut box's item height, from WM_MEASUREITEM
 };
@@ -918,22 +932,25 @@ static void cb_show_text(struct w16 *w, struct w16_wnd *x, struct combo *c) {
     uint16_t at = w16_sys_push(w, (unsigned)n + 1);
     if (w->cpu.fault) return;
     memcpy(w->sysmem + at, t, n + 1);
-    w16_send(w, e->hwnd, WM_SETTEXT, 0, (uint32_t)w->sysdata << 16 | at);
+    uint16_t h = e->hwnd, box = x->hwnd;
+    c->filling = 1;
+    w16_send(w, h, WM_SETTEXT, 0, (uint32_t)w->sysdata << 16 | at);
     w16_sys_pop(w, at);
-    w16_send(w, e->hwnd, EM_SETSEL, 0, 0xFFFF0000u);
+    if ((x = w16_wnd_get(w, box)) && cb_of(x)) cb_of(x)->filling = 0;
+    w16_send(w, h, EM_SETSEL, 0, 0xFFFF0000u);
 }
 
-static void drop(struct w16 *w, struct w16_wnd *x, struct combo *c, int open) {
-    struct w16_wnd *l = cb_list(w, c);
-    if (!l || cb_type(x) == CBS_SIMPLE || open == c->dropped) return;
-    if (open) w16_notify(w, x, CBN_DROPDOWN);
-    // Below the box when it fits in the parent, else above it, as Windows
-    // opened one near the screen's foot.
-    struct w16_wnd *p = w16_wnd_get(w, x->parent);
-    if (open && p) {
-        int below = x->y + x->h, ny = below + l->h <= p->ch || x->y - l->h < 0 ? below : x->y - l->h;
-        if (ny != l->y) w16_wnd_set_geometry(w, l, l->x, ny, l->w, l->h);
-    }
+// WHAT A BOX TELLS ITS DIALOG, and in which order, is 3.11's as samples/cbnotify.asm read it there:
+// opened, CBN_DROPDOWN; shut, CBN_SELENDOK or CBN_SELENDCANCEL while the list still stands, then
+// CBN_CLOSEUP. A notification may destroy the box: 0 then, and `x` and its combo are gone.
+static int cb_say(struct w16 *w, uint16_t hwnd, uint16_t code) {
+    struct w16_wnd *x = w16_wnd_get(w, hwnd);
+    if (x) w16_notify(w, x, code);
+    x = w16_wnd_get(w, hwnd);
+    return x && cb_of(x);
+}
+
+static void show_list(struct w16 *w, struct w16_wnd *x, struct combo *c, struct w16_wnd *l, int open) {
     pthread_mutex_lock(&w->lock);
     c->dropped = open;
     l->visible = open;
@@ -942,11 +959,57 @@ static void drop(struct w16 *w, struct w16_wnd *x, struct combo *c, int open) {
     w->capture = open ? l->hwnd : (w->capture == l->hwnd ? 0 : w->capture);
     pthread_mutex_unlock(&w->lock);
     struct listbox *lb = lb_of(l);
-    if (open && lb) { c->sel_before = lb->sel; lb->captured = 0; lb_show(w, l, lb, lb->sel); }
+    if (lb && lb->captured && lb->sel < 0) lb_select(w, l, lb, lb->from, 1);   // shut under a held button
+    if (lb) lb->captured = 0;
+    if (open && lb) lb_show(w, l, lb, lb->sel);
     if (open) w16_invalidate(w, l, 1);
     else w16_invalidate(w, w16_wnd_get(w, x->parent), 1);
     w16_invalidate(w, x, 0);
-    if (!open) w16_notify(w, x, CBN_CLOSEUP);
+}
+
+static void cb_open(struct w16 *w, uint16_t hwnd) {
+    struct w16_wnd *x = w16_wnd_get(w, hwnd);
+    if (!x || !cb_of(x) || cb_type(x) == CBS_SIMPLE || cb_of(x)->dropped) return;
+    if (!cb_say(w, hwnd, CBN_DROPDOWN)) return;
+    x = w16_wnd_get(w, hwnd);
+    struct combo *c = cb_of(x);
+    struct w16_wnd *l = cb_list(w, c), *p = w16_wnd_get(w, x->parent);
+    if (!l || c->dropped) return;
+    // Below the box, over its bottom border, when it fits in the parent, else above it, as Windows
+    // opened one near the screen's foot.
+    if (p) {
+        int below = x->y + x->h - 1, ny = below + l->h <= p->ch || x->y - l->h < 0 ? below : x->y - l->h;
+        if (ny != l->y) w16_wnd_set_geometry(w, l, l->x, ny, l->w, l->h);
+    }
+    show_list(w, x, c, l, 1);
+}
+
+// Shut, its choice kept (`how` CBN_SELENDOK) or not (CBN_SELENDCANCEL, which puts nothing back: 3.11's
+// did not). 0 when the box is gone after it.
+static int cb_shut(struct w16 *w, uint16_t hwnd, uint16_t how) {
+    struct w16_wnd *x = w16_wnd_get(w, hwnd);
+    if (!x || !cb_of(x)) return 0;
+    if (!cb_of(x)->dropped && cb_type(x) != CBS_SIMPLE) return 1;
+    if (!cb_say(w, hwnd, how)) return 0;         // a simple box, always open, says this much
+    x = w16_wnd_get(w, hwnd);
+    struct combo *c = cb_of(x);
+    struct w16_wnd *l = cb_list(w, c);
+    if (!l || !c->dropped) return 1;
+    show_list(w, x, c, l, 0);
+    return cb_say(w, hwnd, CBN_CLOSEUP);
+}
+
+static void cb_toggle(struct w16 *w, struct w16_wnd *x) {
+    if (cb_of(x)->dropped) cb_shut(w, x->hwnd, CBN_SELENDOK);
+    else cb_open(w, x->hwnd);
+}
+
+// The focus gone from the box, or from its edit: SELENDCANCEL whether the list was open or not.
+static void cb_blur(struct w16 *w, struct w16_wnd *x) {
+    uint16_t h = x->hwnd;
+    cb_of(x)->focused = 0;
+    w16_invalidate(w, x, 0);
+    if (!cb_of(x)->dropped ? cb_say(w, h, CBN_SELENDCANCEL) : cb_shut(w, h, CBN_SELENDCANCEL)) cb_say(w, h, CBN_KILLFOCUS);
 }
 
 static void paint_combo(struct w16 *w, struct w16_wnd *x, struct ugfx_surface *s, int ox, int oy) {
@@ -964,10 +1027,15 @@ static void paint_combo(struct w16 *w, struct w16_wnd *x, struct ugfx_surface *s
             // A plain item's cell 3 in from the box's corner both ways, as 3.11 drew it in the System
             // font and Helv 8 alike; COMMDLG's drawn items (a drive's picture first) keep theirs.
             int pic = lb->folders != 0, in = pic ? 4 : 3;
-            int tw = ugfx_text_width(t), ty = pic ? oy + (h - item_h(x)) / 2 : oy + 3;
+            int ty = pic ? oy + (h - item_h(x)) / 2 : oy + 3;
+            // Lit, the field but for a pixel inside its frame, the focus dotted on it (in it, round a picture).
+            int lit = c->focused && !c->dropped, hw = x->cw - bw - 3;   // open, the list has the highlight
+            if (lit) {
+                ugfx_fill_rect(s, ox + 2, oy + 2, hw, h - 4, navy);
+                w16_draw_focus(s, ox + 2 + pic, oy + 2 + pic, hw - 2 * pic, h - 4 - 2 * pic);
+            }
             int ix = item_icon(s, lb, lb->sel, ox + in, ty, item_h(x)), tx = ox + in + ix;
-            if (c->focused) ugfx_fill_rect(s, tx - 2, ty, tw + 4 < x->cw - bw - 4 - ix ? tw + 4 : x->cw - bw - 4 - ix, item_h(x), navy);
-            ugfx_draw_string_clipped(s, tx, ty, x->cw - bw - 6 - ix, t, c->focused ? white : black, UGFX_TRANSPARENT);
+            ugfx_draw_string_clipped(s, tx, ty, x->cw - bw - 6 - ix, t, lit ? white : black, UGFX_TRANSPARENT);
         }
     }
     if (cb_type(x) != CBS_SIMPLE) {             // the button: a down arrow over a bar, 3.1's
@@ -1002,16 +1070,17 @@ uint32_t w16_combo_proc(struct w16 *w, struct w16_wnd *x, uint16_t msg, uint16_t
             row_h = measure(w, x->parent, ODT_COMBOBOX, x->id, 0, x->cw - W16_SB, item_h(x));
             if (!(x = w16_wnd_get(w, x->hwnd)) || !(c = cb_of(x))) return 0xFFFFFFFFu;
         }
-        // A simple box (CBS_SIMPLE) keeps its list open under the edit, a
-        // pixel's gap between them as 3.1 drew it, within the template's height.
-        int simple = cb_type(x) == CBS_SIMPLE, sh = shut_h(x), gap = simple ? 1 : 0;
+        // A simple box (CBS_SIMPLE) keeps its list open under the edit. Every list's top border lies on
+        // the bottom one of what is above it, and the list ends with the template's height.
+        int simple = cb_type(x) == CBS_SIMPLE, sh = shut_h(x);
         w16_wnd_set_geometry(w, x, x->x, x->y, x->w, sh);
         int k = w16_class_find(w, "LISTBOX"), ek = w16_class_find(w, "EDIT");
-        int room = c->open_h - sh - gap;
+        int room = c->open_h - sh + 1;
         int lh = room > item_h(x) * 2 + 2 ? room : item_h(x) * 4 + 2;
         uint32_t ls = WS_CHILD | WS_BORDER | WS_VSCROLL | LBS_COMBOBOX | ((x->style & CBS_SORT) ? LBS_SORT : 0);
         if (simple) ls |= WS_VISIBLE | LBS_DISABLENOSCROLL;
-        struct w16_wnd *lw = w16_wnd_create(w, k, "", ls, x->x, x->y + sh + gap, x->w - (simple ? 0 : W16_SB),
+        int in = cb_type(x) == CBS_DROPDOWNLIST ? 0 : 8;   // under an edit it starts 8 in, to the box's right edge
+        struct w16_wnd *lw = w16_wnd_create(w, k, "", ls, x->x + in, x->y + sh - 1, x->w - in,
                                             lh, x->parent, LIST_ID, x->inst, 0);
         if (!lw) return 0xFFFFFFFFu;
         c->list = lw->hwnd;
@@ -1023,7 +1092,7 @@ uint32_t w16_combo_proc(struct w16 *w, struct w16_wnd *x, uint16_t msg, uint16_t
         }
         if (cb_type(x) != CBS_DROPDOWNLIST && ek >= 0) {
             struct w16_wnd *e = w16_wnd_create(w, ek, "", WS_CHILD | WS_VISIBLE | WS_BORDER | 0x0080, 0, 0,
-                                               x->w - (cb_type(x) == CBS_SIMPLE ? 0 : W16_SB), sh, x->hwnd, 1001,
+                                               x->w - (cb_type(x) == CBS_SIMPLE ? 0 : W16_SB), sh, x->hwnd, EDIT_ID,
                                                x->inst, 0);
             if (e) c->edit = e->hwnd;
         }
@@ -1033,7 +1102,7 @@ uint32_t w16_combo_proc(struct w16 *w, struct w16_wnd *x, uint16_t msg, uint16_t
         w16_ctl_paint(w, x, paint_combo);
         struct listbox *lb = l ? lb_of(l) : 0;
         if (lb && lb->owner && cb_type(x) == CBS_DROPDOWNLIST && lb->sel >= 0 && lb->sel < lb->n) {
-            uint16_t state = ODS_COMBOBOXEDIT | (c->focused ? ODS_SELECTED | ODS_FOCUS : 0) |
+            uint16_t state = ODS_COMBOBOXEDIT | (c->focused && !c->dropped ? ODS_SELECTED | ODS_FOCUS : 0) |
                              (x->style & WS_DISABLED ? ODS_DISABLED : 0);
             draw_owned(w, x->parent, ODT_COMBOBOX, x->id, x->hwnd, lb->sel, state, x->hwnd, 2, 2,
                        x->cw - W16_SB - 1, x->ch - 2, lb->it[lb->sel].data);
@@ -1041,8 +1110,8 @@ uint32_t w16_combo_proc(struct w16 *w, struct w16_wnd *x, uint16_t msg, uint16_t
         return 0;
     }
     case WM_GETDLGCODE:
-        // OPEN, ENTER AND ESC ARE THE LIST'S -- they shut it -- not the dialog's default button and Cancel.
-        return DLGC_WANTARROWS | DLGC_WANTCHARS | (c->dropped && (wp == 0x0D || wp == 0x1B) ? DLGC_WANTMESSAGE : 0);
+        // Enter and Esc are the dialog's, its list open or not, as on 3.11: COMMDLG's OK shut a list itself.
+        return DLGC_WANTARROWS | DLGC_WANTCHARS;
     case WM_SETFOCUS:
         if (c->edit) { w16_set_focus(w, c->edit); return 0; }
         c->focused = 1;
@@ -1050,30 +1119,20 @@ uint32_t w16_combo_proc(struct w16 *w, struct w16_wnd *x, uint16_t msg, uint16_t
         w16_notify(w, x, CBN_SETFOCUS);
         return 0;
     case WM_KILLFOCUS:
-        c->focused = 0;
-        drop(w, x, c, 0);
-        w16_invalidate(w, x, 0);
-        w16_notify(w, x, CBN_KILLFOCUS);
+        if (!c->edit) cb_blur(w, x);             // handing the focus to its edit is no loss of it
         return 0;
     case WM_LBUTTONDOWN:
     case WM_LBUTTONDBLCLK:
-        if (!c->edit) w16_set_focus(w, x->hwnd);
-        drop(w, x, c, !c->dropped);
+        w16_set_focus(w, c->edit ? c->edit : x->hwnd);
+        if ((x = w16_wnd_get(w, x->hwnd)) && cb_of(x)) cb_toggle(w, x);
         return 0;
     case WM_SYSKEYDOWN:                          // Alt+Down or Alt+Up drops the list or shuts it
         if (!(lp & KF_ALT) || (wp != VK_DOWN && wp != VK_UP)) return w16_def_window_proc(w, x, msg, wp, lp);
-        drop(w, x, c, !c->dropped);
+        cb_toggle(w, x);
         return 0;
     case WM_KEYDOWN:
-        if (wp == 0x73) {                        // F4
-            drop(w, x, c, !c->dropped);
-            return 0;
-        }
-        if (c->dropped && (wp == 0x0D || wp == 0x1B)) {
-            if (wp == 0x1B && l && lb_of(l)) lb_select(w, l, lb_of(l), c->sel_before, 0);
-            drop(w, x, c, 0);
-            w16_notify(w, x, wp == 0x0D ? CBN_SELENDOK : CBN_SELENDCANCEL);
-            if (wp == 0x0D) w16_notify(w, x, CBN_SELCHANGE);
+        if (wp == VK_F4) {
+            cb_toggle(w, x);
             return 0;
         }
         if (l) w16_send(w, l->hwnd, WM_KEYDOWN, wp, lp);   // up and down step through the list
@@ -1084,22 +1143,31 @@ uint32_t w16_combo_proc(struct w16 *w, struct w16_wnd *x, uint16_t msg, uint16_t
     case WM_COMMAND:
         if (wp == LIST_ID) {                     // from the list
             uint16_t code = (uint16_t)(lp >> 16);
-            if (code == LBN_SELCHANGE) {
+            // The mouse's choice is told once, as the button comes up (LBN_PICKED); a key's at each step.
+            if (code == LBN_SELCHANGE && l && lb_of(l)->captured) {
+                w16_invalidate(w, x, 0);
+            } else if (code == LBN_SELCHANGE) {
                 cb_show_text(w, x, c);
                 w16_invalidate(w, x, 0);
-                if (!c->dropped) w16_notify(w, x, CBN_SELCHANGE);
+                uint16_t h = x->hwnd;
+                if (!c->dropped && !cb_say(w, h, CBN_SELENDOK)) return 0;
+                cb_say(w, h, CBN_SELCHANGE);
             } else if (code == LBN_PICKED || code == LBN_DBLCLK) {
-                drop(w, x, c, 0);
-                w16_notify(w, x, CBN_SELENDOK);
-                w16_notify(w, x, CBN_SELCHANGE);
-                if (code == LBN_DBLCLK) w16_notify(w, x, CBN_DBLCLK);
+                uint16_t h = x->hwnd;
+                cb_show_text(w, x, c);
+                if (c->dropped ? !cb_shut(w, h, CBN_SELENDOK) : !cb_say(w, h, CBN_SELENDOK)) return 0;
+                if (cb_say(w, h, CBN_SELCHANGE) && code == LBN_DBLCLK) cb_say(w, h, CBN_DBLCLK);
             }
-        } else if (wp == 1001 && (lp >> 16) == EN_CHANGE) {
-            w16_notify(w, x, CBN_EDITCHANGE);
+        } else if (wp == EDIT_ID) {              // from the edit
+            uint16_t code = (uint16_t)(lp >> 16);
+            if (code == EN_CHANGE && !c->filling) w16_notify(w, x, CBN_EDITCHANGE);
+            else if (code == EN_SETFOCUS) w16_notify(w, x, CBN_SETFOCUS);
+            else if (code == EN_KILLFOCUS) cb_blur(w, x);
         }
         return 0;
     case CB_SHOWDROPDOWN:
-        drop(w, x, c, wp != 0);
+        if (wp) cb_open(w, x->hwnd);
+        else cb_shut(w, x->hwnd, CBN_SELENDCANCEL);
         return 1;
     case CB_GETDROPPEDSTATE:
         return (uint32_t)c->dropped;
@@ -1129,6 +1197,9 @@ uint32_t w16_combo_proc(struct w16 *w, struct w16_wnd *x, uint16_t msg, uint16_t
         }
         return 0;
     case WM_NCDESTROY:
+        // An open list goes from the screen with its box, and lets the mouse go; it is a sibling, so its
+        // window is their parent's to destroy.
+        if (l && c->dropped) show_list(w, x, c, l, 0);
         free(x->ctl);
         x->ctl = 0;
         return 0;
@@ -1161,6 +1232,18 @@ uint32_t w16_combo_proc(struct w16 *w, struct w16_wnd *x, uint16_t msg, uint16_t
 struct w16_wnd *w16_combo_list(struct w16 *w, struct w16_wnd *x) {
     struct combo *c = cb_of(x);
     return c ? cb_list(w, c) : 0;
+}
+
+// By its class, not its own procedure: a program that subclasses the box (CTL3D) has replaced that.
+static int is_combo(const struct w16 *w, const struct w16_wnd *x) {
+    return x->cls >= 0 && x->cls < w->ncls && w->cls[x->cls].host == w16_combo_proc && x->ctl;
+}
+
+int w16_combo_open(struct w16 *w, struct w16_wnd *x) { return is_combo(w, x) && cb_of(x)->dropped; }
+
+struct w16_wnd *w16_combo_of_edit(struct w16 *w, const struct w16_wnd *e) {
+    struct w16_wnd *x = e->kind == W16_K_CHILD ? w16_wnd_get(w, e->parent) : 0;
+    return x && is_combo(w, x) && cb_of(x)->edit == e->hwnd ? x : 0;
 }
 
 void w16_combo_changed(struct w16 *w, struct w16_wnd *x) {

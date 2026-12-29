@@ -3651,7 +3651,9 @@ runs first**: a `doom1.wad` with one
   GetDIBits, bitmap bits, INT 2Fh, a flood fill on a 1-bit bitmap, an OLE
   server's Release on revoke among them); `opendlg.exe` runs the Open dialog on its own template, its hook
   recording which of Read Only and Help show and ticking Read Only before
-  OK; `popup.exe`'s screen-sized popup covers SaunaOS's whole screen, its
+  OK; `cbnotify.exe` opens, steps and shuts a combo box of each kind, and what
+  its dialog hears, in order, must be what Windows 3.11 answered the same
+  program, as must a default-size main window's size; `popup.exe`'s screen-sized popup covers SaunaOS's whole screen, its
   640 x 480 centred on black (its green corner at the centred origin),
   and a click destroys it and leaves the main window; `place.exe`'s popup
   (`placed_popup`) opens at its program's 40,30 from the main window's

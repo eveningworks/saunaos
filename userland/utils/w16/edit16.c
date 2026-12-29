@@ -785,8 +785,15 @@ uint32_t w16_edit_proc(struct w16 *w, struct w16_wnd *x, uint16_t msg, uint16_t 
         redraw(w, x, e);
         return 0;
     case WM_KEYDOWN:
+    case WM_SYSKEYDOWN: {
+        // In a combo box, the keys that step its list or drop it are the box's.
+        int step = wp == VK_UP || wp == VK_DOWN, list = step || wp == VK_PRIOR || wp == VK_NEXT || wp == VK_F4;
+        struct w16_wnd *box = (msg == WM_KEYDOWN ? list : step) ? w16_combo_of_edit(w, x) : 0;
+        if (box) return w16_send(w, box->hwnd, msg, wp, lp);
+        if (msg == WM_SYSKEYDOWN) return w16_def_window_proc(w, x, msg, wp, lp);
         key_down(w, x, e, wp);
         return 0;
+    }
     case WM_CHAR:
         key_char(w, x, e, wp);
         return 0;

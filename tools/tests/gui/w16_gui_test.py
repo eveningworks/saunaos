@@ -99,6 +99,10 @@ file is involved.
 18. **The Open dialog on a program's own template** (opendlg.exe): Read Only and Help hidden or
    shown by the flags, and Read Only's box as OK found it handed back in OFN_READONLY.
 
+18b. **Combo boxes as 3.11's** (`combo_notify`, cbnotify.exe): each kind opened, stepped and shut by key
+   and click, every notification and the selection at it compared with what Windows 3.11 answered the
+   same program; and a default-size main window's 636 x 408, 632 for a byte-aligned class.
+
 19. **Retro Launcher's missing calls, trace, INI file and drives** (`retro_round`): `missing=zero` in
    fault.exe's own settings answers OpenComm 0 and its record names the call; its page has the Missing calls
    setting and a notice, "1 missing call was answered 0 last time: OpenComm", and opens its calls; the run
@@ -2656,6 +2660,63 @@ def open_dialog(dbg, res):
                   "; ".join(f"{n}={got.get(n)!r} (want {want[n]!r})" for n in names if got.get(n) != want[n]))
 
 
+COMBO_INI = "/home/user/Win16/WINDOWS/CBNOTIFY.INI"
+
+# What Windows 3.11 answered cbnotify.exe on 2026-12-29 (its header says what each step is and how to read
+# an answer).
+COMBO_311 = {
+    "List": "Enter0=#1-1 Open1=71-1 Geom=0000FF Down1=12-2 Enter1=#1-2 Shut1=9282-2 Open2=72-2 "
+            "Shut2=9282-2 Open3=72-2 Down3=13-3 Esc3=#2-3 Shut3=9383-3 Up4=9212-2 Down4=9313-3 Down5=-3 "
+            "Open6=73-3 Up6=12-2 Hide6=A282-2 Show6=72-2 Hide7=A282-2 Open8=72-2 Press8=-0 Let8=908010-0 "
+            "Open9=70-0 Press9=-0 Let9=908010-0 ButtonA=70-0 LetA=-0 DownA=11-1 BlurA=A18141-1 "
+            "BackB=31-1 BlurB=A141-1 BackC=31-1 OpenC=71-1 PressC=-0 OutC=-- LetC=918111-1 ShutC=-1 "
+            "ButtonD=71-1 MoveD=-- NextD=-1 LetD=918111-1 ShutD=-1 ButtonE=71-1 HeldE=-- OutE=-- "
+            "LetE=918111-1 ShutE=-1",
+    "Simple": "Enter0=#1-1 Open1=-1 Down1=9212-2 Enter1=#1-2 Shut1=-2 Open2=-2 Shut2=-2 Open3=-2 "
+              "Down3=9313-3 Esc3=#2-3 Shut3=-3 Up4=9212-2 Down4=9313-3 Down5=-3 Open6=-3 Up6=9212-2 "
+              "Hide6=A2-2 Show6=-2 Hide7=A2-2 Open8=-2 Press8=-0 Let8=9010-0 Open9=-0 Press9=-0 "
+              "Let9=9010-0 ButtonA=-0 LetA=-0 DownA=9111-1 BlurA=A141-1 BackB=31-1 BlurB=A141-1 BackC=31-1 "
+              "OpenC=-1 PressC=-0 OutC=-- LetC=9111-1 ShutC=A1-1 ButtonD=-1 MoveD=-1 NextD=-1 LetD=-1 "
+              "ShutD=A1-1 ButtonE=-1 HeldE=-1 OutE=-1 LetE=-1 ShutE=A1-1",
+}
+# A CBS_DROPDOWN's differ in where its list lies, and in having no selection from the press of its button to
+# the next step (Button*), which w16 does not copy.
+COMBO_311["Drop"] = re.sub(r"Button\w=\S+ ", "", COMBO_311["List"]).replace("Geom=0000FF", "Geom=0800FF")
+
+
+def combo_notify(dbg, res):
+    """cbnotify.exe opens, steps through and shuts a combo box of each kind by key and by click: what its
+    dialog hears, in which order, and where the open list lies must be 3.11's. Then a CW_USEDEFAULT main
+    window's size, plain and CS_BYTEALIGNCLIENT. Not asked for: a CBS_SIMPLE's Geom (3.11's window took in
+    its list, `08009F`)."""
+    def run(args):
+        sh(dbg, f"rm {COMBO_INI}")
+        sh(dbg, f"spawn /bin/w16 /usr/share/w16/cbnotify.exe{args}")
+        end, text = time.time() + 20, ""
+        while time.time() < end and "Done=" not in text:
+            time.sleep(0.5)  # sleep-ok: between looks at the file; Done= ends it
+            text = sh(dbg, f"cat {COMBO_INI}")
+        out, sec = {}, ""
+        for ln in text.splitlines():
+            if ln.startswith("["):
+                sec = ln.strip().strip("[]")
+            elif "=" in ln:
+                k, v = ln.split("=", 1)
+                out[sec, k] = v.strip()
+        return out
+
+    got = run("")
+    for kind, what in (("List", "a drop-down list"), ("Drop", "a drop-down with an edit"), ("Simple", "a box with its list open")):
+        want = dict(a.split("=", 1) for a in COMBO_311[kind].split())
+        bad = [f"{k}={got.get((kind, k))} (3.11 {v})" for k, v in want.items() if got.get((kind, k)) != v]
+        res.check(f"cbnotify.exe: {what} tells its dialog what 3.11's did, in its order", not bad, "; ".join(bad[:6]))
+    res.check("a main window of the default size is 3.11's 636 x 408", got.get(("Size", "Plain")) == "027C0198",
+              str(got.get(("Size", "Plain"))))
+    got = run(" aligned")
+    res.check("...and 632 wide when its class is CS_BYTEALIGNCLIENT", got.get(("Size", "Aligned")) == "02780198",
+              str(got.get(("Size", "Aligned"))))
+
+
 # --- The Retro Launcher round (2026-11-01): missing calls answered 0 by choice, Run with trace, its INI
 # file, a drive's Type and Label, CD-ROM drives in the sidebar ------------------------------------------
 
@@ -3085,7 +3146,8 @@ def main():
               ("page_and_options", lambda: page_and_options(dbg, qmp, res)), ("sound_page", lambda: sound_page(dbg, res)),
               ("dialogs", lambda: dialogs(dbg, qmp, res)),
               ("coprocessor", lambda: coprocessor(dbg, qmp, res)), ("calls_answered", lambda: calls_answered(dbg, res)),
-              ("open_dialog", lambda: open_dialog(dbg, res)), ("probe", lambda: probe(dbg, res)),
+              ("open_dialog", lambda: open_dialog(dbg, res)),
+              ("combo_notify", lambda: combo_notify(dbg, res)), ("probe", lambda: probe(dbg, res)),
               ("shapes", lambda: shapes(dbg, qmp, res, TMP)), ("own_cursor", lambda: own_cursor(dbg, qmp, res, TMP)),
               ("popup_window", lambda: popup_window(dbg, qmp, res, TMP)),
               ("fullscreen", lambda: fullscreen(dbg, qmp, res, TMP)),

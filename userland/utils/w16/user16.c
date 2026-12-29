@@ -32,10 +32,11 @@
 #include "ui/uapp.h"     // uapp_kick(): the loop asks the idle check again
 #include "base/urace.h"
 
-// CW_USEDEFAULT's size on the 640x480 screen GetSystemMetrics reports:
-// what 3.11 gave Notepad there -- the width less the frame's inset, the
-// height less the row of icons at the foot.
-#define W16_DEFAULT_W   632
+// CW_USEDEFAULT's size on the 640x480 screen GetSystemMetrics reports, for a session's first window:
+// 3.11 put it at 0,0, short of the right edge by a frame and of the foot by its row of icons.
+// CS_BYTEALIGNCLIENT moves the left edge alone, so Notepad and Write are 4 narrower than Paintbrush,
+// Terminal and SysEdit.
+#define W16_DEFAULT_W   636
 #define W16_DEFAULT_H   408
 #define GWL_WNDPROC     (-4)
 #define GWL_STYLE       (-16)
@@ -361,6 +362,7 @@ int w16_create_main(struct w16 *w, int k, const char *title, uint32_t style, int
     win->text = strdup(title);
     win->extra = w->cls[k].wnd_extra ? calloc(1, w->cls[k].wnd_extra) : 0;
     win->w = cx == W16_CW_USEDEFAULT || cx <= 0 ? W16_DEFAULT_W : cx;
+    if (cx == W16_CW_USEDEFAULT && (w->cls[k].style & CS_BYTEALIGNCLIENT)) win->w -= w16_byte_align(W16_FRAME);
     win->h = cx == W16_CW_USEDEFAULT || cy <= 0 ? W16_DEFAULT_H : cy;
     w16_frame_fit(win, &win->w, &win->h);
     if (w16_top_fit(win) < 0 || !win->text || (w->cls[k].wnd_extra && !win->extra)) {

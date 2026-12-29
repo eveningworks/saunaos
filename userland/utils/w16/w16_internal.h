@@ -930,6 +930,8 @@ uint32_t w16_listbox_str(struct w16 *w, struct w16_wnd *x, uint16_t msg, uint16_
 const char *w16_listbox_text(struct w16_wnd *x, int i);   // item i's text, or NULL
 struct w16_wnd *w16_combo_list(struct w16 *w, struct w16_wnd *x);
 void w16_combo_changed(struct w16 *w, struct w16_wnd *x);   // its list's selection set in C: show it
+int  w16_combo_open(struct w16 *w, struct w16_wnd *x);       // a combo box with its list dropped
+struct w16_wnd *w16_combo_of_edit(struct w16 *w, const struct w16_wnd *e);   // the box `e` is the edit of, or NULL
 
 // A window's standard scroll bars (scroll16.c): drawn with its non-client
 // area, tracked by DefWindowProc on WM_NCLBUTTONDOWN, set by the program.
