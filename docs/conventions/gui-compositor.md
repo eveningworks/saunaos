@@ -2763,7 +2763,7 @@ real scanout hardware does. Do not write a pixel assertion for one.
     marks and the sort order stay the TABLE's state, so every path
     accessor answers identically in all three modes and switching back
     finds the header sort untouched (see `docs/decisions.md`). Dragging
-    EMPTY SPACE sweeps a rubber band (`rubberband.h`'s second caller,
+    EMPTY SPACE -- a details row's too, off its icon and name -- sweeps a rubber band (`rubberband.h`'s second caller,
     the one it was shaped for) whose selection IS the marks, applied by
     toggle-to-match on every motion -- so a click on empty space is
     "unmark everything" with no special case. A caller that reloads on
@@ -2845,7 +2845,9 @@ real scanout hardware does. Do not write a pixel assertion for one.
     bar and a selection bar" in `docs/decisions/gui-desktop.md`). The
     five verbs were a row, then a toolbar; now a folder's verbs are in
     ☰ and the right-click menu, and what acts on a selection is
-    `uui_selbar`, floating while something is selected. **The F-keys are
+    `uui_selbar`, floating while something is selected -- or, with View >
+    Selection bar off, on the right-click menu and the keys alone, the
+    path bar counting the selection. **The F-keys are
     untouched** and each menu row names its key.
   - **A SECONDARY CLICK INSIDE A PANE OPENS A CONTEXT MENU**, and it
     SELECTS the row it was pointed at first -- Explorer's and Dolphin's

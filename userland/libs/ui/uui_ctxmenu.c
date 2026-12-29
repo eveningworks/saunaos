@@ -5,6 +5,7 @@
 static struct uui_menubar g_menu;
 static struct uui_ctxmenu_src g_src;   // valid while the menu is open
 static int g_target_id;
+static const void *g_owner;
 static int g_inited;
 
 static struct uui_item g_item = UUI_ITEM(menubar, g_menu, "ctxmenu", .id = UUI_CTXMENU_ID);
@@ -26,6 +27,7 @@ void uui_ctxmenu_open(const struct uui_ctxmenu_src *src, int target_id,
     }
     g_src = *src;
     g_target_id = target_id;
+    g_owner = 0;
     uui_menubar_set_bounds(&g_menu, 0, 0, bw, bh);
     uui_menubar_open_at(&g_menu, g_src.items, g_src.count, x, y);
 }
@@ -35,6 +37,10 @@ const struct uui_menubar *uui_ctxmenu_menu(void) { return &g_menu; }
 int uui_ctxmenu_is_open(void) { return g_inited && uui_menubar_is_open(&g_menu); }
 
 void uui_ctxmenu_close(void) { if (g_inited) uui_menubar_close(&g_menu); }
+
+void uui_ctxmenu_set_owner(const void *w) { g_owner = w; }
+int uui_ctxmenu_is_for(const void *w) { return w && g_owner == w && uui_ctxmenu_is_open(); }
+int uui_ctxmenu_owned(void) { return g_owner != 0; }
 
 static int run(int code) {
     if (code <= 0 || !g_src.run || (row_flags(code) & UUI_MI_DISABLED)) return 0;

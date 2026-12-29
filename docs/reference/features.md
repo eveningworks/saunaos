@@ -985,7 +985,10 @@ button, a grid | list switch and ☰, the menu with every folder command,
 view and option in it; Up is Alt+Up or Backspace. **While anything is
 selected a floating selection bar** says how many and how big ("2 selected
 · 1.2M") and offers Copy, Move to..., Rename and Delete (Restore in
-the Recycle Bin, Extract in an archive), its ✕ (or Esc) letting go. The
+the Recycle Bin, Extract in an archive), its ✕ (or Esc) letting go; View >
+Selection bar turns it off, and the path bar counts the selection instead.
+**A rectangle drawn with the mouse** selects what it touches, begun on empty
+space or, in the details view, on a row beside its name; Ctrl adds. The
 details view **groups** by name, date, type or size,
 and its **columns** are chosen, moved and resized and kept per pane. A
 name clash shows the **two files side by side** -- their pictures, sizes

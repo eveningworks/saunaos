@@ -423,6 +423,31 @@ CONTROLS = [
      "    return run % 2 == 1;\n",
      "    return 1;\n",
      ["npformat"]),
+    # The row a tree's menu is about, lit only while the pointer is on it.
+    ("userland/libs/ui/uui_tree.c",
+     "node == t->hovered || (menu_id >= 0 && nd->id == menu_id);",
+     "node == t->hovered;",
+     ["tree_menu"]),
+    # A menu's owner outliving it: the next menu, about no row, lights the last one's.
+    ("userland/libs/ui/uui_ctxmenu.c",
+     "    g_owner = 0;\n",
+     "",
+     ["tree_menu"]),
+    # A details row a handle to its file along its whole width: no rectangle from it.
+    ("userland/libs/ui/uui_fileview.c",
+     "    fv->press_bare = !tb_on_name(fv, row, cx);\n",
+     "    fv->press_bare = 0;\n",
+     ["fileview_band"]),
+    # A band that adds, begun from nothing rather than from what is chosen.
+    ("userland/libs/ui/uui_fileview.c",
+     "    int rows = add && fv->mark_count ? uui_fileview_row_count(fv) : 0;\n",
+     "    int rows = 0;\n",
+     ["fileview_band"]),
+    # A view switch turned round half way, starting again from the far end.
+    ("userland/libs/ui/uui_toolbar.c",
+     "sl->from = sl->off = x0 + stood - x1;",
+     "sl->from = sl->off = x0 - x1; (void)stood;",
+     ["toolbar_slide"]),
     # A Markdown button as two steps of the history: one Ctrl+Z leaves half the marks.
     ("userland/libs/ui/uui_undo.c",
      "void uui_undo_begin(struct uui_undo *u) {\n",

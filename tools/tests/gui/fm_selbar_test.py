@@ -16,6 +16,8 @@ app's own report and by pixel:
    file from the build still dated by it.
 7. **Delete sends them to the Recycle Bin** (the card's question answered with Enter).
 8. **The close lets go**: the bar goes and nothing is selected.
+9. **Turned off** (`selection_bar`, View > Selection bar): no bar, and the path bar's
+   right end says "2 selected" and the size instead.
 
 What a broken version would still pass: none of 3-5 if the card were not FLOATING or the
 listing kept no room (the positive control, mutate.py style: dropping UUI_FLOATING from
@@ -217,7 +219,24 @@ def run(dbg, qmp, res, tmp):
     lay = fm.wait_layout(dbg, win, lambda l: not l.selbar.get("count") and l.marked[0] == 0)
     res.check("the bar's close lets go: no bar, nothing marked", r is not None and lay is not None,
               f"button={r} selbar={fm.last_layout() and fm.last_layout().selbar}")
+
+    # 9. View > Selection bar off: a selection brings no bar, the path says it instead.
     dbg.close_window(fm.TITLE)
+    dbg.write_lines(fm.FILES_CONF, ["panes=1", "tree=0", "left_view=details", "details_pane=0", "selection_bar=off"])
+    win = dbg.spawn(f"{fm.SPAWN_PATH} {DEST}", fm.TITLE)
+    fm.wait_layout(dbg, win, lambda l: l.dir.get(0) == DEST and l.rows.get(0) == 2)
+    dbg.key(K_CTRL_A)
+    lay = fm.wait_layout(dbg, win, lambda l: l.marked[0] == 2)
+    res.check("the bar turned off: two selected bring none", lay is not None and not lay.selbar.get("count"),
+              f"selbar={lay and lay.selbar}")
+    res.check("...and the path bar says how many and how big",
+              lay is not None and re.fullmatch("2 selected \u00b7 .+", lay.notetext) is not None, f"note={lay and lay.notetext!r}")
+    dbg.key(fm.K_ESC)
+    lay = fm.wait_layout(dbg, win, lambda l: l.marked[0] == 0)
+    res.check("...Esc lets go, and it counts the folder again", lay is not None and lay.notetext == "2 items",
+              f"note={lay and lay.notetext!r}")
+    dbg.close_window(fm.TITLE)
+    dbg.write_lines(fm.FILES_CONF, ["panes=1", "tree=0", "left_view=large", "details_pane=0"])
     sh(f"rm -r {ROOT}")
     sh(f"rm -r {DEST}")
     sh(f"rm -r {MANY}")

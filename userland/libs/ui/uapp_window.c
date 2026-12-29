@@ -637,6 +637,8 @@ static void top_menu_changed(struct uapp_top *t) {
     for (int l = 0; l < m->depth; l++) g_ctx_inline |= !m->level[l].surf;
     if (t != &g_app.top && t->part_ok && !g_ctx_inline && t->router.extra == uui_ctxmenu_item()) t->menu = 1;
     else t->dirty = 1;
+    // Closed: the row it was about loses its mark (uui_tree.h's menu_id).
+    if (!uui_ctxmenu_is_open() && uui_ctxmenu_owned()) t->dirty = 1;
 }
 
 void top_changed(struct uapp_top *t) {
@@ -657,7 +659,8 @@ static void menu_open(struct uapp_top *t, const struct uui_edit_target *tg, int 
 }
 
 // A widget's own menu (ui/uui_ctxmenu.h), on the same `extra` slot.
-static void ctx_open(struct uapp_top *t, const struct uui_ctxmenu_src *src, int id, int x, int y) {
+// `owner`: the widget it was asked for on, NULL when it is the app's.
+static void ctx_open(struct uapp_top *t, const struct uui_ctxmenu_src *src, const void *owner, int id, int x, int y) {
     if (g_menu_router && g_menu_router != &t->router) g_menu_router->extra = 0;
     g_menu_router = &t->router;
     t->router.extra = uui_ctxmenu_item();
@@ -665,6 +668,10 @@ static void ctx_open(struct uapp_top *t, const struct uui_ctxmenu_src *src, int 
     top_size(t, &w, &h);
     g_ctx_inline = 0;
     uui_ctxmenu_open(src, id, x, y, w, h);
+    if (owner) {   // it may mark the row the menu is about
+        uui_ctxmenu_set_owner(owner);
+        t->dirty = 1;
+    }
     top_menu_changed(t);
 }
 
@@ -708,6 +715,7 @@ static int g_armed_id;
 // way, opened on the release.
 static int g_armed_ctx;
 static struct uui_ctxmenu_src g_armed_src;
+static const void *g_armed_owner;
 
 int top_secondary(struct uapp_top *t, int x, int y, int up) {
     g_clicked = t;   // a right-click's release opens the app's menu here too
@@ -715,12 +723,12 @@ int top_secondary(struct uapp_top *t, int x, int y, int up) {
         g_armed = 0;
         g_armed_ctx = 0;
         if (uui_editmenu_is_open()) uui_editmenu_close();
-        if (uui_ctxmenu_is_open()) uui_ctxmenu_close();
+        if (uui_ctxmenu_is_open()) { uui_ctxmenu_close(); top_menu_changed(t); }
         int id = edit_at(t, x, y, &g_armed_tg);
         if (!id) {
             int cid = 0;
-            if (!t->router.count || !uui_router_ctx_at(&t->router, x, y, &g_armed_src, &cid))
-                return 0;
+            g_armed_owner = t->router.count ? uui_router_ctx_at(&t->router, x, y, &g_armed_src, &cid) : 0;
+            if (!g_armed_owner) return 0;
             g_armed = t;
             g_armed_ctx = 1;
             g_armed_id = cid;
@@ -737,8 +745,9 @@ int top_secondary(struct uapp_top *t, int x, int y, int up) {
         g_armed_ctx = 0;
         struct uui_ctxmenu_src src;
         int cid = 0;
-        if (uui_router_ctx_at(&t->router, x, y, &src, &cid)) ctx_open(t, &src, cid, x, y);
-        else ctx_open(t, &g_armed_src, g_armed_id, x, y);
+        const void *owner = uui_router_ctx_at(&t->router, x, y, &src, &cid);
+        if (owner) ctx_open(t, &src, owner, cid, x, y);
+        else ctx_open(t, &g_armed_src, g_armed_owner, g_armed_id, x, y);
         return 1;
     }
     // Re-asked at the release: the press may have moved focus, and a
@@ -845,7 +854,7 @@ void top_key(struct uapp_top *t, const struct win_event *ev) {
 // press choosing its row.
 
 void uapp_popup_menu(const struct uui_ctxmenu_src *src, int target_id, int x, int y) {
-    if (g_clicked) ctx_open(g_clicked, src, target_id, x, y);
+    if (g_clicked) ctx_open(g_clicked, src, 0, target_id, x, y);
 }
 
 // uapp_context_menu(): the app is the "widget", and its pick is a command.
@@ -861,7 +870,7 @@ static int command_run(void *w, int code) {
 void uapp_context_menu(struct uapp *a, const struct uui_menu_item *items, int n, int x, int y) {
     if (!a || !items || n <= 0) return;
     struct uui_ctxmenu_src src = { a, items, n, command_flags, command_run };
-    ctx_open(&a->top, &src, 0, x, y);
+    ctx_open(&a->top, &src, 0, 0, x, y);
 }
 
 int uapp_context_menu_is_open(void) { return uui_ctxmenu_is_open(); }

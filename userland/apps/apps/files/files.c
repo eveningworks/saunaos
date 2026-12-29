@@ -236,7 +236,7 @@ static const struct uui_builder_name NAMES[] = {
     { "sort_asc", CMD_SORT_ASC },         { "sort_desc", CMD_SORT_DESC },       { "view_large", CMD_VIEW_LARGE },
     { "view_icons", CMD_VIEW_ICONS },     { "view_details", CMD_VIEW_DETAILS }, { "group_none", CMD_GROUP_NONE },
     { "group_name", CMD_GROUP_NAME },     { "group_modified", CMD_GROUP_MODIFIED }, { "group_type", CMD_GROUP_TYPE },
-    { "group_size", CMD_GROUP_SIZE },     { "view_homepage", CMD_VIEW_HOMEPAGE }, { "view_sizes", CMD_VIEW_SIZES },
+    { "group_size", CMD_GROUP_SIZE },     { "view_homepage", CMD_VIEW_HOMEPAGE }, { "view_selbar", CMD_VIEW_SELBAR }, { "view_sizes", CMD_VIEW_SIZES },
     { "view_tree", CMD_VIEW_TREE },       { "view_dpane", CMD_VIEW_DPANE },     { "view_panes", CMD_VIEW_PANES },
     { "view_hidden", CMD_VIEW_HIDDEN },   { "refresh", CMD_REFRESH },           { "undo", CMD_UNDO },
     { "redo", CMD_REDO },                 { "new_tab", CMD_NEW_TAB },           { "close_tab", CMD_CLOSE_TAB },
@@ -572,6 +572,8 @@ static unsigned menu_item_flags(int code) {
         return g_sizes_on ? UUI_MI_CHECKED : 0;
     case CMD_VIEW_HIDDEN:
         return g_opt.folder.hidden ? UUI_MI_CHECKED : 0;
+    case CMD_VIEW_SELBAR:
+        return g_opt.selbar ? UUI_MI_CHECKED : 0;
     case CMD_VIEW_HOMEPAGE:
         return g_opt.home_page ? UUI_MI_CHECKED : 0;
     case CMD_SORT_NAME: case CMD_SORT_MODIFIED: case CMD_SORT_TYPE: case CMD_SORT_SIZE:
@@ -734,7 +736,13 @@ static const char *path_note(void) {
         g_note_seen_gen = g_note_gen;
         g_note_at = now;
     }
-    return g_stat_note[0] && now - g_note_at < NOTE_SHOWN_NS ? g_stat_note : g_stat_dir;
+    if (g_stat_note[0] && now - g_note_at < NOTE_SHOWN_NS) return g_stat_note;
+    // With no selection bar (Options) this is the one place that counts one:
+    // the bar's own words.
+    if (g_opt.selbar || !g_selbar.selected || in_search(active())) return g_stat_dir;
+    static char sel[80];
+    snprintf(sel, sizeof sel, "%s%s%s", g_selbar.label, g_selbar.detail[0] ? " \xc2\xb7 " : "", g_selbar.detail);
+    return sel;
 }
 static int note_tick(void) {
     const char *was = g_path.note;
@@ -1328,6 +1336,7 @@ void do_command(struct uapp *a, int code) {
     case CMD_UNDO:           do_undo(0); break;
     case CMD_VIEW_SIZES:     sizes_set(!g_sizes_on); break;
     case CMD_VIEW_HIDDEN:    options_toggle_hidden(); break;
+    case CMD_VIEW_SELBAR:    options_toggle_selbar(); break;
     case CMD_VIEW_HOMEPAGE:  options_toggle_home_page(); break;
     case CMD_PIN:            pin_selected(1); break;
     case CMD_NET_SIGNIN: case CMD_NET_DISCONNECT: case CMD_NET_FORGET: case CMD_NET_OPEN:
@@ -1841,7 +1850,8 @@ static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     }
     // THE LEFT PANE HAS MENUS OF ITS OWN, one per kind of row, and one
     // for the pane itself on a heading or below the rows (fm_places.c).
-    // The row is not selected: the menu acts on it, the pane stays put.
+    // The row is not selected: the menu acts on it, the pane stays put --
+    // and it is marked while the menu is up (uui_tree_menu_opened()).
     g_ctx_on_tree = !widget_by_id(ID_TREE)->hidden &&
                     x >= g_tree.x && x < g_tree.x + g_tree.w && y >= g_tree.y && y < g_tree.y + g_tree.h;
     if (g_ctx_on_tree) {
@@ -1886,9 +1896,11 @@ static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
         }
         ulogf("files: ctxmenu rows %s\n", rows);
     }
+    int on_tree = g_ctx_on_tree;
     g_ctx_on_tree = 0;
     if (!g_ctx_rows) { uapp_redraw(a); return; }
     uapp_context_menu(a, g_ctx_built, g_ctx_rows, g_ctx_x, g_ctx_y);
+    if (on_tree) uui_tree_menu_opened(&g_tree, places_menu_row(g_ctx_tree));
     uapp_redraw(a);
 }
 

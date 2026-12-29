@@ -140,6 +140,7 @@ enum {
     CMD_UNDO, CMD_REDO, CMD_TOAST,
     CMD_VIEW_SIZES,          // View > Folder sizes (fm_sizes.c)
     CMD_VIEW_HIDDEN,         // View > Hidden files, Ctrl+H (fm_options.c)
+    CMD_VIEW_SELBAR,         // View > Selection bar (fm_options.c)
     CMD_VIEW_HOMEPAGE,       // View > Home folder as a page (fm_options.c)
     CMD_OPEN_TAB, CMD_NEW_TAB, CMD_CLOSE_TAB,   // fm_tabs.c
     CMD_PIN, CMD_UNPIN,                          // base/upins.h, Places
@@ -297,6 +298,7 @@ struct fm_options {
     int view;            // FM_VIEW_* -- what a new window shows
     int rename_dialog;   // F2 asks in a dialog rather than editing in place
     int sys_drives;      // the places column lists dev and Temporary too
+    int selbar;          // the selection bar comes up over the listing (View > Selection bar)
     int home_page;       // ~ in the grid is drawn as a page (fm_home.c); off: a plain folder
     struct ufolderopts folder;   // the ones the desktop follows too (base/ufolderopts.h)
 };
@@ -304,6 +306,7 @@ extern struct fm_options g_opt;
 void options_load(void);           // from FILES_CONF, defaults for what is missing
 void options_apply(void);          // to both panes, now
 void options_toggle_hidden(void);  // View > Hidden files: saved, then applied
+void options_toggle_selbar(void);      // View > Selection bar: the same
 void options_toggle_home_page(void);   // View > Home folder as a page: the same
 void options_open(struct uapp *a); // the window
 // files.ui at start, its command= words `names`: 0 when it is wrong,
@@ -402,6 +405,9 @@ void tree_goto(const char *path);   // a row clicked: there, or "not there any m
 // The menu for tree row `nid` (-1: the pane itself, below the rows);
 // aims places_command() at that row. Rows written, separators included.
 int  places_ctx_items(struct uui_menu_item *out, int cap, int nid);
+// The tree row that menu is about, now: `nid` while it still is, else where a
+// rebuild moved it; -1 for a menu about no row, or a row that is gone.
+int  places_menu_row(int nid);
 int  places_item_flags(int code, unsigned *out);   // its rows' state; 0 leaves `code` alone
 void places_command(struct uapp *a, int code);   // CMD_PL_*
 // Eject the USB stick or disc image tree row `nid` is (its row's Eject button).

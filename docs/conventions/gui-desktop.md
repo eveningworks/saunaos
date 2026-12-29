@@ -809,6 +809,14 @@ views had no band and so no band-clear to fall out of. The band's rects
 there are the table's rows (`tb_rb_rect()`), the same rubberband.h
 engine as the icons grid.
 
+**A DETAILS ROW IS BARE OFF ITS ICON AND NAME** (`tb_on_name()`,
+2026-12-29): a drag from there draws the band, one from the icon or name
+carries the file, and a click chooses the row either way -- Dolphin's and
+Explorer's. So a test that drags a FILE presses on its name, not on the
+middle of its row. **What Ctrl adds to is the MARKS**, copied into the band
+as it begins (`fv_band_begin()`): the band's own set is the last band's, and
+beginning from it dropped every row chosen by a click.
+
 ## THE FOLDER TREE FOLLOWS A NAVIGATION, NEVER A TOGGLE
 
 `tree_reveal_path()` (userland/apps/apps/files/fm_tree.c) opens every ANCESTOR of
@@ -1145,7 +1153,10 @@ A right-click anywhere in the tree opens `userland/apps/apps/files/fm_places.c`'
 for that KIND of row (a named place, Recent, the Recycle Bin, a pin, a
 volume, a share, a folder, a heading or the empty pane), and the row is
 NOT selected -- Explorer's and Dolphin's rule: the pane stays where it
-is. So its commands are their own, `CMD_PL_*`, run by
+is. It is LIT while the menu is up (`uui_tree_menu_opened()`, for any tree
+whose app opens a row's menu itself; `uui_tree_set_node_menu()` does it
+alone), and the mark lives with the open menu, so no way of closing it can
+leave one behind. So its commands are their own, `CMD_PL_*`, run by
 `places_command()` on the path `places_ctx_items()` copied when the menu
 opened; the file commands (`CMD_OPEN`, `CMD_PROPERTIES`) act on the
 active pane's selection and would act on the wrong thing. A tree rebuild

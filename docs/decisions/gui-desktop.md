@@ -984,6 +984,12 @@ light, and a press is its own). The listing scrolls a bar's height further
 active pane and counts marks only -- a commander's cursor is always on a
 row, and a bar that never went away would be chrome again.
 
+**It may be turned off** (2026-12-29, the maintainer's ask: View > Selection
+bar, Options, `selection_bar` in files.conf; on by default). It was the only
+place that said how many are selected and how big, so without it the path
+bar's right end says so, in the pill's words, where the folder's item count
+is otherwise. The verbs stay on the right-click menu and the keys.
+
 **What it costs, and what pays for it.** A command bar is discoverable: a
 verb on it can be seen without opening anything. Here a folder's verbs
 are one click deeper, behind ☰ -- and every one is also on the right-click

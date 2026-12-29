@@ -7,6 +7,7 @@
 #include "ui/utheme.h"
 #include "ui/ustyle.h"
 #include "media/icon_cache.h"
+#include "ui/uui_anim.h"
 #include "rt/sys.h" // sys_ticks()
 #include <string.h>
 
@@ -374,6 +375,69 @@ static void edge(struct ugfx_surface *s, const struct uui_toolbar *t, int x, int
     else            ustyle_draw(s, f, x - 1, y, 2, h, c_bg(t));
 }
 
+// --- a linked run's accent capsule, sliding -------------------------------------
+//
+// HOW FAR IT STANDS FROM THE LATCHED ITEM this frame, 0 at rest. Decided by the
+// DRAW, as a scroll's glide is (ui/uui_scrollanim.h): whatever latched the other
+// item -- a click, a key, a folder with a view of its own -- it slides.
+static int latched_pill(const struct uui_toolbar *t, int i) {
+    unsigned f = flags_of(t, i);
+    return t->accent_latch && (f & UUI_MI_CHECKED) && !(f & UUI_MI_DISABLED);
+}
+
+static int slide_off(const struct uui_toolbar *t, int first, int last) {
+    struct uui_toolbar_slide *sl = &((struct uui_toolbar *)t)->slide;
+    int at = -1, was = sl->at - 1, x0, x1, y, w, h;
+    for (int i = first; i <= last; i++) {
+        if (latched_pill(t, i)) at = i;
+        if (t->items[i].label || (t->items[i].flags & UUI_TB_MENU)) return 0;   // glyphs alone are redrawn in two inks
+    }
+    if (at != was) {
+        int stood = sl->off;
+        sl->at = at + 1;
+        sl->from = sl->off = 0;
+        if (t->vertical || at < 0 || was < first || was > last) return 0;
+        sl->ms = uui_anim_ms(UUI_TB_SLIDE_MS);
+        if (!sl->ms || !uui_toolbar_item_rect(t, was, &x0, &y, &w, &h) || !w ||
+            !uui_toolbar_item_rect(t, at, &x1, &y, &w, &h) || !w) return 0;
+        sl->from = sl->off = x0 + stood - x1;   // from where it is, not from where it was going
+        sl->t0 = 0;
+        uui_anim_request();
+        return sl->off;
+    }
+    if (!sl->from) return 0;
+    // THE CLOCK STARTS AT THE NEXT FRAME: the one that changed the latch has the
+    // new view to draw as well, and a slow one would eat the slide.
+    unsigned long long now = uui_anim_now_ns();
+    if (!sl->t0) sl->t0 = now;
+    unsigned long long gone = (now - sl->t0) / 1000000ull;
+    if (gone >= sl->ms) return sl->from = sl->off = 0;
+    long long left = 1024 - (long long)(gone * 1024 / sl->ms);   // ease-out, cubic
+    sl->off = (int)(sl->from * left * left * left / (1024ll * 1024 * 1024));
+    uui_anim_request();
+    return sl->off;
+}
+
+// A glyph under the sliding capsule: the part of it inside [bx, bx + bw) in the
+// latched ink, the rest in its own.
+static void draw_crossed(struct ugfx_surface *s, const struct uui_toolbar *t, int i, int x, int y, int w, int h,
+                         int bx, int bw) {
+    const struct uui_toolbar_item *it = item_at(t, i);
+    const struct uimg *ico = icon_get(it->icon, icon_px(t));
+    char c[2] = { it->tip ? it->tip[0] : '?', 0 };   // the icon cache's missing-file rule, as at rest
+    int off = (flags_of(t, i) & UUI_MI_DISABLED) != 0;
+    int from[3] = { x, bx, bx + bw }, to[3] = { bx, bx + bw, x + w };
+    for (int k = 0; k < 3; k++) {
+        if (to[k] <= from[k]) continue;
+        struct ugfx_clip was;
+        ugfx_clip_save(s, &was);
+        ugfx_clip_intersect(s, from[k], y, to[k] - from[k], h);
+        if (ico) draw_icon(s, t, it, ico, x + (w - ico->w) / 2, y + (h - ico->h) / 2, k == 1, off);
+        else ugfx_draw_string_centred(s, x, y + (h - ugfx_char_h()) / 2, w, c, k == 1 ? UTHEME_ACCENT_TEXT : c_fg(t), UGFX_TRANSPARENT);
+        ugfx_clip_restore(s, &was);
+    }
+}
+
 static void tb_draw(struct ugfx_surface *s, const struct uui_toolbar *t) {
     int themed = ustyle_face(USTYLE_TOOL, USTYLE_CHECKED) != 0;   // uui_tool_draw() has the buttons
     ugfx_fill_rect(s, t->x, t->y, t->w, t->h, c_bg(t));
@@ -382,6 +446,7 @@ static void tb_draw(struct ugfx_surface *s, const struct uui_toolbar *t) {
 
     // Each run of LINKED items in its capsule track, before the items.
     uint32_t track = themed ? c_bg(t) : ugfx_blend(c_bg(t), UTHEME_TEXT, 14);
+    int sl0 = -1, sl1 = -1, bx = 0, bw = 0, runs = 0;   // the run whose capsule is on its way, and where it is
     for (int i = 0; i < t->count && !themed; i++) {
         if (!(t->items[i].flags & UUI_TB_PILL) || (i && (t->items[i - 1].flags & UUI_TB_PILL))) continue;
         int x0, y0, w0, h0, x1, y1, w1, h1, j = i;
@@ -389,6 +454,17 @@ static void tb_draw(struct ugfx_surface *s, const struct uui_toolbar *t) {
         if (uui_toolbar_item_rect(t, i, &x0, &y0, &w0, &h0) && w0 &&
             uui_toolbar_item_rect(t, j, &x1, &y1, &w1, &h1) && w1)
             uui_fill_round_rect(s, x0, y0, x1 + w1 - x0, h0, UUI_CAPSULE, track);
+        int off = runs++ ? 0 : slide_off(t, i, j), at = t->slide.at - 1;   // the first run's alone is kept
+        if (off && uui_toolbar_item_rect(t, at, &x0, &y0, &w0, &h0) && w0) {
+            int in = ugfx_px(2);
+            sl0 = i;
+            sl1 = j;
+            bx = x0 + off + in;
+            bw = w0 - 2 * in;
+            uui_fill_round_rect(s, bx, y0 + in, bw, h0 - 2 * in, UUI_CAPSULE,
+                                uui_state_bg(UTHEME_ACCENT, at == t->armed ? UUI_STATE_PRESSED
+                                                          : at == t->hot ? UUI_STATE_HOVER : UUI_STATE_REST));
+        }
     }
 
     for (int i = 0; i <= t->count; i++) {
@@ -397,6 +473,7 @@ static void tb_draw(struct ugfx_surface *s, const struct uui_toolbar *t) {
         const struct uui_toolbar_item *it = item_at(t, i);
         if (is_control(it)) continue;   // its own draw, as the strip's child
         int pill = (it->flags & UUI_TB_PILL) != 0;
+        if (i >= sl0 && i <= sl1) { draw_crossed(s, t, i, x, y, w, h, bx, bw); continue; }
         if (it->flags & UUI_TB_TEXT) {
             if (it->label)
                 ugfx_draw_string_clipped(s, x + 6, y + (h - ugfx_char_h()) / 2,

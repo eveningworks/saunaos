@@ -288,6 +288,7 @@ struct uui_fileview {
     // deferred to a release that turned out to be a click (Explorer's
     // and Dolphin's rule). A source row, or -1.
     int press_row;
+    int press_bare;   // it is on a details row, off its icon and name: a drag is a band
     int deferred_clear;
     // --- a drop target's state (ui/uui_widget.h's drag ops) ----------
     // -2 nothing hovering; -1 the directory itself; a source row that
@@ -303,9 +304,10 @@ struct uui_fileview {
     // The cell grows with it; set it, then relayout.
     int icon_px;
     struct uui_scrollanim ic_anim; // the glide (ui/uui_scrollanim.h); OWNED
-    // A drag from EMPTY SPACE sweeps a rubber band that MARKS what it
-    // covers, in every view (rubberband.h's second caller); a plain
-    // click there clears the selection, which is the band's own rule.
+    // A drag from EMPTY SPACE -- a details row's off its icon and name too --
+    // sweeps a rubber band that MARKS what it covers, in every view
+    // (rubberband.h's second caller); a plain click on empty space clears
+    // the selection (fv_empty_press()).
     struct rubberband band;  // OWNED
 
     // A 2px border in `active_mark_color`, drawn by the WIDGET as the

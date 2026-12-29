@@ -235,6 +235,7 @@ class Layout:
         self.searchbox = None # [x, y, w, h]
         self.dpsel = None     # the name the details pane describes, "-" for the folder
         self.status = None    # (items text, selection text)
+        self.notetext = ""    # the path bar's right end, as drawn
         self.searching = None # does the search box have the keyboard
         self.renaming = None  # (pane 0, pane 1, the active field's text)
         self.treesel = None   # (selected node's path, visible tree rows)
@@ -417,6 +418,8 @@ class Layout:
             self.renaming = (int(p[1]), int(p[2]), " ".join(p[3:]))
         elif p[0] == "searching" and len(p) >= 2:
             self.searching = int(p[1])
+        elif p[0] == "notetext":
+            self.notetext = " ".join(p[1:])
         elif p[0] == "status":
             text = " ".join(p[1:])
             items, _, sel = text.partition("|")
@@ -3166,6 +3169,12 @@ def run(dbg, qmp, tmp, res):
     def pt(view_row):
         return (ox + px + pw // 2, oy + rowy + view_row * rowh + rowh // 2)
 
+    def grab(view_row):
+        """The pointer on a row's NAME: from its bare part a drag is the selection rectangle."""
+        at = (ox + px + 40, pt(view_row)[1])
+        dbg.warp_cursor(qmp, *at)
+        return at
+
     def aim2(view_row):
         got = None
         for _ in range(6):
@@ -3239,7 +3248,7 @@ def run(dbg, qmp, tmp, res):
         read the mid-drag report there, release."""
         if not aim2(view_row):
             return None
-        x0, y0 = pt(view_row)
+        x0, y0 = grab(view_row)
         if ctrl:
             qmp.key_down("ctrl")
         qmp.mouse_down()
@@ -3309,7 +3318,7 @@ def run(dbg, qmp, tmp, res):
         if dst_row is None:
             print("    (skip tree-row drop: /dddest is not a visible tree row)")
         if dst_row is not None and aim2(2):                # g2.txt (deep, g1, g2)
-            x0, y0 = pt(2)
+            x0, y0 = grab(2)
             x1, y1 = ox + tx + tw // 2, oy + ty + dst_row * trh + trh // 2
             qmp.mouse_down()
             time.sleep(0.2)
@@ -3409,7 +3418,7 @@ def run(dbg, qmp, tmp, res):
         rowy = lay.rowy[0]
     right_edge = (win["x"] + win["w"]) if win else 740
     if dragme_row is not None and aim2(dragme_row):
-        x0, y0 = pt(dragme_row)
+        x0, y0 = grab(dragme_row)
         # Solidly the desktop background: right of the window, below the
         # taskbar's top, clear of the icon columns on the left.
         x1, y1 = max(right_edge + 120, 1120), 600

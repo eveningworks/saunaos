@@ -181,6 +181,10 @@ struct uui_tree {
     // customContextMenuRequested. The app may select the node there.
     int (*node_menu)(void *ctx, int id, struct uui_ctxmenu_src *out);
     void *node_menu_ctx;
+    // The row the open menu is ABOUT, by its app id: drawn as hovered until
+    // the menu closes, the pointer long since in the menu -- Explorer's and
+    // Dolphin's. Only read while the menu is this tree's (uui_ctxmenu_is_for()).
+    int menu_id;                     // OWNED
     int ins_y, ins_after, ins_before;   // the gap under the pointer; ins_y -1 none. OWNED
     int dropped_from, dropped_after, dropped_before, dropped_insert;   // the last drop. OWNED
     char drag_label[64];             // OWNED, the ghost's
@@ -281,6 +285,10 @@ int  uui_tree_text_matches(const char *haystack, const char *needle);
 // See `node_menu` above; NULL turns it off.
 void uui_tree_set_node_menu(struct uui_tree *t,
                             int (*fn)(void *ctx, int id, struct uui_ctxmenu_src *out), void *ctx);
+// For an app that opens a row's menu itself (uapp_context_menu()): called
+// right after, it marks node `id` as the one the menu is about; -1 for a menu
+// about no row. Again when a rebuild moved the row to another id.
+void uui_tree_menu_opened(struct uui_tree *t, int id);
 
 // The lazy half of UUI_TREE_CLOSED/OPEN -- see struct uui_tree_node.
 // Without a callback, a kind-declared expander is inert.

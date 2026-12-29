@@ -45,6 +45,12 @@ int  uui_ctxmenu_is_open(void);
 // app's layout report says about the menu it opened.
 const struct uui_menubar *uui_ctxmenu_menu(void);
 void uui_ctxmenu_close(void);
+// WHOSE MENU IT IS: the widget the open menu was asked for on, set after the
+// open (uapp does, for a widget's own menu) and forgotten by the next one, so
+// a widget that marks the row its menu is about cannot leave the mark behind.
+void uui_ctxmenu_set_owner(const void *w);
+int  uui_ctxmenu_is_for(const void *w);   // open, and that widget's
+int  uui_ctxmenu_owned(void);             // the last one opened had an owner: repaint it as it closes
 // After the router named UUI_CTXMENU_ID: runs the row a release
 // committed. 1 when the widget changed, with its id in *out_target_id.
 int  uui_ctxmenu_take(int *out_target_id);

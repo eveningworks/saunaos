@@ -70,6 +70,7 @@ menu #menu_tail {
         separator
         item "Folder sizes" command=view_sizes icon=tb-chart role=view
         item "Folder tree" command=view_tree icon=tb-tree role=view
+        item "Selection bar" command=view_selbar icon=tb-select role=view
         separator
         item "Details pane" command=view_dpane accel="Alt+Shift+P" icon=tb-pane role=view
         item "Two panes" command=view_panes icon=tb-panes role=view
@@ -196,6 +197,7 @@ options #options title="File Manager Options" size=100x34 {
                 item "Details" value=details
             }
             check #homepage "Home folder as a page" desc="Folders, recent files and loose files as one page" key=home_page
+            check #selbar "Selection bar" desc="Copy, Move, Rename and Delete under what is selected" key=selection_bar
             check #hidden "Show hidden files" desc="Names that start with a dot (Ctrl+H)" tag="Desktop too" key=hidden
             check #ext "Show file extensions" tag="Desktop too" key=extensions
             check #sysdrives "Show system drives" desc="dev and Temporary under Drives" key=system_drives

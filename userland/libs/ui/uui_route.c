@@ -835,13 +835,13 @@ static struct uui_item *ctx_item(struct uui_item *it, int cx, int cy,
     return it->ops->context_menu(it->widget, cx, cy, out) ? it : NULL;
 }
 
-int uui_router_ctx_at(const struct uui_router *r, int cx, int cy,
-                      struct uui_ctxmenu_src *out, int *out_id) {
+const void *uui_router_ctx_at(const struct uui_router *r, int cx, int cy,
+                              struct uui_ctxmenu_src *out, int *out_id) {
     for (int i = r->count - 1; i >= 0; i--) {
         struct uui_item *hit = ctx_item(&r->items[i], cx, cy, out);
-        if (hit) { if (out_id) *out_id = hit->id; return 1; }
+        if (hit) { if (out_id) *out_id = hit->id; return hit->widget; }
     }
-    return 0;
+    return NULL;
 }
 
 int uui_router_edit_at(const struct uui_router *r, int cx, int cy,

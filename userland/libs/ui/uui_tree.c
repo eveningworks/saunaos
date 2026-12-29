@@ -3,6 +3,7 @@
 #include "ui/uui_tree.h"
 #include "ui/uui_route.h" // UUI_NOWHERE -- a drag_over's leave
 #include "ui/uui_widget.h"
+#include "ui/uui_ctxmenu.h" // the row an open menu is about
 #include "ui/uui_scrollbar.h"
 #include "keyboard.h" // KEY_* codes, as delivered by WIN_EV_KEY
 #include "base/udclick.h" // a double-click toggles a branch
@@ -40,6 +41,7 @@ void uui_tree_init(struct uui_tree *t, int x, int y, int w, int h,
     memset(&t->dbl_run, 0, sizeof t->dbl_run);
     t->node_menu = 0;
     t->node_menu_ctx = 0;
+    t->menu_id = -1;
     t->ins_y = t->ins_after = t->ins_before = -1;
     t->dropped_from = t->dropped_after = t->dropped_before = -1;
     t->dropped_insert = 0;
@@ -549,6 +551,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
     // drawn `disp` px from where it puts them for a few frames, plus the
     // rows the displacement uncovers, clipped to the widget. The
     // animation state is the draw's own; the tree is const to its caller.
+    int menu_id = uui_ctxmenu_is_for(t) ? t->menu_id : -1;
     int disp = uui_scrollanim_sync((struct uui_scrollanim *)&t->anim, t->top * rh);
     int extra = uui_scrollanim_extra_rows(disp, rh);
     int first = disp > 0 ? t->top - extra : t->top;
@@ -582,11 +585,12 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
             continue;
         }
         int selected = (node == t->selected);
+        int hot = node == t->hovered || (menu_id >= 0 && nd->id == menu_id);
         if (selected) sel_ry = ry;
         uint32_t note_fg = selected ? utheme_on_selection(muted) : muted;
-        if (uui_row_draw(s, t->x, ry, t->w - bar, rh, bg, selected && t->focused ? UUI_CHOSEN_FOCUSED : selected, node == t->hovered)) {
+        if (uui_row_draw(s, t->x, ry, t->w - bar, rh, bg, selected && t->focused ? UUI_CHOSEN_FOCUSED : selected, hot)) {
             // The theme's own row.
-        } else if (rounded && (selected || node == t->hovered)) {
+        } else if (rounded && (selected || hot)) {
             // Inset and rounded; the edge is the focus ring when focused.
             int rx = t->x + 4, rw = t->w - bar - 8;
             if (selected) {
@@ -600,11 +604,11 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
             }
         } else if (selected)
             ugfx_fill_rect(s, t->x, ry, t->w - bar, rh, sel_bg);
-        else if (node == t->hovered)
+        else if (hot)
             ugfx_fill_rect(s, t->x, ry, t->w - bar, rh,
                             uui_state_bg(bg, UUI_STATE_HOVER));
         uint32_t row_bg = selected ? sel_bg
-                        : node == t->hovered ? uui_row_hover_bg(bg) : bg;
+                        : hot ? uui_row_hover_bg(bg) : bg;
         // The drop target, in the accent -- the same outline the
         // fileview draws, so a drag reads the same over both.
         if (node == t->drop_node) uui_focus_ring(s, t->x, ry, t->w - bar, rh);
@@ -1102,7 +1106,15 @@ static int tree_context_menu_op(void *w, int cx, int cy, struct uui_ctxmenu_src 
     struct uui_tree *t = (struct uui_tree *)w;
     int n = t->node_menu ? uui_tree_hit(t, cx, cy) : -1;
     if (n < 0 || is_header(t, n)) return 0;
-    return t->node_menu(t->node_menu_ctx, t->nodes[n].id, out);
+    int id = t->nodes[n].id;   // the callback may hand the widget new nodes
+    if (!t->node_menu(t->node_menu_ctx, id, out)) return 0;
+    t->menu_id = id;
+    return 1;
+}
+
+void uui_tree_menu_opened(struct uui_tree *t, int id) {
+    t->menu_id = id;
+    uui_ctxmenu_set_owner(t);
 }
 
 static void tree_describe_op(const void *w, const struct uui_describe *d) {

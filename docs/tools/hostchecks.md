@@ -155,6 +155,13 @@ the rest in the sweep. Each stays a standalone script with its own
   `alphawin` (a second window that is see-through, repaints a part and takes part
   in file drags, the desktop's view in it: every frame against a whole repaint,
   all 32 bits; the drag slot is clipboardd's page, made by the case),
+  `fileview_band` (the details view's selection rectangle: begun off a row's
+  icon and name as from empty space, a carry begun on them, a click a click
+  anywhere, Ctrl adding to what is chosen),
+  `toolbar_slide` (a view switch's accent capsule on its way: one direction, one
+  width, 200 ms, turned round where it is, and the end a strip that never moved),
+  `tree_menu` (the row a tree's right-click menu is about: lit with the
+  pointer in the menu, dark after Esc, a pick, a click elsewhere or another menu),
   `shortforms` (`UUI_ITEM()`, `uui_button_set()`, text in another font,
   centred or right-aligned, `uui_ask()`: each against the long form it
   replaces, the font put back, and nothing drawn past a box narrower than its ".." mark),

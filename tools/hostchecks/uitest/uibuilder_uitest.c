@@ -1379,7 +1379,7 @@ static void shipped_options(void) {
                      { "run", 49 }, { "open", 50 }, { "open_tab", 51 }, { "pin", 52 }, { "unpin", 53 }, { "edit", 54 },
                      { "edit_paint", 55 }, { "extract_here", 56 }, { "net_signin", 57 }, { "net_disconnect", 58 },
                      { "net_forget", 59 }, { "recent_folder", 60 }, { "recent_forget", 61 }, { "restore", 62 },
-                     { "delete_forever", 63 } }, 63,
+                     { "delete_forever", 63 }, { "view_selbar", 64 } }, 64,
           { { "scripts", "dropdown" }, { "programs", "dropdown" } },
           { { "scripts", "ask", "edit" }, { "programs", "ask", "run" } }, { 0 },
           { "menu_folder", "menu_bin", "menu_recent", "menu_archive", "menu_tail", "ctx", "ctx_recent", "ctx_bin" } },

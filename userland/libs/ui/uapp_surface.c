@@ -443,7 +443,9 @@ void popup_dismissed(int id) {
     void *owner = s->owner;
     popup_press_closed(id);
     bufs_release(s);
+    struct uapp_window *ow = uui_ctxmenu_owned() ? dlg_for(s->parent) : 0;
     if (done) done(owner);
+    if (ow) ow->top.dirty = 1;   // the row a menu was about loses its mark
     g_app.top.dirty = 1;
 }
 

@@ -156,6 +156,14 @@ int places_item_flags(int code, unsigned *out) {
     return 1;
 }
 
+int places_menu_row(int nid) {
+    if (g_kind == K_NONE || g_kind == K_PANE) return -1;
+    if (nid >= 0 && nid < g_tree_count && !strcmp(g_tree_path[nid], g_aim)) return nid;
+    for (int i = 0; i < g_tree_count; i++)
+        if (!strcmp(g_tree_path[i], g_aim)) return i;
+    return -1;
+}
+
 int places_ctx_items(struct uui_menu_item *out, int cap, int nid) {
     int n = 0;
     g_kind = kind_of(nid);

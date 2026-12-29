@@ -5256,6 +5256,7 @@ static void on_focus(struct uapp *a, int focused) {
 // opened on the release (uui_menubar_open_at()'s rule); the menu is the toolkit's
 // (uapp_context_menu()), its rows and state this app's.
 static int g_ctx_armed = -1, g_ctx_x, g_ctx_y;   // the folder, while armed
+static int g_ctx_side;                           // the sidebar row pressed, by its id
 #define CTX_TILE -2                              // ...or a picture of the icon view: the menu its page has
 
 static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
@@ -5288,6 +5289,7 @@ static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     if (prog_of_id(f)) f = prog_of_id(f)->folder;    // a program's row: its folder's menu
     if ((f < 0 || f >= g_nfolders) && !is_cat_id(f)) return;   // All, or a CD-ROM drive: no folder of the list
     g_ctx_armed = f;
+    g_ctx_side = g_rows[row].id;
 }
 
 // A folder's menu; a game's begins with its star.
@@ -5317,6 +5319,7 @@ static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
     g_ctx_folder = f;
     if (is_cat_id(f)) uapp_context_menu(a, g_cat_ctx, g_cat_ctx_n, g_ctx_x, g_ctx_y);
     else folder_menu(a, f);
+    uui_tree_menu_opened(&g_side, g_ctx_side);
     uapp_redraw(a);
 }
 

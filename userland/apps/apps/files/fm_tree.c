@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include "base/ulog.h"
 #include "base/ugrow.h"
+#include "ui/uui_ctxmenu.h"   // whether the open menu is the tree's
 
 // --- the directory tree -----------------------------------------------
 //
@@ -356,6 +357,7 @@ void tree_rebuild(void) {
         g_tree_nodes[i].icon = ufiletype_icon(g_tree_nodes[i].label, 1);
     }
     uui_tree_set_nodes_keep(&g_tree, g_tree_nodes, g_tree_count);
+    if (uui_ctxmenu_is_for(&g_tree)) uui_tree_menu_opened(&g_tree, places_menu_row(g_tree.menu_id));
     if (sel && sel[0]) tree_select_path(sel);
     free(sel);
     g_tree_gen = tree_generation();

@@ -670,7 +670,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Picked 2026-12-17 from mockups (B, one bar; then H2, Home is the folder).
 
-**Status (2026-12-27; `files:`):** last shipped: a disk's and a share's Properties in cards, the bar the whole disk and its largest folders on it (`docs/decisions/gui-desktop.md`), the details pane alike; before it Properties in cards for files and folders, with "What takes the space". Next: not picked -- the items below.
+**Status (2026-12-29; `files:`):** last shipped: the left panel's right-clicked row stays lit, a rectangle drawn beside a name in Details, the selection bar optional, the view switch slides; before it a disk's and a share's Properties in cards. Next: not picked -- the items below.
 
 - [ ] The File Manager's home page in the file chooser at ~ (F1 lists the folder there)
 - [ ] The selection bar in Image Viewer's strip and Paint's layers -- `uui_selbar` is generic; the File Manager is its one caller

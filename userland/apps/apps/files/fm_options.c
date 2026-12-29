@@ -36,6 +36,7 @@ static const struct upref KEYS[] = {
     UPREF_WORD_KEY("rename",         C, rename_dialog,  RENAME_WORDS, 2, 0),
     UPREF_BOOL_KEY("system_drives",  C, sys_drives,     0),
     UPREF_BOOL_KEY("home_page",      C, home_page,      1),
+    UPREF_BOOL_KEY("selection_bar",  C, selbar,         1),
 };
 #undef C
 static const struct uprefs PREFS = { FILES_CONF, KEYS, (int)(sizeof KEYS / sizeof KEYS[0]) };
@@ -89,6 +90,18 @@ void options_toggle_home_page(void) {
     uprefs_save(&PREFS, &f, 0);
     g_opt.home_page = f.home_page;
     home_sync();      // the page comes or goes; the selection stays by its path
+    refresh_status();
+    uapp_redraw(g_app);
+}
+
+// View > Selection bar, on by default. Off, its verbs are the right-click
+// menu's and the keys', and the path's right end says what is selected.
+void options_toggle_selbar(void) {
+    struct fm_options f = g_opt;
+    uprefs_load(&PREFS, &f);
+    f.selbar = !g_opt.selbar;
+    uprefs_save(&PREFS, &f, 0);
+    g_opt.selbar = f.selbar;
     refresh_status();
     uapp_redraw(g_app);
 }

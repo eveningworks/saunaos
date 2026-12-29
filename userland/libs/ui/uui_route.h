@@ -257,10 +257,10 @@ int uui_router_covers_layout(const struct uui_router *r, const struct uui_layout
 // would find it -- filling `out` and its item's id. 0 for none.
 struct uui_edit_target;
 // The widget at (cx, cy) with a menu of its own (ui/uui_ctxmenu.h),
-// innermost first; 1 and `out` filled, or 0.
+// innermost first: that widget with `out` filled, or NULL.
 struct uui_ctxmenu_src;
-int uui_router_ctx_at(const struct uui_router *r, int cx, int cy,
-                      struct uui_ctxmenu_src *out, int *out_id);
+const void *uui_router_ctx_at(const struct uui_router *r, int cx, int cy,
+                              struct uui_ctxmenu_src *out, int *out_id);
 int uui_router_edit_at(const struct uui_router *r, int cx, int cy,
                        struct uui_edit_target *out, int *out_id);
 

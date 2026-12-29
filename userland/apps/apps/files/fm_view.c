@@ -314,7 +314,7 @@ void layout_all(int cw, int ch) {
     selbar_sync();
     // ROOM UNDER THE LAST ROW for the selection bar, while it is up, in
     // the pane it floats over: the last row scrolls clear of the card.
-    int bar_up = g_selbar.selected > 0;
+    int bar_up = g_selbar.selected > 0 && g_opt.selbar;
     for (int i = 0; i < 2; i++) g_pane[i].tail_px = bar_up && i == g_active ? uui_selbar_room() : 0;
 
     if (g_single) {
@@ -474,6 +474,7 @@ void log_layout(void) {
     uapp_logf_layout("files: layout dpane %d %s\n", g_dpane,
                       uui_fileview_selected_name(active()) ? uui_fileview_selected_name(active()) : "-");
     uapp_logf_layout("files: layout status %s | %s\n", g_stat_dir, g_stat_items);
+    uapp_logf_layout("files: layout notetext %s\n", g_path.note ? g_path.note : "");
     // Whether the search box has the keyboard: a test types only once it
     // does, since a key can overtake the click that gave it focus.
     uapp_logf_layout("files: layout searching %d\n", g_search_on);

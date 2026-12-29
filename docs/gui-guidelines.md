@@ -123,9 +123,9 @@ app; one shaped around an app's data stays in that app (CLAUDE.md).
 | `uui_segbar` | A WHOLE in SEGMENTS side by side, each as wide as its share with a floor: a title, a corner note, an optional usage meter, a detail line; empty space dashed; one selected (an accent border) -- Disks' partition map |
 | `uui_appcard` | INSTALLABLE THINGS, as cards in reflowing columns, as rows with Licence, Size and Status columns, or as a framed CHECKLIST (`UUI_APPCARD_CHECKS`: a checkbox per row, a click or Space parked for the app to flip, no button -- the installer's Software step) -- one widget, three layouts: an icon tile, a name and its kind, a licence badge, a size, ONE button (Install in the accent, Remove in the danger colour) and a pending state on the item ("Will be removed"). The button's click and a double-click are parked for the app -- the Software app's cards and list |
 | `uui_grid` | Equal CELLS in rows that reflow with the width, each painted by the caller; one selected (the soft fill), arrows and Page keys, a double-click (one click with `click_opens`: a page of pictures) or Enter parked for the app; in sections under headings that scroll along, if wanted (`uui_grid_set_sections()`: a count, a title that opens, a menu at the right) -- the Character Map's glyphs and font cards, Retro Launcher's programs |
-| `uui_tree` | Rows at a DEPTH, with collapsible parents -- navigation. A `UUI_TREE_HEADER` row is a section caption, or with `header_band` a band across the tree, for sections long enough to scroll through; a node may be `bold` (a group among its members: Retro Launcher's categories), have a picture tile (`tile_w`, `img`) and carry a right-hand `note` and a usage meter; `UUI_SEL_ROUNDED` is the design language's selection (the File Manager's side column). The expander is a near-text chevron that gets a chip of its own under the pointer, and a DOUBLE-CLICK on a parent's row expands or collapses it (Explorer's, Qt's `expandsOnDoubleClick`); an app giving a double-click its own meaning sets `no_dbl_toggle` (the File Manager, which toggles itself). A node's right-click menu is the app's, through `uui_tree_set_node_menu()` -- `uui_table_set_row_menu()` for a table's row: the toolkit opens it on the release, as every context menu here |
+| `uui_tree` | Rows at a DEPTH, with collapsible parents -- navigation. A `UUI_TREE_HEADER` row is a section caption, or with `header_band` a band across the tree, for sections long enough to scroll through; a node may be `bold` (a group among its members: Retro Launcher's categories), have a picture tile (`tile_w`, `img`) and carry a right-hand `note` and a usage meter; `UUI_SEL_ROUNDED` is the design language's selection (the File Manager's side column). The row its right-click menu is about stays lit until the menu closes. The expander is a near-text chevron that gets a chip of its own under the pointer, and a DOUBLE-CLICK on a parent's row expands or collapses it (Explorer's, Qt's `expandsOnDoubleClick`); an app giving a double-click its own meaning sets `no_dbl_toggle` (the File Manager, which toggles itself). A node's right-click menu is the app's, through `uui_tree_set_node_menu()` -- `uui_table_set_row_menu()` for a table's row: the toolkit opens it on the release, as every context menu here |
 | `uui_fileinfo` | A file's preview and facts from `media/ufileinfo.h`, or a mounted volume's from `net/uvolinfo.h` (its first card says how full it is, and of what): a dark band (its picture or icon, its name, one line about it) over cards -- the facts, each said once; for a folder, "What takes the space"; and lines that say how things are and open in place, with SLOTS for an app's own controls -- Properties, and the File Manager's details pane in `compact` form |
-| `uui_selbar` | A SELECTION's actions as a floating capsule over the content ("2 selected · 1.2M" in an accent pill, the verbs the app supplies, a close); shown only while something is selected, `UUI_FLOATING` -- the File Manager's |
+| `uui_selbar` | A SELECTION's actions as a floating capsule over the content ("2 selected · 1.2M" in an accent pill, the verbs the app supplies, a close); shown only while something is selected, `UUI_FLOATING` -- the File Manager's, where it may be turned off |
 | `uui_sectionpage` | A FOLDER drawn as a PAGE: a title, captioned sections of tiles and rows, then the ordinary listing below; it is a `uui_fileview`'s `head` -- the File Manager's home folder |
 | `uui_optlist` | A LIST of on/off options, each with a name, an optional value edited in place (a hint shown while empty) and a one-line description -- the Boot Manager's kernel words. Changes queue on the row; drain `uui_optlist_take_change()` in `on_widget` |
 | `uui_thumbstrip` | A filmstrip: one row of thumbnails, one selected (the pictures come from `media/uthumb.h`) |
@@ -484,7 +484,8 @@ not finished until it has been run there** (userland/CLAUDE.md, rule 10; `docs/c
 
 ## Rubber-band selection: what a real one does
 
-Drag on empty space and a rectangle selects what it touches. Like the
+Drag on empty space -- in a list of rows, off a row's icon and name too --
+and a rectangle selects what it touches. Like the
 scrollbar above, it looks trivial and has more behaviour than it
 appears, so this is the specification. Windows, KDE, macOS and GTK agree
 on every point below; they differ only on whether the band is drawn as a
@@ -526,7 +527,7 @@ the modifier.
 
 **6. The band draws LAST, above the items it crosses.** Drawing is
 immediate-mode here, so z-order is call order -- the same rule popups
-follow. It is GLASS on the desktop -- a faint translucent fill and a
+follow. It is GLASS, on the desktop and over a listing -- a faint translucent fill and a
 firmer edge (`uui_glass_round_rect()`), Windows' and KDE's band -- so
 the highlights the user is watching appear still show through it. (It
 was an outline while the drawing layer had no alpha blend.)

@@ -99,7 +99,8 @@ struct uui_toolbar_item {
 // LINKED: a run of these sits in one capsule track, the latched one filled
 // as a capsule inside it -- a view switch (grid | list), GNOME's linked
 // buttons and Windows 11's segmented toggles, with icons and tooltips that
-// uui_segmented has no room for. Set `accent_latch` for the accent fill.
+// uui_segmented has no room for. Set `accent_latch` for the accent fill,
+// which then SLIDES to a newly latched item (off with `desktop.animations`).
 #define UUI_TB_PILL 0x10
 
 #define UUI_TOOLBAR_SEP { 0, 0, 0, 0, 0, 0, 0 }
@@ -109,6 +110,11 @@ struct uui_toolbar_item {
 
 
 struct uui_item;   // a hosted control (UUI_TB_CONTROL)
+
+#define UUI_TB_SLIDE_MS 200
+// Where a linked run's capsule is on its way: the item it goes to + 1 (0 none
+// yet), and how far from it it started and stands, in pixels.
+struct uui_toolbar_slide { int at, from, off; unsigned ms; unsigned long long t0; };
 
 struct uui_toolbar {
     int x, y, w, h;
@@ -181,6 +187,7 @@ struct uui_toolbar {
     struct uui_menubar menu;
     struct uui_menu_item menu_items[UUI_TOOLBAR_MENU_MAX];
     int menu_press;   // the grab's press went to the open menu
+    struct uui_toolbar_slide slide;   // OWNED: the first UUI_TB_PILL run's, kept by the draw
     int dmg_all;      // OWNED: the last motion moved something outside the strip (an in-window tip)
 
     // The UUI_TB_CONTROL items' widgets, caller-owned, indexed by their

@@ -1450,6 +1450,40 @@ static void tb_rb_rect(void *ctx, int index, int *x, int *y, int *w, int *h) {
     *h = uui_table_row_h(t);
 }
 
+// ON THE ROW'S ICON OR NAME, in a table mode: what a drag picks the file up
+// by. The rest of the row is bare for a drag and draws the rectangle --
+// Dolphin's and Explorer's details view.
+static int tb_on_name(const struct uui_fileview *fv, int row, int cx) {
+    const struct uui_table *t = &fv->table;
+    char name[256];
+    int x, w;
+    uui_table_column_rect(t, 0, &x, &w);
+    fv_cell((void *)fv, row, 0, name, sizeof name);
+    int end = UUI_TABLE_PAD_X + (t->icon ? ugfx_char_h() + UUI_TABLE_PAD_X : 0) + ugfx_text_width(name) + UUI_TABLE_PAD_X;
+    return cx >= x && cx < x + (end < w ? end : w);
+}
+
+// The band begins from what is MARKED: what Ctrl adds to is the choice on the
+// screen, not what the last band left. A desktop's has said so itself, by its
+// own rows (dk_press()).
+static void fv_band_begin(struct uui_fileview *fv, int cx, int cy, int add) {
+    if (fv->mode == UUI_FILEVIEW_DESK) { rb_begin(&fv->band, cx, cy, add ? RB_ADD : RB_REPLACE); return; }
+    rb_clear(&fv->band);
+    int rows = add && fv->mark_count ? uui_fileview_row_count(fv) : 0;
+    for (int view = 0; view < rows; view++)
+        if (uui_fileview_is_marked(fv, uui_table_source_row(&fv->table, view))) rb_select(&fv->band, view, 1);
+    rb_begin(&fv->band, cx, cy, add ? RB_ADD : RB_REPLACE);
+}
+
+static void fv_band_motion(struct uui_fileview *fv, int cx, int cy, const struct rb_ops *ops) {
+    rb_motion(&fv->band, cx, cy, ops, fv);
+    if (!fv->band.active) return;        // still a click
+    fv->dragged = 1;                     // no longer one: nothing opens at the release,
+    fv->deferred_clear = 0;              // the set is the band's,
+    fv->last_click_row = -1;             // and the next click is not a double
+    ic_apply_band(fv);
+}
+
 // A PRESS ON EMPTY SPACE, any view: the selection goes -- marks and the
 // cursor row both, Explorer's and Dolphin's rule -- unless Ctrl/Shift
 // says the band that may follow should ADD (what KDE, Windows and this
@@ -1464,7 +1498,12 @@ void fv_empty_press(struct uui_fileview *fv, int cx, int cy, unsigned mods) {
         fv->table.selected = -1;
         fv_head_drop(fv);
     }
-    rb_begin(&fv->band, cx, cy, add ? RB_ADD : RB_REPLACE);
+    // A lone selection is the cursor, unmarked: it joins what Ctrl adds to, as
+    // in fv_apply_mods().
+    else if (fv->mode != UUI_FILEVIEW_DESK && !fv->mark_count && fv->table.selected >= 0 &&
+             !fv_is_up_row(fv, fv->table.selected))
+        uui_fileview_toggle_mark(fv, fv->table.selected);
+    fv_band_begin(fv, cx, cy, add);
 }
 
 static int fv_apply_mods(struct uui_fileview *fv, int prev, int row, unsigned mods);
@@ -1503,6 +1542,13 @@ static int ic_tile_lit(const void *ctx, int sec, int item) {
     if (src == fv->table.hovered) l |= UUI_SECTIONPAGE_LIT_HOVER;
     if (fv_faded(fv, src)) l |= UUI_SECTIONPAGE_LIT_FADED;
     return l;
+}
+
+// The band as GLASS in the accent, what it covers showing through: Dolphin's
+// and Explorer's (docs/gui-guidelines.md; the desktop's is white, over a picture).
+static void draw_band(struct ugfx_surface *s, const struct uui_fileview *fv) {
+    int x, y, w, h;
+    if (rb_rect(&fv->band, &x, &y, &w, &h)) uui_glass_round_rect(s, x, y, w, h, 0, UTHEME_ACCENT, 40, 200);
 }
 
 static void ic_draw(struct ugfx_surface *s, const struct uui_fileview *fv) {
@@ -1655,11 +1701,7 @@ static void ic_draw(struct ugfx_surface *s, const struct uui_fileview *fv) {
         uui_sbar_draw(&sb, s, uui_table_c_bg(t), uui_table_c_fg(t));
     }
 
-    // The band, above everything it crosses. An outline, not a fill --
-    // the same call the desktop makes (no alpha blend to fill with).
-    int bx, by, bw, bh;
-    if (rb_rect(&fv->band, &bx, &by, &bw, &bh))
-        ugfx_draw_rect(s, bx, by, bw, bh, uui_table_c_fg(t));
+    draw_band(s, fv);   // above everything it crosses
 
     // No cursor cell on screen (none, or scrolled away): the ring goes
     // round the pane instead.
@@ -1827,8 +1869,7 @@ static int ic_drag(struct uui_fileview *fv, int cx, int cy) {
     }
     if (fv->band.armed) {
         struct rb_ops ops = { ic_rb_count, ic_rb_rect };
-        rb_motion(&fv->band, cx, cy, &ops, fv);
-        ic_apply_band(fv);
+        fv_band_motion(fv, cx, cy, &ops);
         return 1;
     }
     return 0;
@@ -1836,10 +1877,7 @@ static int ic_drag(struct uui_fileview *fv, int cx, int cy) {
 
 static void ic_drag_end(struct uui_fileview *fv) {
     uui_sbar_release(&fv->table.sb);
-    if (fv->band.armed) {
-        rb_end(&fv->band);
-        ic_apply_band(fv);
-    }
+    rb_end(&fv->band);   // the marks are the last motion's, or the press's
 }
 
 static int ic_wheel(struct uui_fileview *fv, int notches) {
@@ -2143,16 +2181,13 @@ void uui_fileview_draw(struct ugfx_surface *s, const struct uui_fileview *fv) {
         uui_table_draw(s, &fv->table);
         // The band, over the rows and clipped to them (ic_draw does its
         // own inside its clip).
-        int bx, by, bw, bh;
-        if (rb_rect(&fv->band, &bx, &by, &bw, &bh)) {
-            const struct uui_table *t = &fv->table;
-            int hh = uui_table_header_h(t);
-            struct ugfx_clip saved;
-            ugfx_clip_save(s, &saved);
-            ugfx_clip_intersect(s, t->x, t->y + hh, t->w, t->h - hh);
-            ugfx_draw_rect(s, bx, by, bw, bh, uui_table_c_fg(t));
-            ugfx_clip_restore(s, &saved);
-        }
+        const struct uui_table *t = &fv->table;
+        int hh = uui_table_header_h(t);
+        struct ugfx_clip saved;
+        ugfx_clip_save(s, &saved);
+        ugfx_clip_intersect(s, t->x, t->y + hh, t->w, t->h - hh);
+        draw_band(s, fv);
+        ugfx_clip_restore(s, &saved);
     }
     fv_draw_drop(s, fv);
     fv_draw_rename(s, fv);
@@ -2247,6 +2282,7 @@ int uui_fileview_press(struct uui_fileview *fv, int cx, int cy, unsigned mods) {
     }
     fv->press_plain = !(mods & (KEY_MOD_CTRL | KEY_MOD_SHIFT));
     fv->dragged = 0;
+    fv->press_bare = 0;
     // A PRESS ANYWHERE INSIDE IS CONSUMED, even on the empty space below
     // the last row. Returning 0 there does two things a caller cannot
     // work around: the router does not take the pointer grab, so no
@@ -2279,6 +2315,8 @@ int uui_fileview_press(struct uui_fileview *fv, int cx, int cy, unsigned mods) {
     // Ctrl+click deliberately does NOT count toward a double click --
     // toggling a row twice is not an "open".
     int set_changed = fv_press_mods(fv, prev, row, mods);
+    fv->press_bare = !tb_on_name(fv, row, cx);
+    if (fv->press_bare) fv_band_begin(fv, cx, cy, (mods & (KEY_MOD_CTRL | KEY_MOD_SHIFT)) != 0);
     if (mods & (KEY_MOD_CTRL | KEY_MOD_SHIFT)) {
         if (changed) fv_report_select(fv);
         fv->last_click_row = -1;
@@ -2293,7 +2331,7 @@ int uui_fileview_press(struct uui_fileview *fv, int cx, int cy, unsigned mods) {
     // double -- the same guard the desktop's icons carry.
     fv->last_click_row = is_double ? -1 : row;
 
-    if (is_double) { fv->deferred_clear = 0; return uui_fileview_activate(fv) || changed; }
+    if (is_double) { fv->deferred_clear = 0; rb_clear(&fv->band); return uui_fileview_activate(fv) || changed; }
     if (changed) fv_report_select(fv);
     return set_changed || changed || inside;
 }
@@ -2327,8 +2365,7 @@ int uui_fileview_drag(struct uui_fileview *fv, int cx, int cy) {
     if (uui_table_drag(&fv->table, cx, cy)) return 1;
     if (fv->band.armed) {
         struct rb_ops ops = { ic_rb_count, tb_rb_rect };
-        rb_motion(&fv->band, cx, cy, &ops, fv);
-        ic_apply_band(fv);
+        fv_band_motion(fv, cx, cy, &ops);
         return 1;
     }
     return 0;
@@ -2338,10 +2375,7 @@ void uui_fileview_drag_end(struct uui_fileview *fv) {
     if (fv->mode == UUI_FILEVIEW_ICONS) { ic_drag_end(fv); return; }
     if (fv->mode == UUI_FILEVIEW_DESK) { dk_release(fv); return; }
     uui_table_drag_end(&fv->table);
-    if (fv->band.armed) {
-        rb_end(&fv->band);
-        ic_apply_band(fv);
-    }
+    rb_end(&fv->band);   // the marks are the last motion's, or the press's
 }
 
 int uui_fileview_wheel(struct uui_fileview *fv, int notches) {
@@ -2536,7 +2570,7 @@ static int fv_ops_drag_start(void *w, int cx, int cy, struct uui_drag *d) {
     (void)cx; (void)cy;
     struct uui_fileview *fv = (struct uui_fileview *)w;
     int row = fv->press_row;
-    if (row < 0 || fv_is_up_row(fv, row)) return 0;   // empty space: a band
+    if (row < 0 || fv->press_bare || fv_is_up_row(fv, row)) return 0;   // empty space: a band
     if (fv->src) return 0;   // a virtual folder's rows are not files to carry
 
     // This press is a drag now, not a click: no band, no deferred

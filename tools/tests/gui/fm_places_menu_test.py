@@ -6,6 +6,8 @@ volume cards they and the details pane open (ui/uui_fileinfo.h).
    Recycle Bin, a pin at each end of the list, a disk volume, a volume
    in memory, a heading -- read from the app's `placemenu` log line, and
    the popup is OPEN (its rows are laid out), not just logged.
+   The row the menu is about is LIT while it is up, by pixel with the real
+   pointer in the menu, and dark once it closes.
 2. **Move down / Rename / Unpin** change /home/user/.config/places.conf, read back
    with `cat`, and the tree follows. Places is ONE list (base/upins.h):
    the defaults, then the pins.
@@ -149,6 +151,43 @@ def run(dbg, qmp, res, positive_control):
                   f"got={got} popup={pop is not None}")
         close_menu()
 
+    # 1b. the row a menu is about stays lit while the menu is up: read with
+    # the REAL pointer inside the menu, so an ordinary hover cannot pass it.
+    def lit(l):
+        """The tree's rows whose ground is not the column's, by path."""
+        tx, ty, _, th, trh, _ = l.treebox
+        with tempfile.TemporaryDirectory() as tmp:
+            im = Image.open(qmp.screenshot(os.path.join(tmp, "lit.png"))).convert("RGB")
+        out = []
+        for r, p in sorted(l.treerow.items()):
+            y = l.oy + ty + r * trh + trh // 2
+            if p != "-" and (r + 1) * trh <= th and im.getpixel((l.ox + tx + 8, y)) != im.getpixel((l.ox + tx + 1, y)):
+                out.append(p)
+        return out
+
+    def open_on(path):
+        """The menu on `path`'s row, the pointer moved into it: the layout then."""
+        l = fm.wait_layout(dbg, win, lambda l: l.ctx == 0) or lay
+        _, pop = rclick_row(l, row_of(l, path))
+        if not pop:
+            return l
+        x, y, w, h = pop.popitems[min(pop.popitems)]
+        dbg.warp_cursor(qmp, pop.ox + x + w - 12, pop.oy + y + h // 2)
+        return pop
+
+    home = "/home/user"        # the folder shown: chosen throughout
+    now = lit(open_on(PB))
+    res.check("the row a menu is about is lit beside the chosen one, the pointer in the menu",
+              sorted(now) == sorted([home, PB]), f"lit: {now}")
+    close_menu()
+    now = lit(fm.layout_now(dbg, win) or lay)
+    res.check("Esc closes the menu and the row is not lit", now == [home], f"lit: {now}")
+    pop = open_on(PB)
+    fm.sure_click(dbg, qmp, pop.ox + 700, pop.oy + 520)       # the listing's bare ground
+    l = fm.wait_layout(dbg, win, lambda l: l.ctx == 0) or lay
+    now = lit(l)
+    res.check("a click elsewhere closes it and the row is not lit", now == [home], f"lit: {now}")
+
     lay = fm.wait_layout(dbg, win, lambda l: l.ctx == 0) or lay
     heads = [r for r, p in sorted(lay.treerow.items()) if p == "-"]
     head = heads[0] if heads else None     # "This computer": the list has no heading
@@ -244,7 +283,8 @@ def run(dbg, qmp, res, positive_control):
     if target_row is not None and lay.rowy:
         px, py, pw, ph = lay.pane[0]
         vr = 0   # 0pin, the first row (no "..")
-        sx, sy = lay.ox + px + 60, lay.oy + lay.rowy[0] + lay.rowh * vr + lay.rowh // 2
+        # Its icon: past the name a drag is the selection rectangle.
+        sx, sy = lay.ox + px + 14, lay.oy + lay.rowy[0] + lay.rowh * vr + lay.rowh // 2
         tx, ty = row_y(lay, target_row)
         trh = lay.treebox[4]
         fm.band_drag(dbg, qmp, sx, sy, tx, ty + trh // 2 - 2, steps=8)   # the lower edge of Recycle Bin
@@ -350,6 +390,26 @@ def run(dbg, qmp, res, positive_control):
 
     for p in (PA, PB):
         sh(f"rm -r {p}")
+    sh("rm /home/user/.config/places.conf")
+    dbg.close_window(fm.TITLE)
+
+    # 6. A drive arriving under an open menu moves the rows: the mark goes with
+    # its row. A short list, or the last row is below the window.
+    dbg.write_lines("/home/user/.config/places.conf", ["#places 2", fm.PLACES_DEFAULTS[0]])
+    win = dbg.spawn(f"{fm.SPAWN_PATH} /home/user", fm.TITLE)
+    lay = fm.wait_layout(dbg, win, lambda l: l.treebox and row_of(l, "net:add") is not None and len(l.treerow) < 12)
+    if not res.check("a short list shows its last row", lay is not None, "no net:add row"):
+        return
+    sh("mkdir /tmp/late")
+    pop = open_on("net:add")
+    was = row_of(pop, "net:add")
+    said = sh("mount -t ramfs -o size=1M none /tmp/late")
+    l = fm.wait_layout(dbg, win, lambda l: row_of(l, "net:add") not in (None, was), timeout=8.0)
+    now = lit(l) if l else []
+    res.check("a row a new drive moves under its open menu keeps the mark", sorted(now) == sorted([home, "net:add"]),
+              f"rows moved: {l is not None}, lit: {now}, mount: {said!r}")
+    close_menu()
+    sh("umount /tmp/late")
     sh("rm /home/user/.config/places.conf")
     dbg.close_window(fm.TITLE)
 
