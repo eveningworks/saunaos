@@ -53,6 +53,9 @@ struct tty {
     // different processes and must be able to take job control (see
     // tty_set_fg_pgid()).
     int sid;
+    // `sid` names who may take job control here, and nothing more: the
+    // terminal is NOT that session's controlling one (tty_claim_by_read()).
+    uint8_t no_ctty;
     int fg_pgid;
 
     // See tty.h's tty_set_bypass(): a compositor holding the keyboard

@@ -146,9 +146,9 @@ void pty_close_master(int idx) {
         // ...AND THE SESSION LEADER, as Linux's hangup signals it: a shell
         // waiting on a job in front is not in that job's group, and would
         // otherwise outlive its window. Once, if it leads that group too
-        // -- and never when the leader is who CLOSED the master: a program
-        // driving a pty whose child read the slave first owns that
-        // session, and hung itself up (what O_NOCTTY spares one on Linux).
+        // -- and never when the leader is who CLOSED the master: one that
+        // read its own pty's slave would hang itself up (what O_NOCTTY
+        // spares it on Linux).
         int leader = p->t ? tty_session(p->t) : 0;
         if (leader > 0 && leader != scheduler_current_tgid() && scheduler_pgid(leader) != fg) {
             signal_send(leader, SIGHUP);

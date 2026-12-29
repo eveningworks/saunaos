@@ -145,7 +145,7 @@ static int tty_fd_read(struct syscall_ctx *c, struct open_file *f,
         regs[14] = 0;
         return 0;
     }
-    if (!tty_owner(t)) tty_set_owner(t, scheduler_current_tgid());
+    if (!tty_owner(t)) tty_claim_by_read(t, scheduler_current_tgid());
 
     // The same rule as the physical console one screen up, and it has to
     // be both: a Terminal window is a terminal, so a `&` job started in

@@ -14,6 +14,10 @@
 //   --waiter   a shell waiting on a job: when the parent closes the
 //              master, the waiter itself must get SIGHUP (exit 42), not
 //              only the job in front -- Linux's hangup signals both.
+//   --shell    a login shell that runs --driver, a program with a pty of
+//              its own whose child READS it (--reader): closing that pty
+//              must not hang up the shell (exit 42). Over telnet it did,
+//              and took the driver along.
 //   --noctty   a session with no terminal: open("/dev/tty") is ENXIO.
 //
 // SPAWNED by usertest_run.py: it spawns, waits and reads ptys.
@@ -77,6 +81,27 @@ static int waiter_main(void) {
     return 0;            // only reached if the waiter itself was missed
 }
 
+static int shell_main(void) {
+    signal(SIGHUP, on_hup_waiter);
+    int driver = sys_spawn_flags(SELF, "--driver", -1, environ, PGID_NEW, 0);
+    if (driver < 0) return 1;
+    int status = 1;
+    sys_waitpid(driver, &status);
+    sys_sleep_ms(300);   // a SIGHUP still on its way lands here
+    return status;
+}
+
+static int reader_main(void) {
+    char c;
+    // Job control on it still works: the pty is not the session's
+    // controlling terminal, but this session may move its foreground.
+    int64_t n = sys_read(0, &c, 1);
+    say(1, n == 1 && tcsetpgrp(0, getpgrp()) == 0 ? "reader-got\n" : "reader-bad\n");
+    say(1, tcgetsid(0) == -1 ? "not-ctty\n" : "is-ctty\n");
+    sys_sleep_ms(5000);   // the hangup ends it
+    return 0;
+}
+
 static int noctty_main(void) {
     int fd = open("/dev/tty", O_RDWR);
     return fd < 0 && errno == ENXIO ? 0 : 1;
@@ -84,18 +109,21 @@ static int noctty_main(void) {
 
 // --- the parent --------------------------------------------------------
 
-// Spawns SELF `args` with 0/1/2 on `slave`, leading a new session.
-static int spawn_on(int slave, const char *args) {
+// Spawns SELF `args` with 0/1/2 on `slave`; spawn_on() makes it lead a new
+// session.
+static int spawn_with(int slave, const char *args, int flags) {
     int in0 = sys_dup(0), out1 = sys_dup(1), err2 = sys_dup(2);
     sys_dup2(slave, 0);
     sys_dup2(slave, 1);
     sys_dup2(slave, 2);
-    int pid = sys_spawn_flags(SELF, args, -1, environ, PGID_NEW, SPAWN_SETSID);
+    int pid = sys_spawn_flags(SELF, args, -1, environ, PGID_NEW, flags);
     if (in0 >= 0)  { sys_dup2(in0, 0);  sys_close(in0); }
     if (out1 >= 0) { sys_dup2(out1, 1); sys_close(out1); }
     if (err2 >= 0) { sys_dup2(err2, 2); sys_close(err2); }
     return pid;
 }
+
+static int spawn_on(int slave, const char *args) { return spawn_with(slave, args, SPAWN_SETSID); }
 
 // Reads the master until `want` has arrived, or 8 s pass.
 static int await(int master, char *acc, int cap, int *len, const char *want) {
@@ -109,11 +137,32 @@ static int await(int master, char *acc, int cap, int *len, const char *want) {
     return 0;
 }
 
+static int driver_main(void) {
+    static char acc[256];
+    int len = 0, master = -1, slave = -1;
+    if (sys_openpty(&master, &slave) < 0) return 2;
+    sys_set_nonblock(master, 1);
+    // NO session of its own, as a program that only wants a shell's output
+    // starts one.
+    int reader = spawn_with(slave, "--reader", 0);
+    sys_close(slave);
+    sys_write(master, "x\n", 2);
+    int got = await(master, acc, sizeof acc, &len, "reader-got")
+              && await(master, acc, sizeof acc, &len, "not-ctty");
+    sys_close(master);
+    int status = 0;
+    if (reader > 0) sys_waitpid(reader, &status);
+    return got ? 0 : 3;
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "--job"))    return job_main();
     if (argc > 1 && !strcmp(argv[1], "--leader")) return leader_main();
     if (argc > 1 && !strcmp(argv[1], "--waiter")) return waiter_main();
     if (argc > 1 && !strcmp(argv[1], "--noctty")) return noctty_main();
+    if (argc > 1 && !strcmp(argv[1], "--shell"))  return shell_main();
+    if (argc > 1 && !strcmp(argv[1], "--driver")) return driver_main();
+    if (argc > 1 && !strcmp(argv[1], "--reader")) return reader_main();
 
     utest_begin("ctty_test", "the controlling terminal, and its hangup", UTEST_VERDICT_FILE);
     static char acc[2048];
@@ -160,7 +209,22 @@ int main(int argc, char **argv) {
         utest_check(0, "openpty (second)");
     }
 
-    // 3. No terminal at all: stdin a pipe, in a session of its own.
+    // 3. A second pty inside the session is not the session's terminal.
+    if (sys_openpty(&master, &slave) == 0) {
+        int shell = spawn_on(slave, "--shell");
+        sys_close(slave);
+        status = -1;
+        if (shell > 0) sys_waitpid(shell, &status);
+        sys_close(master);
+        char why[96];
+        snprintf(why, sizeof why, "exit status %d (42 = the shell got SIGHUP, 3 = the reader)", status);
+        utest_check_detail(shell > 0 && status == 0,
+                           "closing a pty a job read does not hang up the login shell", why);
+    } else {
+        utest_check(0, "openpty (third)");
+    }
+
+    // 4. No terminal at all: stdin a pipe, in a session of its own.
     int p[2];
     if (sys_pipe(p) == 0) {
         int in0 = sys_dup(0);

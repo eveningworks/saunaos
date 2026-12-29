@@ -564,14 +564,19 @@ them to switch off. Two consequences, each a rule in the code:
   otherwise `open` and `spawn` there killed what they had just started.
   `/bin/spawn` starts its child with `SPAWN_SETSID` anyway (`setsid(1)`),
   for when it runs under a real shell.
-- **A master's closer is never hung up by its own close.** The first
-  reader of a slave claims it for the reader's session, so a program
-  driving a pty whose child read first owns that session -- Linux's
-  `O_NOCTTY` is what spares a program there.
+- **Reading claims a CONTROLLING terminal only for a session leader that
+  has none** (`tty_claim_by_read()`, 2026-12-29), Linux's rule for an
+  open. Any other first reader gets the terminal's job control and no
+  more. Before it, a child reading a program's own pty made that pty the
+  whole login session's, and closing its master sent SIGHUP to the login
+  shell: over telnet, and in a Terminal tab, the program died of it.
+- **A master's closer is never hung up by its own close** -- a leader
+  that read its own pty's slave, which Linux's `O_NOCTTY` spares.
 
 **Tests:** `/tests/ctty_test` (spawned) starts sessions on ptys: its
 terminal by `tcgetsid()` and by `/dev/tty`, a leader's exit hanging up
-its job, a closed master reaching a leader that waits on a job, and
+its job, a closed master reaching a leader that waits on a job, a second
+pty in the session closing without reaching the leader, and
 `ENXIO` with no terminal. The two hangup checks went red with the exit
 hook and the master's leader signal taken out.
 

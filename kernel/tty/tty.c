@@ -336,12 +336,21 @@ void tty_set_owner(struct tty *t, int pid) {
     // The terminal joins the claimer's SESSION, not just its pid. That
     // is what lets a shell hand job control to a shell it starts.
     t->sid = pid ? scheduler_sid(pid) : 0;
+    t->no_ctty = 0;
     // THE OWNER'S OWN GROUP GOES IN FRONT, so a terminal is never in the
     // state "somebody owns it and nothing is in front of it" -- in which
     // an interrupt would have nowhere to go and be silently dropped
     // rather than falling back to the line editor. A shell moves it from
     // here per job; one that never does simply keeps this.
     t->fg_pgid = pid ? scheduler_pgid(pid) : 0;
+}
+
+void tty_claim_by_read(struct tty *t, int pid) {
+    if (!t) return;
+    int sid = pid ? scheduler_sid(pid) : 0;
+    int has_one = sid > 0 && tty_of_session(sid) != NULL;   // before `t` joins it
+    tty_set_owner(t, pid);
+    t->no_ctty = sid != pid || has_one;
 }
 
 int tty_fg_pgid(const struct tty *t) { return t ? t->fg_pgid : 0; }
@@ -360,6 +369,7 @@ void tty_hangup(struct tty *t) {
     t->gen++;
     t->owner_pid = 0;
     t->sid = 0;
+    t->no_ctty = 0;
     t->fg_pgid = 0;
     t->kernel_session = 0;
     t->eof_pending = 0;
@@ -377,12 +387,12 @@ struct tty *tty_of_session(int sid) {
     if (sid <= 0) return NULL;
     for (int i = 0; i < kslots_cap(&g_ttys); i++) {
         struct tty *t = tty_at(i);
-        if (t && t->sid == sid) return t;
+        if (t && t->sid == sid && !t->no_ctty) return t;
     }
     return NULL;
 }
 
-int tty_session(const struct tty *t) { return t ? t->sid : 0; }
+int tty_session(const struct tty *t) { return t && !t->no_ctty ? t->sid : 0; }
 
 // Called with the scheduler's guard up, from the leader's exit: it may
 // only send signals and clear fields. The SIGCONT is for a stopped job,
@@ -390,6 +400,16 @@ int tty_session(const struct tty *t) { return t ? t->sid : 0; }
 // the same (pty.c).
 void tty_session_leader_gone(int sid) {
     struct tty *t = tty_of_session(sid);
+    // The other terminals its processes read are let go too, with no
+    // signal: they were never this session's controlling one.
+    for (int i = 0; sid > 0 && i < kslots_cap(&g_ttys); i++) {
+        struct tty *o = tty_at(i);
+        if (!o || o->sid != sid || !o->no_ctty) continue;
+        o->owner_pid = 0;
+        o->sid = 0;
+        o->no_ctty = 0;
+        o->fg_pgid = 0;
+    }
     if (!t) return;
     // A KERNEL-LED SESSION (the serial debug console) is not over when a
     // command ends: its shell is the kernel, which hangs the terminal up

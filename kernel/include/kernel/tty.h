@@ -218,6 +218,12 @@ int  tty_owner(const struct tty *t);
 // Setting an owner also puts that owner's own group in front, so a
 // terminal is never in the state "owned, with nothing to interrupt".
 void tty_set_owner(struct tty *t, int pid);
+// The same, for a process that claims an unowned terminal by READING it.
+// It becomes its session's controlling terminal only if the reader LEADS
+// a session that has none, Linux's rule. A second pty inside a login
+// session otherwise named the login shell as its leader, and closing that
+// pty's master hung the login up.
+void tty_claim_by_read(struct tty *t, int pid);
 
 int  tty_fg_pgid(const struct tty *t);
 // tcsetpgrp(). 0, or a negative errno: -EPERM if the caller does not
@@ -254,7 +260,7 @@ unsigned tty_generation(const struct tty *t);
 // own -- recorded on the terminal (tty_set_owner()), never per process,
 // so there is one fact and nothing to keep in step.
 struct tty *tty_of_session(int sid);
-int tty_session(const struct tty *t);   // 0 = no session holds it
+int tty_session(const struct tty *t);   // 0 = no session's controlling terminal
 // A description on the caller's controlling terminal -- /dev/tty,
 // SYS_OPEN_CTTY: its index, -ENXIO without one, -ENFILE.
 int tty_ctty_desc(void);
