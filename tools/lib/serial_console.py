@@ -76,6 +76,8 @@ def launch_cmd(iso, disk, port, virtio_disk=None, memory=256, ahci_disk=None, cp
         "-drive", f"file={disk},format=raw,if=ide,discard=unmap",
         "-m", str(memory),
         "-smp", str(cpus),
+        # A device no driver has, with a memory BAR: the claim KTESTs' one.
+        "-device", "pci-testdev",
         # KVM runs the cores at speed, which is what an SMP race needs
         # (docs/design/smp-design.md, "Testing"); TCG stays the default.
         *(["-enable-kvm", "-cpu", "host"] if kvm else []),

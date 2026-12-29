@@ -119,10 +119,12 @@ int pci_driver_add_table(const struct pci_driver *drivers, int n);
 int pci_driver_remove_table(const struct pci_driver *drivers);
 int pci_rebind(void); // devices newly bound, or -1 before pci_bind() ran
 
-// Takes device `index` for `owner` BEFORE pci_bind() runs, so no driver
-// ever probes it -- the kernel debugger's own NIC. The owner has no
+// Marks device `index` as `owner`'s without a probe: for a driver that
+// finds its own device -- `ata`, a display driver, the kernel debugger's
+// NIC. **SUCH A DRIVER MUST CALL THIS**, or the device reads as free and
+// SYS_DEV_CLAIM hands it out from under the driver. The owner has no
 // probe or remove: `lspci` names it, and release/rebind refuse it.
-// 0 once binding has run, or when the device is already taken.
+// 0 when a driver or a process already has the device.
 int pci_device_claim(int index, const struct pci_driver *owner);
 // How many devices the drivers of `table` currently hold -- what stops
 // its module unloading when a driver has no remove().

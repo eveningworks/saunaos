@@ -206,12 +206,11 @@ int pci_device_rebind(int index) {
 }
 
 int pci_device_claim(int index, const struct pci_driver *owner) {
-    if (g_bind_ran || index < 0 || index >= pci_device_count())
-        return 0;
-    if (st(index)->bound) return 0;
+    if (index < 0 || index >= pci_device_count()) return 0;
+    if (st(index)->bound || st(index)->claim.pml4) return 0;
     st(index)->bound = owner;
     devevent_pci(QUERY_DEVEV_BOUND, pci_device_at(index), owner->name,
-                 "Reserved for %s before drivers were bound", owner->name);
+                 "Driven by %s", owner->name);
     return 1;
 }
 

@@ -131,6 +131,7 @@ static struct display_driver virtio_gpu_display = {
     .name = "virtio-gpu",
     .probe = virtio_drv_probe,
     .get_surface = virtio_drv_get_surface,
+    .pci_card = virtio_gpu_pci,
     // NEEDS_FLUSH always: the framebuffer is guest RAM the device reads
     // on command, so pixels written and never transferred are invisible.
     // CURSOR and FLIP are decided at claim time -- adopt_cursor_plane().

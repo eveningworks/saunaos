@@ -2,6 +2,8 @@
 #define VIRTIO_GPU_H
 
 #include <stdint.h>
+
+struct pci_device;
 #include "display.h"
 
 // The virtio GPU device -- the DEVICE half. See
@@ -39,6 +41,7 @@ int virtio_gpu_init(void);
 void virtio_gpu_display_register(void);
 
 int virtio_gpu_present(void);
+const struct pci_device *virtio_gpu_pci(void);   // the card, or NULL
 
 // The size the HOST says it wants (VIRTIO_GPU_CMD_GET_DISPLAY_INFO's
 // preferred rect for scanout 0). 0 when the device reported none, in

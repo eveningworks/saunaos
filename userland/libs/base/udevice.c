@@ -311,36 +311,9 @@ static void add_cpus(struct dlist *l) {
     }
 }
 
-// Drivers that drive a PCI device WITHOUT binding it as a PCI driver:
-// the display registry's (bochs, vesafb, intel_display) on the boot VGA,
-// and the legacy ATA driver on an IDE controller's fixed ports. Named
-// here so the device reads as driven -- and never offered for disable,
-// since SYS_DEV_CLAIM unbinds only a PCI binding and would hand the
-// registers out from under the driver actually using them.
-static void adopt_class_drivers(struct udevice *d, int npci) {
-    struct query_display disp;
-    int have_disp = sys_query_record(QUERY_DISPLAY, 0, &disp, sizeof disp) == (int)sizeof disp &&
-                    disp.driver[0];
-    int ata = 0;
-    struct query_driver q;
-    QUERY_FOREACH(QUERY_DRIVER, q, i)
-        if (!strcmp(q.name, "ata") && q.devices[0]) ata = 1;
-    for (int i = 0; i < npci; i++) {
-        if (d[i].driver[0] || d[i].holder_pid) continue;
-        if (have_disp && d[i].cls == 0x03) {
-            strlcpy(d[i].driver, disp.driver, sizeof d[i].driver);
-            d[i].can_disable = 0;
-            have_disp = 0;                    // the boot display only
-        } else if (ata && d[i].cls == 0x01 && d[i].subclass == 0x01) {
-            strlcpy(d[i].driver, "ata", sizeof d[i].driver);
-            d[i].can_disable = 0;
-        }
-    }
-}
-
 // The disks: QUERY_BLKDEV's whole devices, under the controller that
 // reports them (`device_id`), or -- the legacy ATA driver knows no PCI
-// device -- under the IDE function adopt_class_drivers() gave to "ata".
+// device -- under the IDE function the kernel says is "ata"'s.
 // A RAM disk is not hardware and is left out, as Windows leaves it.
 static void add_disks(struct dlist *l, int npci) {
     struct query_blkdev q;
@@ -370,7 +343,7 @@ static void add_disks(struct dlist *l, int npci) {
 }
 
 // The monitor on the screen, from the display driver's EDID: one, under
-// the display adapter adopt_class_drivers() gave that driver.
+// the display adapter the kernel says that driver has.
 static void add_monitor(struct dlist *l, int npci) {
     struct query_display q;
     if (sys_query_record(QUERY_DISPLAY, 0, &q, sizeof q) != (int)sizeof q) return;
@@ -430,8 +403,6 @@ int udevice_list(struct udevice **list) {
         if (!d->class_name[0] && !d->subclass_name[0])
             strlcpy(d->subclass_name, pci_class_name(d->cls, d->subclass), sizeof d->subclass_name);
     }
-
-    adopt_class_drivers(out, npci);
 
     add_usb(&l, npci);                         // indexes ids[] by the shared n, as add_pci does
     out = l.v;

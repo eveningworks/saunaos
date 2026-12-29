@@ -127,7 +127,8 @@ def main():
             "--disk", img]
     if not args.no_card:
         boot += ["--audio", "hda"]
-    boot += ["start"]
+    # ...and a device no driver has, for the claim leg.
+    boot += ["--pci-fill", "1", "start"]
     if subprocess.run(boot, cwd=REPO).returncode != 0:
         res.check("the guest booted", False)
         return 1

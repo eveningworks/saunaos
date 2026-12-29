@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+struct pci_device;
+
 // The display-device layer: what a graphics card provides, separated
 // from the drawing code that renders into it.
 //
@@ -102,6 +104,10 @@ struct display_driver {
 
     // Required. Where the framebuffer currently is.
     void (*get_surface)(struct display_surface *out);
+
+    // The PCI device this drives, where get_surface()'s address is not
+    // inside one of its BARs (virtio-gpu's framebuffer is guest RAM).
+    const struct pci_device *(*pci_card)(void);
 
     uint32_t caps;
 

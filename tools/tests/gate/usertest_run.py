@@ -948,6 +948,8 @@ def vm(args, *argv, check=True):
         cmd += ["--instance", str(args.instance)]
     if args.serial_log:
         cmd += ["--serial-log", args.serial_log]
+    if argv and argv[0] == "start":
+        cmd += ["--pci-fill", "1"]   # a device no driver has: devbar_test and devclaim_test claim it
     if args.kvm and argv and argv[0] == "start":
         cmd += ["--kvm"]   # a race's window is a function of speed: TCG hides some
     if args.cpus and argv and argv[0] == "start":

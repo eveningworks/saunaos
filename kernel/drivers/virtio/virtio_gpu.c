@@ -705,6 +705,8 @@ static int cursor_init(void) {
     return 1;
 }
 
+const struct pci_device *virtio_gpu_pci(void) { return g_present ? g_dev.pci : 0; }
+
 int virtio_gpu_init(void) {
     if (g_present) return 1;
 

@@ -3,6 +3,9 @@
 #include "klog.h"
 #include "kfmt.h"
 #include "paging.h"
+#include "pci.h"
+#include "pci_driver.h"   // pci_device_claim -- the card is the active driver's
+#include "pci_internal.h" // pci_device_index, pci_bar_mem_addr
 #include "multiboot.h" // multiboot_cmdline() -- the video= flag
 #include "string.h"    // k_strstr, k_isdigit
 #include "driver.h" // driver_bound() -- which driver owns the screen
@@ -108,6 +111,32 @@ static void read_edid(const struct display_driver *d) {
     }
 }
 
+// THE CARD THE ACTIVE DRIVER DRIVES, marked as its own on the bus: the
+// one whose memory BAR holds the framebuffer, Linux's efifb rule, or --
+// the framebuffer being ordinary RAM -- the one the driver names.
+static struct pci_driver g_pci_owner;
+
+static void own_card(const struct display_driver *d, uint64_t fb) {
+    const struct pci_device *card = d->pci_card ? d->pci_card() : 0;
+    for (int i = 0; !card && i < pci_device_count(); i++) {
+        const struct pci_device *p = pci_device_at(i);
+        for (int b = 0; p && b < 6; b++) {
+            if (pci_bar_is_io(p->bar[b])) continue;
+            uint64_t base = pci_bar_mem_addr(p, b), size = pci_bar_mem_size(p, b);
+            if (base && fb >= base && fb - base < size) { card = p; break; }
+        }
+    }
+    if (!card) {
+        klog_printf("display: no PCI device holds the framebuffer at %#llx\n",
+                    (unsigned long long)fb);
+        return;
+    }
+    g_pci_owner.name = d->name;
+    if (pci_device_claim(pci_device_index(card), &g_pci_owner))
+        klog_printf("display: %02x:%02x.%u %04x:%04x is %s's\n", card->bus, card->device,
+                    card->function, card->vendor_id, card->device_id, d->name);
+}
+
 int display_probe(void) {
     for (int i = 0; i < g_count; i++) {
         const struct display_driver *d = g_drivers[i];
@@ -122,6 +151,7 @@ int display_probe(void) {
         driver_bound(d->name, "fb0");   // the one actually driving it
         struct display_surface s;
         d->get_surface(&s);
+        own_card(d, s.addr);
 
         // Ask for the framebuffer to be write-combining before anything
         // draws. On real hardware it is uncached MMIO otherwise, and the

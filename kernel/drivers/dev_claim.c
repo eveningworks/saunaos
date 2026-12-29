@@ -27,6 +27,8 @@
 #include "initcall.h"
 #include "string.h"
 #include "devevent.h"
+#include "display.h"   // a KTEST: which driver has the screen
+#include "ata.h"       // ...and whether there is an ATA disk
 #include "privilege.h" // priv_is_root -- a claim unbinds the machine's device
 
 static void dev_irq_release(int index);   // defined with the stub below
@@ -507,6 +509,27 @@ KTEST("dev_claim", "NOTHING CARRYING THE ROOT FILESYSTEM IS RELEASABLE") {
     }
     if (!bound) { KTEST_SKIP("nothing bound on this machine"); return; }
     if (!removable) { KTEST_SKIP("no driver here has a remove()"); return; }
+}
+
+KTEST("dev_claim", "a driver that found its own device keeps it") {
+    // `ata` and the display drivers are not bound by the bus: they mark
+    // their device (pci_device_claim()), and it is refused like any other.
+    int ata = 0, display = 0;
+    uint64_t me = vmm_current_pml4();
+    const struct display_driver *gpu = display_active();
+    for (int i = 0; i < pci_device_count(); i++) {
+        const char *drv = pci_device_driver(pci_device_at(i));
+        int is_ata = drv && k_strcmp(drv, "ata") == 0;
+        int is_gpu = drv && gpu && k_strcmp(drv, gpu->name) == 0;
+        if (!is_ata && !is_gpu) continue;
+        KTEST_ASSERT_EQ(dev_claim_take(i, me, 0), -ENOTSUP);
+        KTEST_ASSERT_EQ(dev_claim_holder_pid(i), 0);
+        ata += is_ata;
+        display += is_gpu;
+    }
+    if (!pci_device_count() || !gpu) KTEST_SKIP("no PCI bus or no display");
+    KTEST_ASSERT_EQ(display, 1);
+    if (ata_present() && !ata) KTEST_SKIP("the ATA disk is not behind a PCI IDE controller");
 }
 
 KTEST("dev_claim", "an unknown device and a claimless address space") {

@@ -12,6 +12,8 @@
 #include "block.h"   // blk_dsm_pack() -- the DSM payload, shared with ahci.c
 #include "io.h"
 #include "pci.h"
+#include "pci_driver.h"   // pci_device_claim -- the IDE controller is ata's
+#include "pci_internal.h" // pci_device_index
 #include "pmm.h"
 #include "irq.h"
 #include "pic.h"
@@ -674,6 +676,8 @@ static int wait_dma_irq(uint64_t budget_ticks) {
 // automatically; see ata.h's top comment. Only called once ata_init()
 // has already confirmed a drive is actually present, so this never
 // spends the 2-frame allocation on a machine with no drive to use it.
+static const struct pci_driver g_ide_owner = { .name = "ata" };
+
 static void ata_init_dma(void) {
     const struct pci_device *ide = NULL;
     for (int i = 0; i < pci_device_count(); i++) {
@@ -684,6 +688,8 @@ static void ata_init_dma(void) {
         klog_write("ata: no IDE controller on the PCI bus -- staying on PIO\n");
         return;
     }
+    // Ours from here on, PIO included: the ports are this controller's.
+    pci_device_claim(pci_device_index(ide), &g_ide_owner);
 
     uint32_t bar4 = ide->bar[4];
     if (bar4 == 0 || !pci_bar_is_io(bar4)) {

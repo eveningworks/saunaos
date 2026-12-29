@@ -7,7 +7,7 @@ instruction and the framebuffer address in GRUB's Multiboot2 tag is
 rewritten to a memory module the firmware's map does not list: mapped,
 nobody else's, and a file here, so the PIXELS are read back from it.
 
-Two guests, side by side, each on saunaos.iso and a copy of disk.img (not
+Three guests, side by side, each on saunaos.iso and a copy of disk.img (not
 the live ISO: GRUB can take minutes to unpack its image under UEFI):
 
   high     the tag moved to the module: the desktop must be drawn there.
@@ -16,6 +16,9 @@ the live ISO: GRUB can take minutes to unpack its image under UEFI):
   control  the tag rewritten with the address it had: the desktop comes
            up and the module stays empty -- the harness itself is harmless
            and the pixels above are not something else's.
+  card     the tag moved into a PCI card's 64-bit memory BAR (ivshmem's),
+           which the firmware puts above 4 GiB: that card must be marked
+           as the display driver's, or SYS_DEV_CLAIM would hand it out.
 
 Needs KVM, OVMF and gdb; SKIPS (77) without them.
 
@@ -61,7 +64,18 @@ inf = gdb.selected_inferior()
 rd = lambda a, n: bytes(inf.read_memory(a, n))
 info = int(gdb.parse_and_eval('$rbx')) & 0xffffffff
 mod = int(re.search(r'addr: (0x[0-9a-f]+)',
-                    gdb.execute('monitor info memory-devices', to_string=True)).group(1), 16)
+                    gdb.execute('monitor info memory-devices', to_string=True) + 'addr: 0x0').group(1), 16)
+bar = 0
+if os.environ['FB_MODE'] == 'card':
+    # Slot 0x10's config space through the port pair. The firmware gave it
+    # an address but, having no driver for it, left memory decoding off.
+    def cfg(reg, value=None):
+        gdb.execute('monitor o/w 0xcf8 %#x' % (0x80000000 | 0x10 << 11 | reg), to_string=True)
+        if value is not None:
+            return gdb.execute('monitor o/w 0xcfc %#x' % value, to_string=True)
+        return int(gdb.execute('monitor i/w 0xcfc', to_string=True).split('=')[1], 16)
+    bar = cfg(0x18) & ~0xf | cfg(0x1c) << 32
+    cfg(0x04, cfg(0x04) & 0xffff | 2)
 end = info + struct.unpack('<I', rd(info, 4))[0]
 p = info + 8
 while p < end:
@@ -70,7 +84,7 @@ while p < end:
         break
     if kind == 8:
         addr, pitch, w, h = struct.unpack('<QIII', rd(p + 8, 20))
-        new = mod if os.environ['FB_MODE'] == 'high' else addr
+        new = {'high': mod, 'card': bar}.get(os.environ['FB_MODE'], addr)
         inf.write_memory(p + 8, struct.pack('<Q', new))
         print('FB %#x %d %d %d' % (new, pitch, w, h))
     p += (size + 7) & ~7
@@ -101,7 +115,7 @@ class Guest:
             ["qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-smp", "2",
              "-machine", "q35", "-m", "6G,slots=2,maxmem=12G",
              "-object", f"memory-backend-file,id=m,size={MODULE_BYTES},mem-path={self.module},share=on",
-             "-device", "pc-dimm,memdev=m",
+             "-device", "ivshmem-plain,memdev=m,addr=0x10" if mode == "card" else "pc-dimm,memdev=m",
              "-vga", "none", "-device", "ramfb",     # no driver here: vesafb on GOP's
              "-drive", f"file={disk},format=raw,if=none,id=d", "-device", "virtio-blk-pci,drive=d",
              "-cdrom", ISO, "-boot", "d", "-net", "none", "-display", "none", "-monitor", "none",
@@ -169,22 +183,27 @@ def main():
     tmp = tempfile.mkdtemp(prefix=f"{TOOL}_")
     guests = []
     try:
-        for i, mode in enumerate(("high", "control")):
-            guests.append(Guest(tmp, mode, 4700 + inst * 2 + i))
+        for i, mode in enumerate(("high", "control", "card")):
+            guests.append(Guest(tmp, mode, 4700 + inst * 3 + i))
         for g in guests:
             said, up, reset = g.finish()
             m = re.search(r"^FB (0x[0-9a-f]+) (\d+) (\d+) (\d+)", said, re.M)
             if not r.check(f"{g.mode}: the framebuffer tag was rewritten", m is not None, "" if m else said[-300:]):
                 continue
             addr, pitch, w, h = int(m[1], 16), int(m[2]), int(m[3]), int(m[4])
-            r.check(f"{g.mode}: the address is {'above' if g.mode == 'high' else 'below'} 4 GiB",
-                    (addr >= 1 << 32) == (g.mode == "high"), hex(addr))
+            r.check(f"{g.mode}: the address is {'below' if g.mode == 'control' else 'above'} 4 GiB",
+                    (addr >= 1 << 32) == (g.mode != "control"), hex(addr))
             tail = open(g.log, "rb").read()[-300:].decode("latin-1") if os.path.exists(g.log) else ""
             r.check(f"{g.mode}: the machine does not reset", not reset, tail if reset else "")
             r.check(f"{g.mode}: the desktop comes up", up, "" if up else tail)
             n = g.colours(pitch, w, h)
-            if g.mode == "high":
-                r.check("high: the desktop is drawn there", n > 500, f"{n} colours")
+            if g.mode == "card":
+                log = open(g.log, "rb").read().decode("latin-1")
+                r.check("card: the card is marked as the display driver's",
+                        "1af4:1110 is vesafb's" in log,
+                        "\n".join(l for l in log.splitlines() if "display:" in l)[:400])
+            if g.mode != "control":
+                r.check(f"{g.mode}: the desktop is drawn there", n > 500, f"{n} colours")
             else:
                 r.check("control: nothing is drawn there", n == 1, f"{n} colours")
         return r.finish(TOOL)
