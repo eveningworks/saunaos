@@ -569,17 +569,27 @@ static int mixed_audio_played(void) {
     return lead <= (g_silent_tail + 1) * SND_CHUNK_BYTES;
 }
 
+// Answers the question `want` with `rate` -- unless the client has asked
+// another since `want` was read: it writes `src_rate` and then clears
+// `rate`, and an answer landing on top of that clear would be taken for the
+// new question's. Taken back then, so the next pass answers it.
+static void answer(struct client *c, uint32_t want, uint32_t rate) {
+    c->ctl->rate = rate;
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);   // the store before the load
+    if (c->ctl->src_rate != want) c->ctl->rate = 0;
+    c->answered = now_ms();
+}
+
 static void answer_rates(void) {
     for (int i = 0; i < g_cl_cap; i++) {
         struct client *c = &g_cl[i];
         if (!c->ctl) continue;
-        uint32_t now = g_open ? g_hw->rate : g_target;
+        uint32_t now = g_open ? g_hw->rate : g_target, want = c->ctl->src_rate;
         // THE CARD MOVED UNDERNEATH -- another device took the stream
         // and could not keep its rate -- so every answer is restated.
-        if (c->ctl->rate && c->ctl->rate != now && g_open) { c->ctl->rate = now; c->answered = now_ms(); continue; }
+        if (c->ctl->rate && c->ctl->rate != now && g_open) { answer(c, want, now); continue; }
         if (c->ctl->rate) continue;
 
-        uint32_t want = c->ctl->src_rate;
         struct query_sound q;
         uint32_t target = now;
         if (active_card(&q)) {
@@ -590,8 +600,8 @@ static void answer_rates(void) {
             if (want || !f.match || !(q.rates & snd_rate_mask(now)))
                 target = usndfmt_pick_rate(&f, q.rates, want);
         }
-        if (target == now || others_playing(c)) { c->ctl->rate = now; c->answered = now_ms(); continue; }
-        if (!g_open) { g_target = target; c->ctl->rate = target; c->answered = now_ms(); continue; }
+        if (target == now || others_playing(c)) { answer(c, want, now); continue; }
+        if (!g_open) { g_target = target; answer(c, want, target); continue; }
 
         // ALONE AND WANTING A SWITCH: once its own ring is empty and the
         // card has played what was mixed from it. Until then the client
@@ -605,8 +615,7 @@ static void answer_rates(void) {
         g_wr = 0;              // START plays from the ring's first chunk
         g_prev_lead = 0;
         g_silent_tail = 0;
-        c->ctl->rate = g_hw->rate;
-        c->answered = now_ms();
+        answer(c, want, g_hw->rate);
     }
 }
 
