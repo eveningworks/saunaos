@@ -2647,7 +2647,7 @@ LIED, and one measurement that cannot be automated.**
 - **THE LAPTOP'S `sum` IS WRONG ON A LARGE FILE.** A flashed kernel's
   crc32 disagreed with the host's while a 10-byte file agreed;
   `remote.py get` plus `cmp` showed zero differing bytes. Verify a
-  flash by pulling it back, not by the checksum (`docs/roadmap/bugs.md`).
+  flash by pulling it back, not by the checksum.
 
 **The measurement that cannot be automated:** tearing. `guictl fb`
 proves flips happen; only the maintainer dragging a window says

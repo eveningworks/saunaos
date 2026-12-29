@@ -368,39 +368,6 @@ measurement.
 
 ## Known issues and papercuts (unscheduled)
 
-### The desktop died once at 1.15 s while a `/bin` program ran through the legacy loader -- cause unestablished
-
-Seen exactly once, in a `tools/tests/sweep/init_test.py` run on 2026-08-18: init
-logged `toywm (pid 2) exited with code -1 after 1150 ms` at t=1.57 s and
-restarted it correctly. Nothing in the test had killed it. The tool's
-first actions after boot include `config get system.default_target`,
-which runs `/bin/config` through `elf_run.c`'s LEGACY loader while the
-desktop is a live scheduled process -- and that combination is a known
-hazard with an existing roadmap item (`g_next_kernel_rsp` reentrancy: a
-legacy `run` inherits a client's RSP0 and can overwrite its saved
-trapframe).
-
-**That is a suspicion, not a diagnosis, and the difference matters.**
-What was actually established: six fresh boots with no serial commands
-showed zero spontaneous exits, and a deliberate `config get` against a
-live desktop did not reproduce it once. So the rate is at most low and
-the mechanism is unconfirmed.
-
-Why it is worth writing down anyway: init starting the desktop makes
-this class of interaction the DEFAULT rather than something you had to
-set up. Until 2026-11-09 every `python3 tools/lib/vm.py exec "<some /bin program>"` ran
-the legacy loader alongside a live desktop. If the reentrancy item is
-ever picked up, this is the observation to try to reproduce first.
-
-To hunt it: `python3 tools/runners/flake_hunt.py` has no init entry, so loop
-`init_test.py` directly and grep for a `toywm ... exited` line that no
-`kill` explains. The check that catches it is scoped to the kill now, so
-a spurious exit no longer makes the restart check pass for the wrong
-reason -- but it does not fail either, so grep rather than trusting the
-exit code.
-
-Since 2026-11-09 no `/bin` program runs through the legacy loader (`run` spawns), so the suspected interaction can no longer arise outside one KTEST; the cause is still unestablished.
-
 ### `tools/tests/gate/ktest_run.py` reports the debug console never came up
 
 Symptom: either `ktest_run: FAIL -- the serial debug console never came
@@ -663,18 +630,6 @@ callback, and the active bit is gone at the next read with no interrupt
 bit. `info mtree` shows the IDE's bus-master alias enabled. Not tried: a
 QEMU or OVMF other than the host's, and whether PIO reads work there
 (there is no boot-time switch to force PIO).
-
-
-## `damage_sweep.py` reports one violation on `start-menu dismiss`
-
-Measured 2026-09-02 on 540dd6e5 and again with the rounded-corner
-change applied: the same report both times, so it is not the corners.
-Dismissing the Start menu changes a 64x14 box at (4,702) -- the Start
-button's own face, the taskbar's hover/pressed state going back to
-rest -- outside a damage rect that covers only the menu. The button's
-state change needs its own `wm_damage_rect()`; not fixed because it
-was found at the end of a long session, and recorded so the next sweep
-does not report it as new.
 
 
 ## TFS3: A FAILED TRANSACTION CAN LEAVE LIVE REFERENCES TO FREED BLOCKS
