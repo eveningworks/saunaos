@@ -49,7 +49,11 @@ speedtest.net server:
     Testing upload speed (4 streams, 10 s)...
     Upload: 41.07 Mbit/s
 
-The exit status is 0 when both directions produced a number.
+The exit status is 0 when every direction it tested produced a number.
+A stream that gives up says why:
+
+    speedtest: 4 of 4 Download streams failed: the server answered 503
+    Download: failed
 
 ## What it measures, honestly
 

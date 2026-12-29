@@ -1471,6 +1471,15 @@ def phase_tcp(r, disk, tmp):
                 m is not None and float(m.group(1)) > 0 and state["served"] - before >= 2,
                 f"served {state['served'] - before}: {out.strip()[-200:]}")
 
+        # A failure names its cause and fails the command: a bare "failed"
+        # hid a server's 503. /gz is a 400 to a client that takes no gzip.
+        out = sh.run(f"speedtest --url http://{GATEWAY}:{HTTP_PORT}/gz "
+                     "-n 2 -t 3", timeout=60.0)
+        r.check("[tcp] speedtest says why its streams failed, and exits non-zero",
+                "2 of 2 Download streams failed: the server answered 400" in out
+                and "speedtest: exit 1" in out,
+                out.strip()[-300:])
+
         # Nothing listens on port 9. A RST must become "refused" rather
         # than a timeout -- different codes, different fixes.
         out = sh.run(f"wget http://{GATEWAY}:9/nope", timeout=40.0)

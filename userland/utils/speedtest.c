@@ -100,6 +100,13 @@ static int dial(uint32_t ip, uint16_t port) {
     return -1;
 }
 
+// Why a stream gave up, for the line that says it did.
+#define WHY_MAX 96
+
+static void why_errno(char *why, const char *step) {
+    snprintf(why, WHY_MAX, "%s: %s", step, sys_strerror(sys_errno()));
+}
+
 static int send_all(int fd, const void *p, size_t n) {
     const char *c = p;
     while (n) {
@@ -114,23 +121,28 @@ static int send_all(int fd, const void *p, size_t n) {
 // One HTTP/1.1 response on a kept-alive connection: the headers, then a
 // Content-Length body (or, without one, everything to the close). Body
 // bytes are added to *counter as they arrive and discarded. Returns the
-// status, or -1 when the connection failed; *closing says the server
-// will not take another request on it. `stop` ends it early.
+// status, or -1 with the reason in `why` (WHY_MAX); *closing says the
+// server will not take another request on it. `stop` ends it early.
 static int read_response(int fd, char *buf, volatile uint64_t *counter,
-                         volatile int *stop, int *closing) {
+                         volatile int *stop, int *closing, char *why) {
     size_t have = 0;
     char *end = 0;
     *closing = 0;
     while (!end) {
-        if (have >= 8192) return -1;                    // absurd headers
+        if (have >= 8192) { strlcpy(why, "the answer's headers never end", WHY_MAX); return -1; }
         long n = read(fd, buf + have, 8192 - have);
-        if (n <= 0) return -1;
+        if (n < 0) { why_errno(why, "no answer"); return -1; }
+        if (n == 0) { strlcpy(why, "the server closed without answering", WHY_MAX); return -1; }
         have += (size_t)n;
         buf[have] = 0;
         end = strstr(buf, "\r\n\r\n");
     }
     int status = 0;
-    if (sscanf(buf, "HTTP/%*d.%*d %d", &status) != 1) return -1;
+    if (sscanf(buf, "HTTP/%*d.%*d %d", &status) != 1) {
+        strlcpy(why, "the answer is not HTTP", WHY_MAX);
+        return -1;
+    }
+    if (status != 200) snprintf(why, WHY_MAX, "the server answered %d", status);
 
     long long length = -1;
     for (char *line = strstr(buf, "\r\n"); line && line < end; line = strstr(line + 2, "\r\n")) {
@@ -146,7 +158,7 @@ static int read_response(int fd, char *buf, volatile uint64_t *counter,
     *counter += (uint64_t)got;
     while ((length < 0 || got < length) && !*stop) {
         long n = read(fd, buf, CHUNK);
-        if (n < 0) return -1;
+        if (n < 0) { why_errno(why, "the download broke off"); return -1; }
         if (n == 0) { *closing = 1; break; }            // closed: the body is what came
         got += n;
         *counter += (uint64_t)n;
@@ -167,6 +179,7 @@ static double latency_ms(const struct server *s) {
     double best = -1;
     volatile uint64_t sink = 0;
     volatile int never = 0;
+    char why[WHY_MAX];
     for (int i = 0; i < 4; i++) {
         char req[384];
         snprintf(req, sizeof req,
@@ -176,7 +189,7 @@ static double latency_ms(const struct server *s) {
         unsigned long long t0 = sys_monotonic_ns();
         int closing = 0;
         if (send_all(fd, req, strlen(req)) < 0 ||
-            read_response(fd, buf, &sink, &never, &closing) != 200) { best = -1; break; }
+            read_response(fd, buf, &sink, &never, &closing, why) != 200) { best = -1; break; }
         double ms = (double)(sys_monotonic_ns() - t0) / 1e6;
         if (i > 0 && (best < 0 || ms < best)) best = ms;
         if (closing) break;
@@ -198,16 +211,22 @@ struct stream {
     volatile uint64_t bytes;
     volatile int stop;
     int failed;
+    char why[WHY_MAX];          // read once the thread is joined
 };
+
+static void stream_failed(struct stream *st, const char *step) {
+    why_errno(st->why, step);
+    st->failed = 1;
+}
 
 static void *download_thread(void *arg) {
     struct stream *st = arg;
     char *buf = malloc(CHUNK + 1);
-    if (!buf) { st->failed = 1; return 0; }
+    if (!buf) { stream_failed(st, "no buffer"); return 0; }
     int fd = -1;
     unsigned n = 0;
     while (!st->stop) {
-        if (fd < 0 && (fd = dial(st->ip, st->port)) < 0) { st->failed = 1; break; }
+        if (fd < 0 && (fd = dial(st->ip, st->port)) < 0) { stream_failed(st, "cannot connect"); break; }
         char req[768];
         if (st->path)
             snprintf(req, sizeof req, "GET %s HTTP/1.1\r\nHost: %s\r\n"
@@ -218,8 +237,8 @@ static void *download_thread(void *arg) {
                      "Host: %s\r\nUser-Agent: SaunaOS speedtest\r\nConnection: keep-alive\r\n\r\n",
                      (unsigned)sys_monotonic_ns(), n++, DL_SIZE, st->host);
         int closing = 0;
-        if (send_all(fd, req, strlen(req)) < 0) { st->failed = 1; break; }
-        int status = read_response(fd, buf, &st->bytes, &st->stop, &closing);
+        if (send_all(fd, req, strlen(req)) < 0) { stream_failed(st, "cannot send"); break; }
+        int status = read_response(fd, buf, &st->bytes, &st->stop, &closing, st->why);
         if (status != 200) { if (!st->stop) st->failed = 1; break; }
         if (closing) { close(fd); fd = -1; }
     }
@@ -231,7 +250,7 @@ static void *download_thread(void *arg) {
 static void *upload_thread(void *arg) {
     struct stream *st = arg;
     char *buf = malloc(CHUNK + 1);
-    if (!buf) { st->failed = 1; return 0; }
+    if (!buf) { stream_failed(st, "no buffer"); return 0; }
     // Incompressible enough: nothing on the path should be able to
     // shrink it, and it costs one fill.
     uint32_t x = 0x9E3779B9u ^ (uint32_t)sys_monotonic_ns();
@@ -240,25 +259,25 @@ static void *upload_thread(void *arg) {
     int fd = -1;
     unsigned n = 0;
     while (!st->stop) {
-        if (fd < 0 && (fd = dial(st->ip, st->port)) < 0) { st->failed = 1; break; }
+        if (fd < 0 && (fd = dial(st->ip, st->port)) < 0) { stream_failed(st, "cannot connect"); break; }
         char req[512];
         snprintf(req, sizeof req, "POST /upload?nocache=%u.%u HTTP/1.1\r\nHost: %s\r\n"
                  "User-Agent: SaunaOS speedtest\r\nContent-Type: application/octet-stream\r\n"
                  "Content-Length: %u\r\nConnection: keep-alive\r\n\r\n",
                  (unsigned)sys_monotonic_ns(), n++, st->host, UL_SIZE);
-        if (send_all(fd, req, strlen(req)) < 0) { st->failed = 1; break; }
+        if (send_all(fd, req, strlen(req)) < 0) { stream_failed(st, "cannot send"); break; }
         uint32_t left = UL_SIZE;
         while (left && !st->stop) {
             size_t k = left < CHUNK ? left : CHUNK;
             long w = write(fd, buf, k);
-            if (w <= 0) { st->failed = 1; break; }
+            if (w <= 0) { stream_failed(st, "the upload broke off"); break; }
             left -= (uint32_t)w;
             st->bytes += (uint64_t)w;
         }
         if (st->failed || st->stop) break;
         volatile uint64_t sink = 0;
         int closing = 0;
-        if (read_response(fd, buf, &sink, &st->stop, &closing) != 200) {
+        if (read_response(fd, buf, &sink, &st->stop, &closing, st->why) != 200) {
             if (!st->stop) st->failed = 1;
             break;
         }
@@ -327,11 +346,15 @@ static double run_phase(const char *label, struct stream *proto, int n, int secs
     for (int i = 0; i < n; i++) pthread_join(st[i].thread, 0);
 
     int failed = 0;
-    for (int i = 0; i < n; i++) failed += st[i].failed;
+    const char *why = 0;                       // the first one's: they share a server
+    for (int i = 0; i < n; i++) {
+        if (st[i].failed && !why) why = st[i].why;
+        failed += st[i].failed;
+    }
     if (live) printf("\r%*s\r", 40, "");       // the live line, cleared
+    if (failed) printf("speedtest: %d of %d %s streams failed: %s\n", failed, n, label, why);
     if (!warm_at || failed == n) return -1;
     double s = (double)(stop_at - warm_at) / 1e9;
-    if (failed) printf("speedtest: %d of %d %s streams failed\n", failed, n, label);
     return s > 0 ? (double)(b - warm_bytes) * 8 / 1e6 / s : -1;
 }
 
@@ -421,7 +444,11 @@ static int url_mode(const char *url, int streams, int secs) {
 
     unsigned long long t0 = sys_monotonic_ns();
     int fd = dial(ip, u.port);
-    if (fd < 0) { printf("speedtest: cannot connect to %s port %u\n", u.host, u.port); return 1; }
+    if (fd < 0) {
+        printf("speedtest: cannot connect to %s port %u: %s\n", u.host, u.port,
+               sys_strerror(sys_errno()));
+        return 1;
+    }
     printf("Connected to %s (%u.%u.%u.%u) port %u in %.3f ms\n", u.host,
            (ip >> 24) & 0xFF, (ip >> 16) & 0xFF, (ip >> 8) & 0xFF, ip & 0xFF, u.port,
            (double)(sys_monotonic_ns() - t0) / 1e6);
@@ -429,8 +456,9 @@ static int url_mode(const char *url, int streams, int secs) {
 
     printf("Testing download speed (%d stream%s, %d s)...\n", streams, streams == 1 ? "" : "s", secs);
     struct stream proto = { .host = u.host, .ip = ip, .port = u.port, .path = u.path };
-    print_result("Download", run_phase("Download", &proto, streams, secs));
-    return 0;
+    double down = run_phase("Download", &proto, streams, secs);
+    print_result("Download", down);
+    return down < 0;
 }
 
 // --- main -------------------------------------------------------------------
