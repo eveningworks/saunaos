@@ -52,7 +52,6 @@ before writing a rate here, and before believing an old one.
 - [ ] **THE QEMU MATRIX AT c26d5ba7 FAILED THREE CELLS ONCE EACH, 1 RUN IN 2** (2026-11-22 night, `qemu_matrix.py`) -- details in test-flakes-details.md
 - [ ] **`gfxdemo_test`'s "the Smooth edges button turns it back on" FAILED 1 FULL `gui_regress.py` RUN** (2026-12-09 at 05240da8b, the build-stamp change, which reaches no drawing code; the first failure in the local history); 3 of 3 alone on fresh guests straight after. Cause NOT established.
 - [ ] **`w16_gui_test`'s "Ctrl+C copies the rows shown" FAILED 2 FULL `gui_regress.py` RUNS, 2026-12-02 (dbf4d4ca+) AND 2026-12-09 (0cc6fd4ff, the DOS pointer-lock change, which touches no copy path)** (`copied None`); 385 of 385 alone on a fresh image straight after. Cause NOT established.
-- [ ] **KEYS TYPED IN THE SAME MOMENT AS A CLICK ON A FIELD OF A uapp DIALOG WERE LOST** -- details in test-flakes-details.md
 - [ ] **`sdl_window_test`'s "...and up" FAILED 1 FULL `gui_regress.py` RUN, THEN PASSED ITS RERUN** (2026-12-01 at f1a68661 with Process Monitor stage 3: the key's down and text arrived, its up did not). Its first failure since 2026-11-17; cause NOT established.
 - [ ] **`browser_test`'s `its card names the protocol and the certificate chain` FAILED 1 FULL RUN, THEN PASSED ALONE** (2026-12-10 at d3ef23c9: the card never reported; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`browser_test` RAN PAST `gui_regress.py`'s PER-TOOL LIMIT ONCE IN 4 FULL RUNS** (2026-11-29, the frame-I/O change, 366 s against 133-230 s; every check after the bookmarks then read no tabs, as the guest was powered off) -- details in test-flakes-details.md
@@ -115,7 +114,6 @@ before writing a rate here, and before believing an old one.
 - [ ] **`serial_backpressure_test.py` FAILED 2 RUNS IN 12 on the serial-tty tree, both times late in a long sequence of on-demand tools, and 6 in 6 alone.** -- details in test-flakes-details.md
 - [ ] **`tools/tests/gui/mouse_buttons_test.py`'s `5b. the pane descends` AND `tools/tests/gui/volume_test.py`'s `...while the device row below it did not change` FAILED ONCE EACH UNDER THE FULL SUITE.** -- details in test-flakes-details.md
 - [ ] **UNDER KASAN, `cwd_test`'s KTEST TIMES OUT (`FAIL: exited`) AND `libc_test` HANGS** (`no exit code`) -- details in test-flakes-details.md
-- [ ] **UNDER KASAN, A tfs3 KTEST READS PAST A GLOBAL: `global-out-of-bounds in k_memcmp`** -- details in test-flakes-details.md
 - [ ] **`tools/tests/sweep/kdebug_test.py`'s `memory is read in the SELECTED thread's address space` FAILED 1 RUN IN 3, reporting `(init, None)`** -- details in test-flakes-details.md
 - [ ] **`tools/tests/gui/screenshot_test.py`'s `...and every pixel outside the cursor matches the screendump` FAILS WHEN ANOTHER GUEST RUNS BESIDE IT.** -- details in test-flakes-details.md
 - [ ] **`filemanager_test.py` goes red from `the toolbar's Details button switches each pane in turn` onward, AND THE APP IS FINE BY HAND.** -- details in test-flakes-details.md
@@ -341,4 +339,3 @@ Reproduce: `make clean-disk && make iso && python3 tools/runners/ondemand_sweep.
 Reproduce: `python3 tools/tests/sweep/ansi_cursor_test.py` (boots its own guest).
 - [ ] **`dos16_hostcheck.py`'s "voodoo drawn on its own thread" RUNS OUT ITS 5 s ON A BUSY HOST** (2026-12-26: 3 of 1000 runs on 7846a3cc9, 16-40 side by side; 0 of 40 alone; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`w16_gui_test`'s "Delta > Shorten deletes two titles" FAILS ABOUT 1 RUN IN 55, IN A FULL TOOL RUN** (6 of 335 runs since 2026-11-18, last 2026-12-27; 0 of 6 alone; cause NOT established) -- details in test-flakes-details.md
-- [ ] **`fm_network_test.py`'s "the Sign-in dialog is drawn" FAILS EVERY RUN** (2026-12-27: 3 of 3, on demand; PRE-EXISTING, measured at 3f2b080d5; the dialog works and is typed into) -- details in test-flakes-details.md

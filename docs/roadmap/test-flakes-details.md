@@ -76,10 +76,6 @@ An entry deleted from the list (fixed, or its cause found) takes its block with 
 
 **THE QEMU MATRIX AT c26d5ba7 FAILED THREE CELLS ONCE EACH, 1 RUN IN 2** (2026-11-22 night, `qemu_matrix.py`): QEMU 6.2's KTEST suite failed one test and QEMU 8.2's gave no verdict within 120 s (its normal run is 93 s), both green on a re-run; QEMU 7.2's ring-3 suite could not spawn `/tests/fscheck_test` (`no such file or directory`) from a copy of the image 6.2 and 8.2 ran it from, green on a re-run. Which KTEST failed is NOT known: the ring-3 run overwrote its log (fixed -- the logs are named by suite now). Causes NOT established; 8.2's missing verdict was likely `ktest_run`'s 120 s deadline, which the suite (106-113 s on 6.2/7.2/8.2 at 11a5b1ca) outgrew -- the matrix passes its own deadline since 4721934d.
 
-### KEYS TYPED IN THE SAME MOMENT AS A CLICK ON A FIELD OF A uapp DIALOG WERE LOST
-
-**KEYS TYPED IN THE SAME MOMENT AS A CLICK ON A FIELD OF A uapp DIALOG WERE LOST** -- in neither field (System Settings' Set password dialog, `login_test.py`, 2026-11-25): a `gui input` click on the confirmation field then eight keys at once left it empty, every run, while with a settled frame between the click and the keys every key arrived. Seen with the debug console's injected input only; whether a person typing fast after a click can hit it is NOT established, and the cause is not either.
-
 ### `browser_test`'s `its card names the protocol and the certificate chain` FAILED 1 FULL RUN, THEN PASSED ALONE
 
 **`browser_test`'s `its card names the protocol and the certificate chain` FAILED 1 FULL `gui_regress.py` RUN, THEN PASSED ALONE** (2026-12-10 at d3ef23c9, runuser --desktop and the desktop grid, neither reaching the browser: `card None` -- the site-information card never reported). Its first failure in the local history; green alone on a fresh image straight after (162/162). Cause NOT established.
@@ -300,10 +296,6 @@ An entry deleted from the list (fixed, or its cause found) takes its block with 
 
 **UNDER KASAN, `cwd_test`'s KTEST TIMES OUT (`FAIL: exited`) AND `libc_test` HANGS** (`no exit code`), while the plain build passes both. Measured 2026-10-02 by `predates.py` running `tools/tests/sweep/sanitize_run.py --kasan` at b834bb56 and on the tree after it: both failures on both sides, so PRE-EXISTING. KASAN slows everything several-fold, so a timeout tuned for the plain build is the obvious suspect for `cwd_test`; a real hang is not ruled out for `libc_test`. Cause NOT established **2026-10-21 at 1f01512b (`sanitize_run.py`, UBSAN + KASAN): `cwd_test` again, and `fd_test`'s `dup, dup2 and inheritance, in a real process` the same way (`FAIL: exited`, `kernel/proc/fd_test.c:33`); `libc_test` passed; 0 sanitizer sites reported.** **2026-11-29 (`PROFILE=debug`, four full `ktest_run` guests at once): `cwd_test` 4 of 4; alone it passed in 4.0 s of its 6 s.**
 
-### UNDER KASAN, A tfs3 KTEST READS PAST A GLOBAL: `global-out-of-bounds in k_memcmp`
-
-**UNDER KASAN, A tfs3 KTEST READS PAST A GLOBAL: `global-out-of-bounds in k_memcmp`** from "a batched delete is undone by a crash before its commit, and whole after" (`ktest_fn_982` in that build). Measured 2026-11-09 by `sanitize_run.py`, 1 run in 1 at e97585b7 and 1 in 1 with the `run` change on top -- pre-existing; the compared global is the test's own, not established which.
-
 ### `tools/tests/sweep/kdebug_test.py`'s `memory is read in the SELECTED thread's address space` FAILED 1 RUN IN 3, reporting `(init, None)`
 
 **`tools/tests/sweep/kdebug_test.py`'s `memory is read in the SELECTED thread's address space` FAILED 1 RUN IN 3, reporting `(init, None)`** -- the second process's memory read came back empty. Measured 2026-10-02 on the build that made pids cycle (1b3d6e53), the other two runs green (44/44). NOT measured before that change, so it is NOT known to be pre-existing; cause not established. What would settle it: `flake_hunt.py` on this tool at 806b643e (before cycling) and at HEAD **Re-measured 2026-10-03 at 3a12d393: 0 in 6 fresh-image `ondemand_sweep.py` runs.**
@@ -498,8 +490,4 @@ which error the read got is not in the line -- the test reports a count, not the
 ### `w16_gui_test`'s "Delta > Shorten deletes two titles" FAILS ABOUT 1 RUN IN 55, IN A FULL TOOL RUN
 
 **`w16_gui_test`'s "Delta > Shorten deletes two titles and DrawMenuBar gives one row back (Chosen=4, Height=114)" FAILED 6 OF 335 RUNS** (`test_history.py`, 2026-11-18 to 2026-12-27; the last in the Retro Launcher simplifying round, nine tools at eight jobs): MENUWRAP.INI held only its section line when the ten-second poll gave up, so the program had not written `Chosen=4` -- the Down and Enter sent to the open popup were lost, or not yet acted on. `userland/utils/w16` was as published at 7d518f125. 6 of 6 `--only menuwrap` straight after, on three fresh images. The check sends its two keys after `settle(0.3)`, not on the popup having its highlight: the place to look first.
-
-### `fm_network_test.py`'s "the Sign-in dialog is drawn" FAILS EVERY RUN
-
-**"the Sign-in dialog is drawn: the window dims, the padlock shows" FAILED 3 OF 3 RUNS on 2026-12-27**, one of them on a build of 3f2b080d5, before the work that found it. The window does dim (78572 white pixels to 29999); the padlock's blue is what is missing (523 to 141, where 40 MORE are asked for). The next check signs in through the same dialog and passes. Last green 2026-11-27, and nothing in between ran it. Not established: whether the dialog's picture is gone or only its colour changed -- look at the test's `signin.png` first. In the same tool, on a loaded host, the drag, Forget and address checks failed in one run and passed in the next, and Save to Network failed in another.
 
