@@ -459,7 +459,12 @@ void scheduler_on_kthread_exit(void) {
 // every other wait here is shaped this way: the caller (proc_syscalls.c)
 // is what parks, because parking means writing the CALLER's trapframe
 // and only a syscall handler holds one.
-enum sched_poll_result scheduler_thread_poll(int tid, int *out_code) {
+//
+// EVERY REAP IS ONE STEP UNDER THE GUARD, from "is it a ZOMBIE" to the
+// free: two threads of one parent waiting for the same corpse would
+// otherwise both find it and free the slot twice, the second time under
+// whoever has claimed it since.
+static enum sched_poll_result thread_poll(int tid, int *out_code) {
     int slot = pid_slot(tid);
     if (slot < 0 || current_index < 0) return SCHED_POLL_INVALID;
     // ONLY WITHIN ONE PROCESS. A tid names any slot, so without this a program could join another program's thread and
@@ -479,10 +484,17 @@ enum sched_poll_result scheduler_thread_poll(int tid, int *out_code) {
     return SCHED_POLL_RUNNING;
 }
 
+enum sched_poll_result scheduler_thread_poll(int tid, int *out_code) {
+    scheduler_preempt_disable();
+    enum sched_poll_result r = thread_poll(tid, out_code);
+    scheduler_preempt_enable();
+    return r;
+}
+
 // Nobody will join `tid`, so let its exit free the slot. Applied to a
 // thread that has ALREADY exited, this reaps it -- which is what makes
 // detach-after-the-fact safe rather than a leak.
-int scheduler_thread_detach(int tid) {
+static int thread_detach(int tid) {
     if (tid < 1) return -EINVAL;
     if (current_index < 0) return -EPERM;
     int slot = pid_slot(tid);
@@ -494,6 +506,13 @@ int scheduler_thread_detach(int tid) {
     procs[slot].detached = 1;
     if (procs[slot].state == SCHED_ZOMBIE) { reap_audit(slot, "thread_detach"); slot_free(slot); }
     return 0;
+}
+
+int scheduler_thread_detach(int tid) {
+    scheduler_preempt_disable();   // thread_poll() says why
+    int r = thread_detach(tid);
+    scheduler_preempt_enable();
+    return r;
 }
 
 // Called when a process dies, on both paths. Its children lose their
@@ -568,8 +587,7 @@ int scheduler_reparent(int pid, int new_ppid) {
 // means this process has NO children at all -- which is a permanent
 // answer, where RUNNING is a "not yet". A caller that treats them alike
 // either spins forever or gives up too early.
-enum sched_poll_result scheduler_poll_any(int parent_pid, int *out_pid,
-                                           int *out_exit_code) {
+static enum sched_poll_result poll_any(int parent_pid, int *out_pid, int *out_exit_code) {
     if (parent_pid < 1) return SCHED_POLL_INVALID;
 
     int any_children = 0;
@@ -591,6 +609,14 @@ enum sched_poll_result scheduler_poll_any(int parent_pid, int *out_pid,
         }
     }
     return any_children ? SCHED_POLL_RUNNING : SCHED_POLL_INVALID;
+}
+
+enum sched_poll_result scheduler_poll_any(int parent_pid, int *out_pid,
+                                           int *out_exit_code) {
+    scheduler_preempt_disable();   // thread_poll() says why
+    enum sched_poll_result r = poll_any(parent_pid, out_pid, out_exit_code);
+    scheduler_preempt_enable();
+    return r;
 }
 
 int scheduler_kill(int pid, int exit_code) {
@@ -711,7 +737,7 @@ void scheduler_exit_drop_space(void) {
     scheduler_preempt_enable();
 }
 
-enum sched_poll_result scheduler_poll(int pid, int *out_exit_code) {
+static enum sched_poll_result poll(int pid, int *out_exit_code) {
     int slot = pid_slot(pid);
     if (slot < 0) return SCHED_POLL_INVALID;
 
@@ -732,4 +758,11 @@ enum sched_poll_result scheduler_poll(int pid, int *out_exit_code) {
         return SCHED_POLL_RUNNING;
     }
     return SCHED_POLL_INVALID; // SCHED_UNUSED -- bad pid, or already reaped
+}
+
+enum sched_poll_result scheduler_poll(int pid, int *out_exit_code) {
+    scheduler_preempt_disable();   // thread_poll() says why
+    enum sched_poll_result r = poll(pid, out_exit_code);
+    scheduler_preempt_enable();
+    return r;
 }

@@ -292,7 +292,6 @@ list below. The list is GENERATED; the text above it is hand-written.
 - THE LENOVO'S RTL8156B HALTED ITS BULK OUT ENDPOINT FIVE TIMES IN 10 MS UNDER SUSTAINED TRANSMIT -- [details/unfiled.md](details/unfiled.md)
 - `tools/cost_audit.py`: syscalls and disk reads of fixed commands and an idle desktop, against a stored baseline, at every release -- [details/unfiled.md](details/unfiled.md)
 - The debug console's `spawn` can hang the machine while processes queue on the root mount's lock -- [details/unfiled.md](details/unfiled.md)
-- A boot double-faults in kernel context just after `init` starts `firstboot` -- [details/unfiled.md](details/unfiled.md)
 - A program that runs a shell on a pty of its own is killed by SIGHUP when it closes the master -- over telnet only -- [details/unfiled.md](details/unfiled.md)
 
 <!-- END details index -->

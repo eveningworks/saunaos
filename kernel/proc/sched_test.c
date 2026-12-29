@@ -815,6 +815,37 @@ KTEST("sched", "a slot being built is never handed out twice") {
     KTEST_ASSERT_EQ(state_a, PROC_STATE_UNUSED);   // not a process to anyone else
 }
 
+static int g_unused_slot, g_unused_seen, g_unused_if;
+static void on_slot_unused(int slot) {
+    uint64_t f;
+    if (slot != g_unused_slot) return;
+    __asm__ volatile ("pushfq; popq %0" : "=r"(f));
+    g_unused_seen = 1;
+    g_unused_if = !!(f & 0x200);
+}
+
+// The slot is claimable from the moment its state says UNUSED, and the
+// free still has its pid to clear: a tick there let a spawner claim it and
+// lose its pid. So nothing may run between -- the preemption guard would do
+// for a tick, but slot_free()'s callers do not all hold it.
+KTEST("sched", "a slot is not interruptible between claimable and freed") {
+    uint64_t before;
+    scheduler_preempt_disable();
+    g_unused_seen = 0;
+    g_unused_if = 0;
+    g_unused_slot = scheduler_test_slot_claim();
+    __asm__ volatile ("pushfq; popq %0" : "=r"(before));
+    scheduler_test_on_slot_unused(on_slot_unused);
+    scheduler_test_slot_unclaim(g_unused_slot);
+    scheduler_test_on_slot_unused(0);
+    scheduler_preempt_enable();
+
+    if (g_unused_slot < 0) KTEST_SKIP("no free process slots");
+    KTEST_ASSERT(before & 0x200);        // the control: on until slot_free() turns them off
+    KTEST_ASSERT(g_unused_seen);
+    KTEST_ASSERT_EQ(g_unused_if, 0);
+}
+
 
 // **A CONTEXT IS NOT PICKED, NOR ITS SLOT REUSED, WHILE A CORE IS STILL
 // ON ITS STACK** (scheduler.c's live_of()): a switch lets the scheduler

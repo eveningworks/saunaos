@@ -1484,6 +1484,9 @@ void scheduler_test_set_pgid(int idx, int pgid);
 int  scheduler_test_state(int idx);
 // Claim a free slot the way spawn/fork/thread create do, and give it back.
 int  scheduler_test_slot_claim(void);
+// `fn` runs as slot_free() makes a slot claimable, before it is done with
+// it; NULL stops it.
+void scheduler_test_on_slot_unused(void (*fn)(int slot));
 void scheduler_test_slot_unclaim(int slot);
 // Whether a wake since the last rotation asked for preemption, and
 // clears it -- so a test's fabricated wake does not leave a spurious

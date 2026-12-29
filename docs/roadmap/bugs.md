@@ -61,7 +61,6 @@ it has exonerated one this session and convicted another.
 
 - [ ] **UNDER `PROFILE=debug` THE FULL KTEST SUITE HUNG IN `[smp]` ON THE KERNEL LOCK WITH NO HOLDER RECORDED** (2026-11-22, 1 run in 1; `ktest smp` alone 7 in 7; cause NOT established) -- details in bugs-details.md
 ## Intermittent -- a rate, not a verdict
-- [ ] **A BOOT DOUBLE-FAULTS IN KERNEL CONTEXT JUST AFTER `init` STARTS `firstboot`: A PAGE FAULT ON A FILE MAPPING TAKEN WITH NO PROCESS (pid 0), THEN RIP 0 AND RSP 0.** -- details in bugs-details.md
 - [ ] **ONE BOOT IN WHICH NO DYNAMIC PROGRAM COULD START: EVERY SYMBOL LOOKUP IN LIBC AND LIBBASE FAILED FROM THE FIRST ONE.** -- details in bugs-details.md
 - [ ] **THE ASUS'S R8153 STOPS ANSWERING ITS PHY-STATUS READS WHILE STILL CARRYING TRAFFIC.** -- details in bugs-details.md
 - [ ] **ON THE ASUS A DRAGGED WINDOW'S BOTTOM PART MOVES "LIKE JELLY", NOT AT THE SAME PACE AS THE TOP.** -- details in bugs-details.md

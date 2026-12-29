@@ -285,6 +285,10 @@ void slot_unclaim(int slot) {
     procs[slot].claimed = 0;
 }
 
+// A KTEST's look at the instant a slot becomes claimable (sched_test.c).
+static void (*g_test_slot_unused)(int slot);
+void scheduler_test_on_slot_unused(void (*fn)(int slot)) { g_test_slot_unused = fn; }
+
 // THE ONE WAY A SLOT BECOMES FREE: its pid goes with it, so no lookup can
 // find a reused slot under the pid of what was there before.
 void __attribute__((noinline)) slot_free(int slot) {
@@ -306,11 +310,18 @@ void __attribute__((noinline)) slot_free(int slot) {
     if (procs[slot].tgid == pid) priv_grant_drop(pid);   // nor privd's grant its process
     k_memset(&procs[slot].ext->io, 0, sizeof procs[slot].ext->io);
     procs[slot].ext->no_crash_report = 0;   // whatever reuses the slot reports
+    // ONE STEP, INTERRUPTS OFF: once UNUSED the slot is anyone's to claim.
+    // A tick between the state and the pid ran a spawner that claimed it,
+    // and the clears below then wiped the newcomer's pid: a live thread
+    // with pid 0, which panics the machine when it exits.
+    uint64_t f = irq_save();
     if (pid > 0 && pid < SCHED_PID_MAX && g_pid_slot[pid] == slot + 1) g_pid_slot[pid] = 0;
     sched_set_state(slot, SCHED_UNUSED);   // its chain, pi_lock and queue: hold none of them here
+    if (g_test_slot_unused) g_test_slot_unused(slot);
     procs[slot].pid = 0;
-    procs[slot].kthread = 0;
+    procs[slot].kthread = 0;   // after the state: leaving a queue counts by these two
     procs[slot].pin_bsp = 0;
+    irq_restore(f);
 }
 
 // What slot_free() recorded for `slot`, said with `why`.
