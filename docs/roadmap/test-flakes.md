@@ -168,7 +168,6 @@ before writing a rate here, and before believing an old one.
 - [ ] **`usb_test.py`'s NETD phase FAILS ITS THREE LEASE CHECKS in a Claude Code cloud container** -- details in test-flakes-details.md
 - [ ] **`damage_sweep.py --positive-control` FAILS ON ITS FIRST RUN AFTER A BOOT** -- details in test-flakes-details.md
 - [ ] **`vm.py exec` right after `vm.py start` returns NO OUTPUT for its first command.** -- details in test-flakes-details.md
-- [ ] **`usb_test.py`'s hub phase fails: the hub, the keyboard and mouse behind it, and a keystroke through it.** **PRE-EXISTING -- measured** 2026-09-28 with `predates.py` against `66620ea8`, which fails the same four checks (exit 1 both sides). Cause not established
 - [ ] **`usertest_run.py` LOSES ONE SPAWNED TEST ABOUT ONE RUN IN TEN: no output, no verdict file, no process in `ps`.** -- details in test-flakes-details.md
 - [ ] **`tools/tests/sweep/install_test.py` fails every check of its `disk` medium, and it LEAKS the guests it starts** -- details in test-flakes-details.md
 - [ ] **`lockless_rw_test`'s TWO-BLOCK RECORDS CHECK SAW ONE READ FAIL (not torn) IN 1 OF 1 PREFLIGHTS** (2026-12-18; 3 of 3 green alone after) -- details in test-flakes-details.md

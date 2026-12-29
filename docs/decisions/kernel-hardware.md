@@ -1574,9 +1574,11 @@ fallback ten times finer. Two findings came with it:
 - **A lone busy process used to get about HALF the CPU.** The kernel
   context is a round-robin participant, and the idle one spent its turn
   halted until the next tick. An idle kernel with a process ready now
-  hands over at once (`clockevent_idle_halt()`). The periodic path still
-  cannot -- nothing interrupts the halt early -- which is in
-  `docs/roadmap/bugs.md`.
+  hands over at once (`clockevent_idle_halt()`): the one-shot timer is
+  brought forward, and on a periodic tick, which cannot be, the kernel
+  raises the reschedule vector in software (`scheduler_idle_handover()`,
+  2026-12-29: 85,300 -> 103,000 work units in 2 s, one busy process under
+  KVM at `highres=off`).
 - **Under KVM without `+invtsc` idle host CPU rose (2.5% to ~4.5%)**,
   and the periodic 100 Hz build shows the same, so it is the CLOCK: the
   PM timer is an I/O port, and every read of it is a VM exit where the

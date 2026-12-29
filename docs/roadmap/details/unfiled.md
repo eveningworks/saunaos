@@ -917,35 +917,6 @@ Firefox's Talos are the shape: tracking against a stored baseline, not
 a one-time hunt.
 
 
-## The debug console's `spawn` can hang the machine while processes queue on the root mount's lock
-
-Seen 2026-11-30 while measuring the cached-read work (KVM, four vCPUs,
-`--cpu host,+invtsc`): four `spawn /tests/syscall_bench dir /var/tmp
-2000 64 ...` from the debug console, each reading and writing its own
-`/var/tmp` file, with `kernel.lockless_syscalls off`. The console stopped
-answering. QEMU's `info registers -a` (resolved by hand against
-`kernel.bin` at the boot's slide): cores 1-3 spinning in `spinlock.c`'s
-`take()` on `g_bkl`; core 0 in `kmutex_lock()` and
-`scheduler_wait_arm()` with the root mount's lock (`g_slots0`) in RBX
-and `bin_path` -- the console's `spawn` -- in R14. The mutex read `depth
-1, handed 1`, its owner changing between samples. `kmutex.c` says it of
-itself: a spinner that cannot sleep "spins HOLDING THE KERNEL LOCK", and
-a holder on another core needs that lock to finish. Once in three such
-loads; starting the copies from one ring-3 shell (`spawn /bin/dash`)
-has not hung since. Not run on HEAD.
-
-**Again 2026-12-06 at dd7abfbe, ONE vCPU (KVM), a different load:**
-eight root `fsck -r /` loops started from the debug console's `tsh`
-(`trap '' HUP; while :; do fsck -r / ...; done`, each detached) -- every
-pass takes the root mount's lock exclusively. With two and four loops
-the console answered throughout; with eight, the `tsh` line starting the
-eighth got no prompt for 60 s and the guest never answered again. Four
-`info registers` samples: ring 0 throughout, RIP moving
-(`0x447ebc30`-`0x448d83d2`, not resolved against the boot's slide). 1 in
-1; cause NOT established -- whether it is the same hand-off as above
-cannot be told without the symbols.
-
-
 ## A program that runs a shell on a pty of its own is killed by SIGHUP when it closes the master -- over telnet only
 
 Found 2026-11-29 running `toshsubshell_test` on the ASUS: every check

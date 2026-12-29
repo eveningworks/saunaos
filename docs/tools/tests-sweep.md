@@ -2452,12 +2452,12 @@ report is ON only after `enter_gui()`").
   xhci+wide`: a 30-port controller with the keyboard on port 20, since
   `XHCI_MAX_PORTS` was 16 and a Kaby Lake PCH's SuperSpeed ports are
   17..22 -- QEMU numbers USB3 first, so its USB2 ports land at 16..30),
-  and NETREPLUG (QEMU's `usb-net` plugged and unplugged six times
+  and NETREPLUG (QEMU's `usb-net` plugged and unplugged nine times
   behind a QMP `netdev_add`: it must bind as CDC-ECM every time, the
   control interface bound and the data interface claimed with it --
   it offers RNDIS first, so this proves the configuration picker passes
   over it -- and the frame allocator's free count after each unplug
-  must not fall, where a driver keeping its DMA buffers falls four
+  must not fall once the first plugs' one-off allocations are in, where a driver keeping its DMA buffers falls four
   frames a replug. A leak check that passes because nothing bound is
   why the bind count is asserted too), and NETD (usb-net cards on their
   own `10.0.5.0/24` user network: one named by an `/etc/net.conf` rule

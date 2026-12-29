@@ -443,6 +443,10 @@ lose that race indefinitely -- the starvation Linux's mutex handoff
 on resume. Measured honestly: the probes after it showed every WM wait
 was ONE holder operation (~17 ms), which is what handoff guarantees; how
 much worse it was without handoff was not measured separately.
+The kernel context cannot park, so it is not among those waiters and was
+passed over for as long as anyone slept; since 2026-12-29 it marks the lock
+and the next unlock gives it to it, then a sleeper gets it again. Linux has
+no such case: everything that may wait there is a task that can sleep.
 
 **A context woken MID-CALL cuts in within its level -- while it has run
 less than what it would preempt.** An IRQ wake only made the waiter

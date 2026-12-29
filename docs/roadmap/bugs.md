@@ -43,14 +43,12 @@ the symptoms is not a diagnosis.
 it has exonerated one this session and convicted another.
 
 
-- [ ] **THE DEBUG CONSOLE'S `spawn` CAN HANG THE MACHINE WHILE PROCESSES QUEUE ON THE ROOT MOUNT'S LOCK** (2026-11-30, once in three such loads, KVM four vCPUs, the lock-free path off) -- details in bugs-details.md
 - [ ] **`delay_test`'S DISK CHECK FAILS EVERY RUN ON THE X99** (2026-11-23, 6 of 6 at 97f76a90 and on per-core run queues) -- details in bugs-details.md
 - [ ] **THE ASUS FLASHES A RED PANIC SCREEN FOR ~200 MS WHILE REBOOTING, THEN RESTARTS -- ITS TEXT IS LOST.** -- details in bugs-details.md
 - [ ] **A TREE OF SMALL FILES COPIES TO A QUICK-REMOVAL STICK AT UNDER 1 MB/s: EACH FILE IS 5 SMALL WRITES ON FAT32 AND 10 ON TFS3, ~30 MS EACH.** -- details in bugs-details.md
 - [ ] **ON THE ASUS A CONNECT TO THE DEV HOST'S UPDATE SERVER SOMETIMES GETS NO SYN-ACK: `cannot connect ... connection reset by peer`.** -- details in bugs-details.md
 - [ ] **SUSTAINED USB-STORAGE I/O STALLS THE WHOLE MACHINE UNDER QEMU (NOT ON THE ASUS).** -- details in bugs-details.md
 
-- [ ] **ON THE PERIODIC TICK PATH, A LONE BUSY PROCESS LOSES ABOUT A TENTH OF THE CPU.** -- details in bugs-details.md
 
 
 - [ ] **A USB3 HUB RESETS THE BARE-METAL ASUS, AND EVERY SOFTWARE EXPLANATION IS NOW ELIMINATED.** -- details in bugs-details.md
@@ -112,7 +110,6 @@ it has exonerated one this session and convicted another.
 - [ ] **A DOS WINDOW THAT OPENS UNDER THE POINTER LEAVES A POINTER-SIZED PATCH OF ITS OLD PIXELS WHERE THE POINTER WAS** -- details in bugs-details.md
 - [ ] **w16: THE WINDOWS TUTORIAL'S PAGES 33-37 SHOW WRITE'S OPEN DIALOG WITH A DIMMED CAPTION; 3.11 SHOWS IT LIT** (since the review round after 215423d6, measured 2026-11-16 with `wb_walk.py`: ~10,000 pixels a page, every one the dialog's caption and frame) -- details in bugs-details.md
 - [ ] **UNDER OVMF ON i440fx, THE PIIX IDE DISK'S FIRST DMA READ NEVER COMPLETES** -- details in bugs-details.md
-- [ ] **`usb_test.py`'s `replugging the NIC does not leak frames` FAILS: free frames drop by 2 on the first unplug and 2 on the third, then hold** (`[507478, 507476, 507476, 507474, 507474, 507474]` -- 4 against the check's allowance of 2) -- details in bugs-details.md
 - [ ] **w16: A PROGRAM'S CW_USEDEFAULT WINDOW OPENS 632x408, AND REAL 3.11 OPENED PAINTBRUSH AT 0,0 636x408.** -- details in bugs-details.md
 - [ ] **w16: A DROPPED COMBO BOX IN THE OPEN DIALOG MISHANDLES KEYS -- Enter does not close the file-type list, and the drive list's Down did not move once.** -- details in bugs-details.md
 - [ ] **THE RTL8156B's SUPERSPEED LINK ON THE YOGA FLAPS INTERMITTENTLY -- UNDER LINUX TOO.** -- details in bugs-details.md
@@ -173,7 +170,6 @@ it has exonerated one this session and convicted another.
 
   **MEASURE THIS ON THE LENOVO, NOT THE ASUS, and the reason is structural.** The ASUS's only network is the USB adapter, so when this bug fires there it takes away the very instrument used to observe it -- the machine is healthy and unreachable, and recovering it needs somebody physically present to reconnect the adapter (three times in one session on 2026-09-06, at roughly 2 boots in 4). The Lenovo has an ONBOARD PCIe NIC (r8169), so USB can fail completely and its log is still readable over the network. Both machines show the fault, so there is no reason to pay the ASUS's cost for it. **AND THE FIRST CORRELATION ANYONE HAS FOR IT, from the maintainer watching the machine: the firmware splash stays up LONGER on the boots where USB is lost.** That is a pre-OS difference, so whatever goes wrong is at least partly decided before SaunaOS runs -- which makes the BIOS-to-OS xHCI handoff the first thing to look at (`docs/conventions/kernel-hardware.md`, "THE BIOS OWNS THE xHCI UNTIL YOU ASK FOR IT"): a firmware that spent longer on its own USB phase may hand over a controller in a state the handoff does not expect. NOT established -- it is an eyeball correlation over a handful of boots, and the obvious next step is to time the handoff and log the ownership semaphore's state on every boot, so the correlation becomes a number that can be compared
 
-- [ ] **A PROCESS SPAWNED FROM THE RING-0 DEBUG CONSOLE LEAKS AN UNREAPABLE ZOMBIE** (its ppid is 0 under the legacy loader; parenting it to init would break `strace`) -- details in bugs-details.md
 - [ ] `tools/tests/sweep/terminal_probe.py`: leaving the alternate screen does not take the pager's status bar with it -- measured PRE-EXISTING against d5400cb, where the same probe scored 20/23 against 22/23 after the tabs rewrite
 
 *(Was empty. Every entry that was here on 2026-08-20 is fixed, was already
