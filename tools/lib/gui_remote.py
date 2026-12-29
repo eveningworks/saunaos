@@ -51,7 +51,7 @@ LOCK = ".saunaos-runner.lock"      # one run per remote host, held by flock
 EXCLUDES = ["/.git/", "/toolchain/", "/screenshots/", "/todisk/", "/.trail/",
             "/.claude/", "/.cache/", "/.ruff_cache/", "/.qemu_matrix/", "/.test-lock*",
             "/local_info.txt", "/compile_commands.json",
-            "/build/nogpl/", "/build/hostui/", "/*.img", "/*.img.gz", "/*.log",
+            "/build/nogpl/", "/build/hostui/", "/build/linux/", "/*.img", "/*.img.gz", "/*.log",
             "/*.ppm", "/.vm*", "__pycache__/"]
 
 READY = "@@READY "

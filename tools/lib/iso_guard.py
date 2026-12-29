@@ -219,8 +219,10 @@ def mirror_env(repo: Path = REPO, iso_name: str = "saunaos.iso", medium: str = "
 #
 # build/kcover.so is the HOST's QEMU plugin (tools/lib/kcover.py), built
 # on demand AFTER `make iso` by the first test that boots with it -- so
-# it is always newer than seed/sync and never belongs there.
-UNSEEDED = ("build/kcover.so",)
+# it is always newer than seed/sync and never belongs there. build/linux
+# is programs for Linux, which the gate builds after `make iso` too
+# (linux/linux.mk).
+UNSEEDED = ("build/kcover.so", "build/linux/")
 
 
 def _newest(root: Path, suffixes=None, artifact=None, repo: Path = REPO):
