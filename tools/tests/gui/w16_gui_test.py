@@ -2782,6 +2782,9 @@ def retro_round(dbg, qmp, res):
             return b is not None
         res.check("its Details has Run with trace", cw is not None and tool(0), "no such button")
         stopped = fault_stops(dbg)
+        note = poll(lambda: dbg.state().get("notice"), 10) or {}
+        res.check("the crash card names the Windows program, and offers no Reopen, which could not start it",
+                  note.get("title") == f"{FAULT_TITLE} closed unexpectedly" and not note.get("reopen", [0, 0, 1])[2], f"{note}")
         last = last_of(dbg, "fault")
         trace = sh(dbg, "cat /home/user/.local/state/win16/usr_share_w16_fault.exe.trace")
         res.check("Run with trace writes the trace and the record names it and the call that stopped it",

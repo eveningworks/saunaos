@@ -27,6 +27,10 @@ void crash_notice_init(void);
 // From the frame loop; throttled inside to twice a second.
 void crash_notice_poll(void);
 
+// A client is gone and its windows are about to close: what they called it is
+// kept for a crash card, which may come after them.
+void crash_notice_client_gone(int pid);
+
 int  crash_notice_handle_click(int mx, int my);
 int  crash_notice_hover_at(int mx, int my);
 // On a card -- not the gap between two, nor the column between the remote

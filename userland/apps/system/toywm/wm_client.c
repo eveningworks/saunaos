@@ -2292,6 +2292,7 @@ void wm_client_chan_pump(void) {
         wm_cursor_img_client_gone(gone[i]);
         wm_dnd_end(gone[i]);                  // the files it carried go nowhere
         wm_launch_forget(gone[i]);            // a launch it was half way through sending
+        crash_notice_client_gone(gone[i]);    // who it was, while its windows still say
         // An owner takes its dialogs and popups with it, so window_count may
         // fall by MORE than one a round: `w` is checked against it each time.
         for (int w = window_count - 1; w >= 0; w--)

@@ -465,8 +465,7 @@ const char *wm_window_icon_name(int idx) {
 // and sub-app first, else the program's own entry -- a second window of
 // a program that names its modes (Crash Reports' "crashview") still
 // wears the program's icon. NULL for a window whose program has none.
-static const struct gui_app *entry_of(const struct window *w) {
-    const char *key = w->app_key[0] ? w->app_key : w->app_id;
+const struct gui_app *wm_entry_of_key(const char *key) {
     if (!key[0]) return 0;
     for (int i = 0; i < gui_app_registry_count; i++)
         if (gui_app_registry[i].key && k_strcmp(gui_app_registry[i].key, key) == 0)
@@ -479,6 +478,10 @@ static const struct gui_app *entry_of(const struct window *w) {
         if (k && k_strlen(k) == n && k_strncmp(k, key, n) == 0) return &gui_app_registry[i];
     }
     return 0;
+}
+
+static const struct gui_app *entry_of(const struct window *w) {
+    return wm_entry_of_key(w->app_key[0] ? w->app_key : w->app_id);
 }
 
 const struct gui_app *wm_window_entry(int idx) {

@@ -42,8 +42,10 @@ int uappentry_read(const char *path, struct uappentry *out) {
     for (int k = 0; ok && k < 5; k++) v[k] = uconf_buf_dup_in_or_top(&cfg, UOPEN_ENTRY_SECTION, KEYS[k]);
     char bg[8];
     out->background = ok && etc_config_buf_get_in_or_top(&cfg, UOPEN_ENTRY_SECTION, "Background", bg, sizeof bg) && bg[0] == '1';
+    out->hidden = ok && etc_config_buf_get_in_or_top(&cfg, UOPEN_ENTRY_SECTION, "NoDisplay", bg, sizeof bg) && bg[0] == '1';
     etc_config_buf_free(&cfg);
     char *sp = v[0] ? strchr(v[0], ' ') : 0;
+    out->args = sp != 0;
     if (sp) *sp = '\0';
     const char *base = k_path_basename(path);
     size_t stem = strlen(base);

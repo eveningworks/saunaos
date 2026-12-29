@@ -74,6 +74,7 @@ int main(void) {
     utest_checkf(hit && !strcmp(e.exec, "/bin/x") && !strcmp(e.name, "Sectioned") &&
                  !strcmp(e.icon, "xicon"),
                  "a sectioned entry reads, and Exec= keeps only its program (exec '%s')", hit ? e.exec : "");
+    utest_check(hit && e.args && !e.hidden, "...saying that it had arguments, and is not hidden");
     if (hit) uappentry_free(&e);
 
     // The desktop's own helper, by its shipped entry; an app's has no Background=.
@@ -84,6 +85,7 @@ int main(void) {
     if (hit) { uappentry_free(&e); uappentry_free(&copy); }
     hit = uappentry_find_exec("/bin/wm/apps/notepad", &e);
     utest_check(hit && !e.background, "...and Notepad's is not");
+    utest_check(hit && !e.args && !e.hidden, "...nor hidden, and it starts Notepad with no arguments");
     if (hit) uappentry_free(&e);
 
     write_file("/tmp/ae_noname.desktop", "Exec=/bin/y\n");

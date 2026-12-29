@@ -28,6 +28,8 @@ struct uappentry {
     char *category;   // Category=, or ""
     char *comment;    // Comment=, or "": the one line an About window says
     int background;   // Background=1: the desktop's own helper, not an app
+    int args;         // Exec= goes on after the program: one of the apps it can be
+    int hidden;       // NoDisplay=1: in no menu
 };
 void uappentry_free(struct uappentry *e);
 // A copy with its own allocation, for a walk's `fn` that keeps one.

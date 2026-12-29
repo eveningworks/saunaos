@@ -515,6 +515,7 @@ void wm_bring_forward(int idx);
 // sub-app), or NULL -- the taskbar's pins match on it.
 struct gui_app;
 const struct gui_app *wm_window_entry(int idx);
+const struct gui_app *wm_entry_of_key(const char *key);   // ...by a window's app_key
 
 // End Task (WIN_REQ_CLOSE_PID): every non-popup window of `pid`, asked
 // quietly, each once, its DIALOGS before their owners. Returns how many

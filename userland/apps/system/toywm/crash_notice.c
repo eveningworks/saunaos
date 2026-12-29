@@ -40,7 +40,6 @@
 #include "base/ulog.h"
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>   // strcspn: an Exec= line's program word
 
 #define MAX_NOTICES   3
 #define SHOW_NS       12000000000ull   // a notice stays 12 s, longer while hovered
@@ -80,8 +79,7 @@ struct notice {
     int nact;
     uint64_t shown_at;            // when it went up: the timeout line runs from here
     char report[QUERY_CRASH_REPORT_MAX];
-    char program[QUERY_CRASH_PROGRAM_MAX];
-    int can_reopen;
+    char reopen[WM_APP_KEY_MAX];  // a crashed desktop app's entry, by its key; "" for any other program
     char path[PATH_MAX_NOTICE];   // a file notice's file
     int thumb_w, thumb_h;         // ...and its picture's size in the card, 0 for none
     uint32_t *seq;                // a close-all's windows, by open_seq; owned
@@ -107,12 +105,53 @@ static int g_hover = -1;                 // the button under the pointer: card *
 static int g_hover_card = -1;            // the card under it, which does not expire
 static uint32_t g_next_id = 1;
 
+// WHO A CRASHED PROCESS WAS, BY ITS WINDOW: the kernel names a crash by its
+// executable, and one that runs others (w16, for every Windows and DOS
+// program) is as many apps as it has windows' app_ids. Its windows usually
+// close before the crash is read here, so each client's is kept as it goes.
+struct ident {
+    int pid;
+    uint64_t gone_ns;
+    char key[WM_APP_KEY_MAX];
+    char title[WIN_NOTIFY_TITLE_MAX];
+};
+static struct ident g_gone[8];   // QUERY_CRASH keeps as many
+static unsigned g_ngone;
+
+static int ident_of_windows(int pid, struct ident *out) {
+    for (int i = 0; i < window_count; i++) {
+        const struct window *w = windows[i];
+        if (w->client_pid != pid || w->popup || w->dialog) continue;
+        *out = (struct ident){ .pid = pid, .gone_ns = sys_monotonic_ns() };
+        k_strlcpy(out->key, w->app_key[0] ? w->app_key : w->app_id, sizeof out->key);
+        k_strlcpy(out->title, w->title ? w->title : "", sizeof out->title);
+        return 1;
+    }
+    return 0;
+}
+
+void crash_notice_client_gone(int pid) {
+    struct ident id;
+    if (ident_of_windows(pid, &id)) g_gone[g_ngone++ % (sizeof g_gone / sizeof g_gone[0])] = id;
+}
+
+static int ident_of_crash(const struct query_crash *c, struct ident *out) {
+    if (ident_of_windows(c->pid, out)) return 1;
+    for (unsigned i = 0; i < sizeof g_gone / sizeof g_gone[0]; i++)
+        if (g_gone[i].pid == c->pid && g_gone[i].gone_ns >= c->uptime_ns) {   // not an earlier process of that pid
+            *out = g_gone[i];
+            return 1;
+        }
+    return 0;
+}
+
+// A program that had no window, by its path. Not by an entry that starts it
+// with arguments: that is one of the several apps it may have been.
 static const struct gui_app *app_by_exec(const char *exec) {
     for (int i = 0; i < gui_app_visible_count(GUI_SHOW_ALL); i++) {
         const struct gui_app *a = gui_app_visible_at(GUI_SHOW_ALL, i);
         if (!a || !a->exec_path) continue;
-        size_t n = strcspn(a->exec_path, " \t");   // the program, not its flags
-        if (k_strlen(exec) == n && k_strncmp(a->exec_path, exec, n) == 0) return a;
+        if (k_strcmp(a->exec_path, exec) == 0) return a;
     }
     return 0;
 }
@@ -247,8 +286,10 @@ static int report_headline(const char *path, char *out, int cap) {
 static void tell(const struct query_crash *c) {
     struct notice n;
     k_memset(&n, 0, sizeof n);
-    const struct gui_app *a = app_by_exec(c->program);
-    const char *name = a && a->name ? a->name : basename_of(c->program);
+    static struct ident id;   // off the frame loop's stack
+    int had_window = ident_of_crash(c, &id);
+    const struct gui_app *a = had_window ? wm_entry_of_key(id.key) : app_by_exec(c->program);
+    const char *name = a && a->name ? a->name : had_window && id.title[0] ? id.title : basename_of(c->program);
     snprintf(n.title, sizeof n.title, "%s closed unexpectedly", name);
     char why[64];
     cause(c->fault, why, sizeof why);
@@ -268,8 +309,7 @@ static void tell(const struct query_crash *c) {
     k_strlcpy(n.icon, a && a->icon_name && a->icon_name[0] ? a->icon_name : "crashreports",
               sizeof n.icon);
     k_strlcpy(n.report, c->report, sizeof n.report);
-    k_strlcpy(n.program, c->program, sizeof n.program);
-    n.can_reopen = a != 0;   // a desktop app; a daemon is init's to restart
+    if (a && a->key) k_strlcpy(n.reopen, a->key, sizeof n.reopen);   // a daemon has none: init restarts it
     k_strlcpy(n.app, "Crash Reports", sizeof n.app);
     n.urgency = WIN_NOTIFY_URGENCY_NORMAL;
     push(&n);
@@ -738,7 +778,7 @@ static const char *label_of(const struct notice *n, int b, unsigned *style) {
     default:   // a crash: Details with a report, Reopen for a desktop app
         if (b == BTN_DETAILS) return n->report[0] ? "Details" : 0;
         *style = NOTIFY_TOAST_PRIMARY;
-        return b == BTN_REOPEN && n->can_reopen ? "Reopen" : 0;
+        return b == BTN_REOPEN && n->reopen[0] ? "Reopen" : 0;
     }
 }
 
@@ -967,8 +1007,8 @@ int crash_notice_handle_click(int mx, int my) {
         char args[QUERY_CRASH_REPORT_MAX + 16];
         snprintf(args, sizeof args, "--report %s", n.report);
         wm_spawn("/bin/wm/apps/crashreports", args, 0, 0);
-    } else if (b == BTN_REOPEN && n.program[0]) {
-        wm_spawn(n.program, 0, 0, 0);
+    } else if (b == BTN_REOPEN && n.reopen[0]) {
+        open_app(wm_entry_of_key(n.reopen));   // its whole Exec= line; nothing if the entry went meanwhile
     }
     return 1;
 }

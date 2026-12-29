@@ -74,9 +74,25 @@ static int g_dialog;             // 1 = the one-report face
 // Reopen may start. toywm, fontd and telnetd are init's services -- a
 // second toywm evicts the live desktop, and init restarts it anyway
 // (the desktop's crash notice draws the same line, crash_notice.c).
+//
+// A HOST OF SEVERAL APPS GOES BY ITS FILE NAME: w16's one shown entry starts
+// it with an argument (DOS Prompt), and a report does not say which of its
+// programs was running.
+struct naming { const char *exec; char *out; int cap, found, args; };
+
+static int name_from(const struct uappentry *e, void *ctx) {
+    struct naming *n = ctx;
+    if (strcmp(e->exec, n->exec) != 0) return 0;
+    if (e->args) { n->args = 1; return 0; }
+    strlcpy(n->out, e->name, (size_t)n->cap);
+    n->found = e->hidden ? 1 : 2;
+    return !e->hidden;   // a shown plain entry is the program's own: no need to look on
+}
+
 static int friendly_name(const char *exec, char *out, int cap) {
-    struct uappentry e;
-    if (uappentry_find_exec(exec, &e)) { strlcpy(out, e.name, (size_t)cap); uappentry_free(&e); return 1; }
+    struct naming n = { exec, out, cap, 0, 0 };
+    uappentry_each_all(name_from, &n);
+    if (n.found == 2 || (n.found && !n.args)) return 1;
     const char *base = strrchr(exec, '/');
     strlcpy(out, base ? base + 1 : exec, (size_t)cap);
     return 0;
