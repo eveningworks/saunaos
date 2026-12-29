@@ -118,6 +118,7 @@ struct hda_ctrl {
     uint32_t rate;
     uint16_t fmt;
     uint32_t chunk_bytes;      // one BDL entry at that width
+    uint32_t first;            // the ring chunk descriptor 0 plays
     uint64_t ring_phys, bounce_phys;
     int16_t *bounce_mem;
     struct snd_bounce bounce;
@@ -327,16 +328,18 @@ static void jack_update(struct hda_ctrl *h) {
 
 // --- the stream ------------------------------------------------------
 
+// Descriptor 0 is ring chunk `h->first`: the engine always begins at
+// descriptor 0, so a start part-way round the ring turns the list.
 static void bdl_fill(struct hda_ctrl *h) {
     uint64_t base = h->bounce.buf ? h->bounce_phys : h->ring_phys;
     for (int i = 0; i < SND_CHUNKS; i++) {
-        h->bdl[i].addr = base + (uint64_t)i * h->chunk_bytes;
+        h->bdl[i].addr = base + (uint64_t)((h->first + (uint32_t)i) % SND_CHUNKS) * h->chunk_bytes;
         h->bdl[i].len = h->chunk_bytes;
         h->bdl[i].ioc = 1;
     }
 }
 
-static int stream_start(struct hda_ctrl *h) {
+static int stream_start(struct hda_ctrl *h, uint32_t pos) {
     uint32_t sd = h->sd;
     mw32(h, sd + SD_CTL, 0);
     wait_reg32(h, sd + SD_CTL, SD_CTL_RUN, 0);
@@ -345,6 +348,8 @@ static int stream_start(struct hda_ctrl *h) {
     mw32(h, sd + SD_CTL, 0);
     if (wait_reg32(h, sd + SD_CTL, SD_CTL_SRST, 0) != 0) return -1;
 
+    h->first = pos / SND_CHUNK_BYTES;
+    bdl_fill(h);
     mw32(h, sd + SD_BDPL, (uint32_t)(h->dma_phys + 3072));
     mw32(h, sd + SD_BDPU, (uint32_t)((h->dma_phys + 3072) >> 32));
     mw32(h, sd + SD_CBL, SND_CHUNKS * h->chunk_bytes);
@@ -362,7 +367,7 @@ static int stream_start(struct hda_ctrl *h) {
     }
 
     h->chunk = 0;
-    if (h->bounce.buf && !h->diag) sound_bounce_start(&h->bounce);
+    if (h->bounce.buf && !h->diag) sound_bounce_start(&h->bounce, pos);
     mw32(h, HDA_INTCTL, mr32(h, HDA_INTCTL) | INTCTL_GIE | (1u << h->sd_index));
     mw32(h, sd + SD_CTL, ((uint32_t)HDA_STREAM_TAG << SD_CTL_STREAM_SHIFT) |
                          SD_CTL_RUN | SD_CTL_IOCE | SD_CTL_FEIE | SD_CTL_DEIE);
@@ -438,8 +443,9 @@ static void hda_irq_one(struct hda_ctrl *h) {
             uint32_t ahead = (lc + SND_CHUNKS - next) % SND_CHUNKS;
             if (ahead >= 2 && ahead < SND_CHUNKS / 2) next = (lc + SND_CHUNKS - 1) % SND_CHUNKS;
             h->chunk = next;
-            sound_period_done(next * SND_CHUNK_BYTES);
-            if (h->bounce.buf) sound_bounce_period(&h->bounce, next * SND_CHUNK_BYTES);
+            uint32_t pos = (h->first + next) % SND_CHUNKS * SND_CHUNK_BYTES;
+            sound_period_done(pos);
+            if (h->bounce.buf) sound_bounce_period(&h->bounce, pos);
         }
         mw8(h, h->sd + SD_STS, s & SD_STS_ACK);
     }
@@ -483,7 +489,6 @@ static void apply_format(struct hda_ctrl *h, uint32_t rate, int bits) {
     h->bounce.buf = bits == 16 ? h->bounce_mem : 0;
     h->dev.bits = (uint32_t)bits;
     h->dev.rate = rate;
-    bdl_fill(h);
 }
 
 static int hda_dev_format(const struct sound_device *d, uint32_t rate, uint32_t bits) {
@@ -494,7 +499,7 @@ static int hda_dev_format(const struct sound_device *d, uint32_t rate, uint32_t 
     return 0;
 }
 
-static int  hda_dev_start(const struct sound_device *d)  { return stream_start(d->priv); }
+static int  hda_dev_start(const struct sound_device *d, uint32_t pos) { return stream_start(d->priv, pos); }
 static void hda_dev_stop(const struct sound_device *d)   { stream_stop(d->priv); }
 static void hda_dev_volume(const struct sound_device *d, int pct) { set_volume(d->priv, pct); }
 
@@ -722,7 +727,7 @@ static void diag_tone(struct hda_ctrl *h, int32_t *ring) {
     }
     set_volume(h, 50);
     h->diag = 3 * h->rate / SND_CHUNK_FRAMES; // ~3 s of chunks
-    if (stream_start(h) != 0) h->diag = 0;
+    if (stream_start(h, 0) != 0) h->diag = 0;
 }
 
 void hda_diag_tone(void) {
@@ -824,7 +829,7 @@ KTEST("hda", "the speaker route ends at a DAC bound to stream 1") {
 KTEST("hda", "start runs the stream and stop halts it") {
     struct hda_ctrl *h = test_ctrl();
     if (!h) { KTEST_SKIP("no HDA on this machine"); return; }
-    KTEST_ASSERT_EQ(stream_start(h), 0);
+    KTEST_ASSERT_EQ(stream_start(h, 0), 0);
     KTEST_ASSERT(mr32(h, h->sd + SD_CTL) & SD_CTL_RUN);
     stream_stop(h);
     KTEST_ASSERT_EQ(mr32(h, h->sd + SD_CTL) & SD_CTL_RUN, 0);

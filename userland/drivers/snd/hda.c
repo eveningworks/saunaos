@@ -52,6 +52,7 @@ struct hda_state {
     int      running;
     uint16_t fmt;           // hda_fmt(dev->rate, dev->bits), set in start()
     uint32_t chunk_bytes;   // one BDL entry at that width
+    uint32_t first;         // the ring chunk descriptor 0 plays
     struct hda_codec codec;
 };
 
@@ -216,9 +217,12 @@ static int hda_start(struct snd_dev *dev, uint64_t ring_phys) {
 
     // The descriptor list points at the KERNEL's ring, not at anything
     // this process owns -- and is built here rather than once at open,
-    // because it is start() that is handed the address.
+    // because it is start() that is handed the address. The engine
+    // always begins at descriptor 0, so the list turns to the start.
+    g_st.first = dev->start_chunk;
     for (int k = 0; k < SND_CHUNKS; k++) {
-        g_st.bdl[k].addr = base + (uint64_t)k * g_st.chunk_bytes;
+        g_st.bdl[k].addr = base + (uint64_t)((g_st.first + (uint32_t)k) % SND_CHUNKS) *
+                                  g_st.chunk_bytes;
         g_st.bdl[k].len = g_st.chunk_bytes;
         g_st.bdl[k].ioc = 1;
     }
@@ -263,7 +267,7 @@ static int hda_period(struct snd_dev *dev) {
     if (behind > SND_CHUNKS / 2) next = lc;
     else if (behind >= 2) next = (lc + SND_CHUNKS - 1) % SND_CHUNKS;
     g_st.chunk = next;
-    return (int)(next * SND_CHUNK_BYTES);
+    return (int)((g_st.first + next) % SND_CHUNKS * SND_CHUNK_BYTES);
 }
 
 // 0..100 onto the route's amplifier with the stack's 40 dB taper, so

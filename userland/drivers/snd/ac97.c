@@ -69,6 +69,7 @@ static struct {
     uint64_t bdl_phys;
     int running;
     int vra;
+    uint32_t first;   // the ring chunk descriptor 0 plays
 } g_st;
 
 // Every register access is a syscall.
@@ -190,9 +191,12 @@ static int ac97_start(struct snd_dev *dev, uint64_t ring_phys) {
     }
     if (!done) return -1;
 
-    // SAMPLES, NOT BYTES -- this chip counts 16-bit units.
+    // SAMPLES, NOT BYTES -- this chip counts 16-bit units. The engine
+    // always begins at descriptor 0, so the list turns to the start.
+    g_st.first = dev->start_chunk;
     for (int k = 0; k < SND_CHUNKS; k++) {
-        g_st.bdl[k].addr = (uint32_t)(dev->bounce_phys + (uint64_t)k * SND_CHUNK_BYTES_S16);
+        g_st.bdl[k].addr = (uint32_t)(dev->bounce_phys +
+            (uint64_t)((g_st.first + (uint32_t)k) % SND_CHUNKS) * SND_CHUNK_BYTES_S16);
         g_st.bdl[k].samples = SND_CHUNK_BYTES_S16 / 2;
         g_st.bdl[k].flags = 0x8000; // IOC: one interrupt per chunk
     }
@@ -225,7 +229,7 @@ static int ac97_period(struct snd_dev *dev) {
     // One behind the player, or the engine sees "last valid" and stops.
     wnabm8(PO_LVI, (uint8_t)((civ + SND_CHUNKS - 1) & (SND_CHUNKS - 1)));
     wnabm16(PO_SR, sr & SR_ACK); // RW1C: only the bits seen
-    return (int)((uint32_t)civ * SND_CHUNK_BYTES);
+    return (int)((g_st.first + civ) % SND_CHUNKS * SND_CHUNK_BYTES);
 }
 
 // The same taper as kernel/drivers/sound/ac97.c, which says why.

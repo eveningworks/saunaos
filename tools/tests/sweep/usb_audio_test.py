@@ -43,9 +43,9 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 HERE = toolpath.TOOLS
 REPO = os.path.dirname(HERE)
 
-from audio_test import measure, wait_serial  # noqa: E402  -- one oracle, not two
+from audio_test import measure, played_out, segments, wait_serial  # noqa: E402  -- one oracle, not two
 from qmp_test import QMPSession  # noqa: E402
-from harness import Results, copy_disk, scratch_dir  # noqa: E402
+from harness import Results, copy_disk, poll, scratch_dir  # noqa: E402
 
 
 Result = Results
@@ -305,6 +305,36 @@ def phase_switch_mid_stream(g, res, ac97_wav, usb_wav):
             out = dbg.send("sh cat /tmp/tone_done") or ""
         res.check("the tone ran to completion across the switch",
                   "played 440Hz" in out, out.strip()[-60:])
+        # Back to auto, or the next boot opens the AC97 and records it.
+        dbg.send("sh config set audio_device auto")
+        dbg.close()
+    finally:
+        g.stop()
+
+
+def phase_switch_daemon(g, res, ac97_wav, usb_wav):
+    """The same switch under soundd, which is how a program plays by
+    default. soundd keeps only ~85 ms mixed ahead, so a new card started
+    anywhere but where the old one stopped plays the consumed part of the
+    ring first: silence, up to 341 ms of it, in the middle of the sound."""
+    print("\nphase 5: switching devices under the sound daemon")
+    if not res.check("the guest boots for the switch under soundd",
+                     g.start("both", ac97_wav, usb_wav)):
+        return
+    try:
+        dbg = wait_serial(g.sock())
+        if not res.check("the serial console answers (soundd switch)", dbg is not None):
+            return
+        dbg.send("sh config set audio_device auto")
+        wait_card_free(dbg)
+        dbg.send("sh spawn /bin/aplay /tests/sine1k.wav")
+        res.check("soundd took the card for it", bool(poll(
+            lambda: (dbg.send("sh dmesg") or "").rfind("took the card")
+            > (dbg.send("sh dmesg") or "").rfind("released the card"), 20)))
+        time.sleep(0.5)     # sleep-ok: part-way into 1.5 s of tone, wherever that lands
+        dbg.send("sh config set audio_device ac97")
+        res.check("it played to its end after the switch", played_out(dbg))
+        dbg.send("sh config set audio_device auto")
         dbg.close()
     finally:
         g.stop()
@@ -378,6 +408,8 @@ def main():
     boot3_u = os.path.join(tmp, "boot3_usb.wav")
     mid_a = os.path.join(tmp, "mid_ac97.wav")
     mid_u = os.path.join(tmp, "mid_usb.wav")
+    dmn_a = os.path.join(tmp, "daemon_ac97.wav")
+    dmn_u = os.path.join(tmp, "daemon_usb.wav")
     img = os.path.join(tmp, "disk.img")
     copy_disk("disk.img", img, cwd=REPO)
 
@@ -386,6 +418,7 @@ def main():
     phase_two_cards(g, res, ac97_wav, usb_wav)
     phase_persisted(g, res, boot3_a, boot3_u)
     phase_switch_mid_stream(g, res, mid_a, mid_u)
+    phase_switch_daemon(g, res, dmn_a, dmn_u)
 
     # --- the host-side oracle -------------------------------------------
     print("\nthe recordings, measured on the host")
@@ -418,8 +451,9 @@ def main():
     _, _, hz_ma, _, tone_ma = measure(mid_a)
     # THE SPLIT. Both halves matter: the first card must have been
     # playing (or the switch proved nothing) and the second must pick it
-    # up (which is what the bug got wrong). Their SUM is not asserted --
-    # the moment of the switch is wall-clock, and TCG's is elastic.
+    # up (which is what the bug got wrong). WHERE it splits is wall-clock;
+    # the SUM is not, since every frame is played once on one card or the
+    # other -- bar the chunk (11 ms) the switch interrupted, played twice.
     res.check("a switch mid-stream leaves the first card playing up to it",
               tone_mu >= 0.4 and abs(hz_mu - 440.0) < 22,
               f"usb file: {tone_mu:.2f}s at {hz_mu:.1f}Hz")
@@ -427,6 +461,15 @@ def main():
               tone_ma >= 0.2 and abs(hz_ma - 440.0) < 22,
               f"ac97 file: {tone_ma:.2f}s at {hz_ma:.1f}Hz "
               f"(0.00s is the bug: the app is never told to restart)")
+    for what, u, a, want in (("the tone", mid_u, mid_a, 2000), ("a file under soundd", dmn_u, dmn_a, 1500)):
+        on_u, on_a = segments(u), segments(a)
+        both = sum(r[1] for r in on_u + on_a)
+        res.check(f"...and none of {what} is lost or repeated between the two",
+                  on_u and on_a and abs(both - want) <= 30,
+                  f"{both:.0f} ms of {want}: usb {[round(r[1]) for r in on_u]}, ac97 {[round(r[1]) for r in on_a]}")
+        res.check(f"...and the new card goes straight on with {what}",
+                  len(on_a) == 1 and on_a[0][0] * 1000 <= 40,
+                  f"{on_a[0][0] * 1000:.0f} ms of silence first, {len(on_a)} run(s)" if on_a else "nothing played")
 
     if args.keep:
         print(f"  recordings kept in {tmp}")

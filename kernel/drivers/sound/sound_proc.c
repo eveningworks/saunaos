@@ -83,7 +83,7 @@ static int proc_clock(const struct sound_device *dev, int32_t *ppm) {
     return 1;
 }
 
-static int proc_start(const struct sound_device *dev) {
+static int proc_start(const struct sound_device *dev, uint32_t pos) {
     (void)dev;   // one ring-3 driver per process, and g_drv is it
     volatile struct snd_driver_page *p = page();
     if (!p) return -1;
@@ -91,6 +91,7 @@ static int proc_start(const struct sound_device *dev) {
     // START, as a ring-0 one does in start().
     p->rate = g_drv.dev.rate ? g_drv.dev.rate : SND_RATE;
     p->bits = g_drv.dev.bits;
+    p->start_pos = pos;
     post(SND_REQ_START, 0);
     // ASKED, NOT DONE. Returning 0 says the request is with the driver.
     // SND_CTL_START still publishes `running` at once on that 0, so an
@@ -272,7 +273,8 @@ int sys_snd_period(struct syscall_ctx *c) {
             // this is where `running` becomes true for an app watching
             // it -- one chunk late, which at 48 kHz is 11 ms.
             sound_publish_running(&g_drv.dev, 1);
-            sound_period_done(pos);
+            // Not after a switch: the ring is another card's by then.
+            if (sound_is_active(&g_drv.dev)) sound_period_done(pos);
             ret = 0;
         } else {
             ret = -EINVAL;

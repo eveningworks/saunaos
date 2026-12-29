@@ -696,8 +696,7 @@ static int usbaudio_start(struct snd_dev *dev, uint64_t ring_phys) {
         fprintf(stderr, "usbaudio: %d group(s) never completed; priming anyway\n",
                 (int)g.inflight);
     g.inflight = 0;
-    g.copy_pos = 0;
-    g.play_pos = 0;
+    g.copy_pos = g.play_pos = dev->start_chunk * SND_CHUNK_BYTES;
     g.next = 0;
     fb_poll(dev);             // the last stream's reading, discarded
     g.fb_countdown = 0;

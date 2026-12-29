@@ -75,12 +75,6 @@ static void bounce_one(uint32_t chunk) {
 // Only while the card plays 16 bits: a deeper width reads the ring.
 static int bouncing(void) { return g_ring && g_card.bits == 16; }
 
-static void bounce_start(void) {
-    if (!bouncing()) return;
-    for (uint32_t c = 0; c <= SND_CONVERT_LEAD; c++) bounce_one(c);
-    g_next = SND_CONVERT_LEAD + 1;
-}
-
 static void bounce_period(uint32_t hw_pos) {
     if (!bouncing()) return;
     uint32_t want = (hw_pos / SND_CHUNK_BYTES + SND_CONVERT_LEAD + 1) % SND_CHUNKS;
@@ -88,6 +82,11 @@ static void bounce_period(uint32_t hw_pos) {
         bounce_one(g_next);
         g_next = (g_next + 1) % SND_CHUNKS;
     }
+}
+
+static void bounce_start(void) {
+    g_next = g_card.start_chunk;
+    bounce_period(g_card.start_chunk * SND_CHUNK_BYTES);
 }
 static const struct snd_driver *g_drv;
 
@@ -429,8 +428,8 @@ int main(int argc, char **argv) {
                 // a driver that refused.
                 //
                 // A START WHILE RUNNING IS A RESTART, never a no-op: the
-                // core has just moved hw_pos back to 0, so an engine left
-                // where it was plays from the wrong place and reports
+                // core has just set hw_pos to `start_pos`, so an engine
+                // left where it was plays from the wrong place and reports
                 // periods that zero what the mixer just wrote. It arrives
                 // when a STOP and a START land between two wakeups (only
                 // the last op is visible) and from soundd's stall recovery.
@@ -439,6 +438,7 @@ int main(int argc, char **argv) {
                 // what start() programs.
                 g_card.rate = g_sh->drv.rate ? g_sh->drv.rate : SND_RATE;
                 if (g_sh->drv.bits) g_card.bits = g_sh->drv.bits;
+                g_card.start_chunk = g_sh->drv.start_pos / SND_CHUNK_BYTES % SND_CHUNKS;
                 bounce_start();
                 if (g_drv->start(&g_card, ring_phys) == 0) g_running = 1;
                 else fprintf(stderr, "snddrv: %s failed to start the engine\n",

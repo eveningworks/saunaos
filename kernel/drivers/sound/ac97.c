@@ -80,14 +80,16 @@ static uint64_t g_bdl_phys;
 // AC97 IS 16-BIT, so the engine plays this narrowed copy of the s32 ring,
 // kept ahead by the core (kernel/sound.h, struct snd_bounce).
 static struct snd_bounce g_bounce;
+static uint32_t g_first;   // the ring chunk descriptor 0 plays, set by start
 
 static void ac97_irq(uint64_t *regs) {
     (void)regs;
     uint16_t sr = inw(g_nabm + PO_SR);
     if (!(sr & SR_ACK)) return; // not ours (a shared line is legal)
     uint8_t civ = inb(g_nabm + PO_CIV) & 31;
-    sound_period_done((uint32_t)civ * SND_CHUNK_BYTES);
-    sound_bounce_period(&g_bounce, (uint32_t)civ * SND_CHUNK_BYTES);
+    uint32_t pos = (g_first + civ) % SND_CHUNKS * SND_CHUNK_BYTES;
+    sound_period_done(pos);
+    sound_bounce_period(&g_bounce, pos);
     // One behind the player: the engine never sees "last valid".
     outb(g_nabm + PO_LVI, (uint8_t)((civ + 31) & 31));
     outw(g_nabm + PO_SR, sr & SR_ACK); // RW1C: only the bits seen
@@ -97,7 +99,7 @@ static uint32_t g_rate = SND_RATE;
 static int g_vra;
 static char g_devid[24];
 
-static int ac97_start(const struct sound_device *dev) {
+static int ac97_start(const struct sound_device *dev, uint32_t pos) {
     (void)dev;   // one AC'97 per machine
     if (g_vra) outw(g_nam + NAM_DAC_RATE, (uint16_t)g_rate);
     // Reset the box, then arm it. RR self-clears when the reset is done.
@@ -108,7 +110,12 @@ static int ac97_start(const struct sound_device *dev) {
     while ((inb(g_nabm + PO_CR) & CR_RR) && ++spins < 1000000u) { }
     if (inb(g_nabm + PO_CR) & CR_RR) return -1;
 
-    sound_bounce_start(&g_bounce);
+    // THE ENGINE ALWAYS BEGINS AT DESCRIPTOR 0, so the list is what turns.
+    g_first = pos / SND_CHUNK_BYTES;
+    for (uint32_t i = 0; i < SND_CHUNKS; i++)
+        g_bdl[i].addr = (uint32_t)((uintptr_t)g_bounce.buf +
+                                   (uint64_t)((g_first + i) % SND_CHUNKS) * SND_CHUNK_BYTES_S16);
+    sound_bounce_start(&g_bounce, pos);
     outl(g_nabm + PO_BDBAR, (uint32_t)g_bdl_phys);
     outb(g_nabm + PO_LVI, 31);
     outw(g_nabm + PO_SR, SR_ACK);
@@ -230,7 +237,6 @@ static int ac97_probe(const struct pci_device *dev) {
     g_bounce.buf = (int16_t *)(uintptr_t)bounce_phys;
     k_memset(g_bounce.buf, 0, SND_CHUNKS * SND_CHUNK_BYTES_S16);
     for (int i = 0; i < SND_CHUNKS; i++) {
-        g_bdl[i].addr = (uint32_t)(bounce_phys + (uint64_t)i * SND_CHUNK_BYTES_S16);
         g_bdl[i].samples = SND_CHUNK_BYTES_S16 / 2;
         g_bdl[i].flags = 0x8000; // IOC
     }
@@ -307,7 +313,7 @@ KTEST("ac97", "the controller registered and the codec is ready") {
 
 KTEST("ac97", "start runs the engine and stop halts it") {
     if (!g_pci || !g_bdl) { KTEST_SKIP("no AC97 on this machine"); return; }
-    KTEST_ASSERT_EQ(ac97_start(&ac97_dev), 0);
+    KTEST_ASSERT_EQ(ac97_start(&ac97_dev, 0), 0);
     KTEST_ASSERT(inb(g_nabm + PO_CR) & CR_RPBM);
     ac97_stop(&ac97_dev);
     KTEST_ASSERT_EQ(inb(g_nabm + PO_CR) & CR_RPBM, 0);

@@ -36,7 +36,7 @@ extern "C" {
 // Bumped when anything below changes shape. The host refuses a plugin
 // that does not match rather than calling through a moved slot -- the
 // abi/toyabi.h rule, for the same reason.
-#define SND_DRIVER_ABI 5u
+#define SND_DRIVER_ABI 6u
 
 // The symbol every plugin exports, by this exact name.
 #define SND_DRIVER_SYMBOL "snd_driver"
@@ -82,6 +82,11 @@ struct snd_dev {
     uint32_t rate;
     int16_t *bounce;
     uint64_t bounce_phys;
+
+    // THE RING CHUNK start() BEGINS AT, the host's before every start():
+    // not 0 when a device switch moved a playing stream here. What
+    // period() answers is still an offset into the RING.
+    uint32_t start_chunk;
 
     void    *priv;                    // the driver's own state
 

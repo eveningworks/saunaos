@@ -425,7 +425,7 @@ static int audio_format(const struct sound_device *d, uint32_t rate, uint32_t bi
     return 0;
 }
 
-static int audio_start(const struct sound_device *d) {
+static int audio_start(const struct sound_device *d, uint32_t pos) {
     struct audio_dev *a = d->priv;
     if (!a->in_use || !a->ring) return -1;
     if (a->running) return 0;
@@ -456,9 +456,9 @@ static int audio_start(const struct sound_device *d) {
     klog_printf("usb-audio: start at %u Hz, alt %u (%u-bit), up to %u B a packet, %u packets\n",
                 (unsigned)a->rate, alt, cur_fmt(a)->bits, a->stride, a->packets);
     a->done_slot = 0;
-    a->copy_pos = 0;
-    a->play_pos = 0;
-    a->reported = 0;
+    a->copy_pos = pos;
+    a->play_pos = pos;
+    a->reported = pos;
     a->next_slot = 0;
     a->inflight = 0;
     a->t0_ns = ktime_now_ns();

@@ -134,9 +134,10 @@ nonetheless published the moment the request is posted, so it means
 "asked to run" here, and the first reported period is what proves the
 engine moved.
 
-**A start while running is a restart.** The core moves `hw_pos` back to
-0 on every start, so the engine is stopped and started from there
-rather than left where it was. That case arrives when a stop and a start
+**A start while running is a restart.** The core sets `hw_pos` on every
+start -- to 0, or to where the old card stopped when a device switch
+moved a playing stream here (`start_pos`) -- so the engine is stopped and
+started from there rather than left where it was. That case arrives when a stop and a start
 land between two of this process's wakeups (it sees only the last
 request), and from `soundd`'s stall recovery.
 

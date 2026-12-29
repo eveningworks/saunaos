@@ -111,15 +111,12 @@ static void activate(int idx) {
     // surprise nobody asked for.
     if (dev && dev->set_volume) dev->set_volume(dev, g_volume);
     if (dev && was_running) {
-        // START resumes from the ring's first chunk, so the hardware is
-        // briefly behind the writer and replays up to a ring's worth of
-        // already-played samples before catching up. That is a glitch
-        // measured in milliseconds; the alternative is the silence
-        // above. The app is not told, because nothing about its ring
-        // changed -- it keeps writing where it was.
-        g_ctl->hw_pos = 0;
-        g_last_pos = 0;
-        if (dev->start(dev) != 0) g_ctl->running = 0;
+        // FROM WHERE THE OLD CARD STOPPED, never offset 0: the writer
+        // keeps its own cursor and is not told, so a moved `hw_pos` plays
+        // up to a ring (341 ms) of consumed silence before its audio.
+        // The chunk the old card was in the middle of is played again.
+        g_last_pos = g_ctl->hw_pos;
+        if (dev->start(dev, g_last_pos) != 0) g_ctl->running = 0;
     }
 }
 
@@ -195,7 +192,6 @@ void sound_unregister(const struct sound_device *dev) {
             g_ctl->running = 0;
             g_ctl->device_gone = 1;
         }
-        g_last_pos = 0;
         g_active = -1;
     }
     driver_unbound(dev->driver, dev->name);
@@ -238,10 +234,10 @@ const char *sound_active_name(void) {
 int sound_select(const char *name) {
     if (!name) return 0;
     k_strlcpy(g_pref, name[0] ? name : "auto", sizeof g_pref);
-    // A switch mid-playback stops the engine that was running: the ring
-    // is the core's, so the new device picks it up from the start on
-    // the next SND_CTL_START, and the app is not told (nothing about
-    // its ring changed). Deliberate -- see docs/decisions.md.
+    // A switch mid-playback moves the running stream to the new device,
+    // at the position the old one had reached; the app is not told
+    // (nothing about its ring changed). Deliberate -- see
+    // docs/decisions.md.
     activate(resolve_pref());
     return 1;
 }
@@ -269,6 +265,8 @@ void sound_publish_running(const struct sound_device *dev, int running) {
     g_ctl->running = running ? 1 : 0;
 }
 
+int sound_is_active(const struct sound_device *dev) { return active() == dev; }
+
 void sound_period_done(uint32_t hw_pos) {
     if (!g_ctl) return;
     uint32_t pos = g_last_pos;
@@ -289,10 +287,10 @@ static void bounce_one(struct snd_bounce *b, uint32_t chunk) {
         dst[i] = snd_s32_to_s16(src[i]);
 }
 
-void sound_bounce_start(struct snd_bounce *b) {
+void sound_bounce_start(struct snd_bounce *b, uint32_t pos) {
     if (!g_ring || !b->buf) return;
-    for (uint32_t c = 0; c <= SND_CONVERT_LEAD; c++) bounce_one(b, c);
-    b->next = SND_CONVERT_LEAD + 1;
+    b->next = pos / SND_CHUNK_BYTES;
+    sound_bounce_period(b, pos);
 }
 
 // Converts up to the chunk LEAD past the one now playing. Walking from
@@ -397,7 +395,7 @@ int sys_snd_ctl(struct syscall_ctx *c) {
     case SND_CTL_START:
         g_ctl->hw_pos = 0;
         g_last_pos = 0;
-        if (dev->start(dev) != 0) {
+        if (dev->start(dev, 0) != 0) {
             c->regs[14] = (uint64_t)(int64_t)-EIO;
             return 0;
         }
@@ -459,7 +457,7 @@ KTEST("sound", "a converting driver's buffer is the ring, narrowed and ahead") {
     for (uint32_t i = 0; i < SND_RING_BYTES / 4; i++)
         ring[i] = (int32_t)((i * 2654435761u) & 0xFFFFFF00u);
     k_memset(buf, 0, sizeof buf);
-    sound_bounce_start(&b);
+    sound_bounce_start(&b, 0);
     // Chunks 0..LEAD now, the next one not yet.
     uint32_t per = SND_CHUNK_BYTES_S16 / 2;
     KTEST_ASSERT_EQ(buf[0], snd_s32_to_s16(ring[0]));
@@ -478,6 +476,14 @@ KTEST("sound", "a converting driver's buffer is the ring, narrowed and ahead") {
     KTEST_ASSERT_EQ(snd_s32_to_s16((int32_t)0x80000000), -32768);
     KTEST_ASSERT_EQ(snd_s32_to_s16(0x00018000), 2);
     KTEST_ASSERT_EQ(snd_s32_to_s16(0x00017FFF), 1);
+    // Started part-way, as after a device switch: that chunk and LEAD past
+    // it, across the ring's end, and not the one after.
+    k_memset(buf, 0, sizeof buf);
+    sound_bounce_start(&b, (SND_CHUNKS - 1) * SND_CHUNK_BYTES);
+    uint32_t last = (SND_CHUNKS - 1) * per, end = (SND_CONVERT_LEAD - 1) * per;
+    KTEST_ASSERT_EQ(buf[last + 3], snd_s32_to_s16(ring[last + 3]));
+    KTEST_ASSERT_EQ(buf[end + 3], snd_s32_to_s16(ring[end + 3]));
+    KTEST_ASSERT_EQ(buf[end + per + 3], 0);
     k_memset(g_ring, 0, SND_RING_BYTES);
 }
 
@@ -493,7 +499,12 @@ KTEST("sound", "a converting driver's buffer is the ring, narrowed and ahead") {
 // therefore starts by removing them, which keeps a failure from
 // poisoning the NEXT run as well as this one.
 
-static int ktest_snd_start(const struct sound_device *d) { (void)d; return 0; }
+static uint32_t g_kt_start = ~0u;   // where the last fake start() was told to begin
+static int ktest_snd_start(const struct sound_device *d, uint32_t pos) {
+    (void)d;
+    g_kt_start = pos;
+    return 0;
+}
 static void ktest_snd_stop(const struct sound_device *d) { (void)d; }
 static const struct sound_device g_ktest_a = {
     .name = "ktest-a", .label = "Fake A",
@@ -549,6 +560,46 @@ KTEST("sound", "the first device wins under auto, and a pick outranks it") {
     sound_unregister(&g_ktest_a);
     KTEST_ASSERT_EQ(sound_device_count(), base);
     sound_select(saved_pref);
+}
+
+KTEST("sound", "a device switch starts the new card where the old one stopped") {
+    if (g_owner_pml4) { KTEST_SKIP("a process holds the stream"); return; }
+    sound_unregister(&g_ktest_a);
+    sound_unregister(&g_ktest_b);
+    if (!sound_ring_alloc(0)) { KTEST_SKIP("no contiguous frames"); return; }
+    char saved_pref[SOUND_NAME_MAX];
+    k_strlcpy(saved_pref, sound_preference(), sizeof saved_pref);
+    sound_select("ktest-a");
+    sound_register(&g_ktest_a, 0, 0);
+    sound_register(&g_ktest_b, 0, 0);
+
+    g_ctl->running = 1;              // as SND_CTL_START would leave it
+    g_ctl->hw_pos = g_last_pos = 4 * SND_CHUNK_BYTES;
+    sound_period_done(5 * SND_CHUNK_BYTES);
+    g_kt_start = ~0u;
+    sound_select("ktest-b");
+    uint32_t at_switch = g_kt_start, pos_switch = g_ctl->hw_pos;
+    // And onto what is left when the chosen card is unplugged.
+    sound_select("ktest-a");
+    sound_period_done(7 * SND_CHUNK_BYTES);
+    sound_unregister(&g_ktest_b);
+    g_kt_start = ~0u;
+    sound_register(&g_ktest_b, 0, 0);
+    uint32_t at_plug = g_kt_start;
+    sound_select("ktest-b");
+    uint32_t at_last = g_kt_start;
+
+    g_ctl->running = 0;
+    g_ctl->hw_pos = g_last_pos = 0;
+    sound_unregister(&g_ktest_b);
+    sound_unregister(&g_ktest_a);
+    g_ctl->device_gone = 0;
+    sound_select(saved_pref);
+
+    KTEST_ASSERT_EQ(at_switch, 5u * SND_CHUNK_BYTES);
+    KTEST_ASSERT_EQ(pos_switch, 5u * SND_CHUNK_BYTES);
+    KTEST_ASSERT_EQ(at_plug, ~0u);   // a plug nobody chose starts nothing
+    KTEST_ASSERT_EQ(at_last, 7u * SND_CHUNK_BYTES);
 }
 
 KTEST("sound", "losing the active device publishes device_gone") {

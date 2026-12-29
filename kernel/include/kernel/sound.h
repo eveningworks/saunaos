@@ -41,7 +41,10 @@ struct sound_device {
     const char *device_id;
 
     // Start/stop the engine over the ring `sound_register()` supplied.
-    // start() begins at the ring's first chunk.
+    // start() begins at ring offset `pos`, a chunk boundary, and every
+    // position the driver then reports is a RING offset: a device switch
+    // starts the new card where the old one stopped, so a driver whose
+    // engine counts from 0 adds `pos` back.
     //
     // **EVERY OP TAKES ITS DEVICE**, so one driver can serve several
     // cards: it embeds this struct per card and recovers its own state
@@ -52,7 +55,7 @@ struct sound_device {
     // op. `snd_driver.h`'s ring-3 contract spells it the same way.
     void *priv;
 
-    int  (*start)(const struct sound_device *dev);
+    int  (*start)(const struct sound_device *dev, uint32_t pos);
     void (*stop)(const struct sound_device *dev);
 
     // 0..100 into whatever the hardware's volume is. Optional (NULL).
@@ -92,13 +95,14 @@ struct sound_device {
 // buffer of their own. The core keeps it filled: each chunk is narrowed
 // (snd_s32_to_s16) SND_CONVERT_LEAD chunks before the card reaches it.
 // `buf` is SND_CHUNKS * SND_CHUNK_BYTES_S16 bytes the driver allocated
-// for DMA; start() before the engine starts, period() with the same
-// position the driver hands sound_period_done().
+// for DMA, chunk for chunk the ring; start() before the engine starts, at
+// the `pos` it starts from, and period() with the same position the driver
+// hands sound_period_done().
 struct snd_bounce {
     int16_t *buf;
     uint32_t next;     // the next ring chunk to convert
 };
-void sound_bounce_start(struct snd_bounce *b);
+void sound_bounce_start(struct snd_bounce *b, uint32_t pos);
 void sound_bounce_period(struct snd_bounce *b, uint32_t hw_pos);
 
 // A driver that found its hardware registers here, handing the core
@@ -118,6 +122,10 @@ int sound_register(const struct sound_device *dev, void *ring, uint64_t ring_phy
 // driver whose start() could only ASK -- see sound_proc.c. Ignored
 // unless `dev` is the active device.
 void sound_publish_running(const struct sound_device *dev, int running);
+
+// Is `dev` the active device? A ring-3 driver's last reports can arrive
+// after a switch, when the ring is another card's.
+int sound_is_active(const struct sound_device *dev);
 
 
 // The device is GONE -- a USB card unplugged. If it was the active

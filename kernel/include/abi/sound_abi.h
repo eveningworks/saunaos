@@ -272,7 +272,7 @@ struct snd_roster {
 #define SND_DRV_MAGIC 0x53445256u  // 'SDRV'
 
 #define SND_REQ_NONE   0
-#define SND_REQ_START  1  // begin at the ring's first chunk
+#define SND_REQ_START  1  // begin at ring offset `start_pos`
 #define SND_REQ_STOP   2  // halt the engine; the ring stays
 #define SND_REQ_VOLUME 3  // `volume` holds 0..100
 
@@ -288,7 +288,9 @@ struct snd_driver_page {
     // driver that cannot start says 0 here and the app sees the stream
     // never came up, rather than silence with everything looking fine.
     uint32_t running;
-    uint32_t reserved;
+    // WHERE TO START, a ring offset on a chunk boundary: 0 for a stream's
+    // own start, the old card's position when a device switch moved it.
+    uint32_t start_pos;
     // THE FORMAT TO START AT, written by the kernel before every
     // SND_REQ_START: a rate from the driver's `rates` and a width from
     // its `depths`, both already checked. Read at START, as a ring-0
@@ -334,7 +336,7 @@ struct snd_register_msg {
 #define SND_CLIENT_PREFIX "snd."
 
 // SYS_SND_CTL ops (RDI).
-#define SND_CTL_START 1 // begin playback from the ring's start
+#define SND_CTL_START 1 // begin playback at ring offset 0
 #define SND_CTL_STOP  2 // stop the engine; the ring stays mapped
 #define SND_CTL_CLOSE 3 // stop, unmap, release the (exclusive) stream
 // Choose the format the next START plays at: RSI = rate in Hz, RDX =
