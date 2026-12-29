@@ -135,7 +135,6 @@ it has exonerated one this session and convicted another.
 - [ ] **TWO NICs ON ONE SUBNET: REPLIES LEAVE THROUGH THE FIRST MATCHING DEVICE, STAMPED WITH ITS ADDRESS.** -- details in bugs-details.md
 - [ ] **A `stat` ON `/` WAITS 1-3 ms ON AVERAGE BESIDE A STREAM OF CREATES -- THE CREATE'S OWN HOLD. UNDER A `diskbench` WRITE LOAD THE 120-240 ms COMMIT STALL (fslock 5c-2) AND THE ~5 ms TAILS (by 2026-11-11) ARE GONE.** -- details in bugs-details.md
 - [ ] **DELETING A LARGE FILE STILL STOPS THE MACHINE ~0.008 ms PER MiB.** -- details in bugs-details.md
-- [ ] **A SHELL LEFT BY A CLOSED TERMINAL SPINS AT 100% OF A CPU, AND THE POSIX FIX DID NOT CURE IT.** -- details in bugs-details.md
 - [ ] **THE MODAL-CURSOR CHANGE CRASH-LOOPS `toywm` ON THE BARE-METAL LAPTOP, AND THE MECHANISM IS NOT ESTABLISHED.** -- details in bugs-details.md
 - [x] **~~`remote.py flash` LEAVES A STALE USERLAND BEHIND~~ -- FIXED 2026-09-16, AND THE FIRST TWO DIAGNOSES HERE WERE BOTH WRONG.** -- details in bugs-details.md
 - [ ] **(the original, wrong, entry) `remote.py flash` WITHOUT `--force` CAN LEAVE A STALE BINARY BEHIND, AND IT PRESENTS AS A RANDOM RING-3 PANIC.** -- details in bugs-details.md
