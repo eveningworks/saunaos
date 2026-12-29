@@ -57,29 +57,63 @@ first_of() {
 LIVE=$(first_of saunaos-live.iso toy-os-live.iso)
 USB=$(first_of saunaos-usb.img toyos-usb.img)
 
-# -vga std: pinned explicitly so the mode is not at the mercy of a
-#   per-host QEMU default changing underneath it.
+# KVM when this user may use it: the CPU runs the guest itself, many times
+# faster than QEMU's emulation. KVM=0 does without. (-cpu host: without it
+# QEMU shows the guest an old, conservative CPU.)
+if [ "${KVM:-1}" != 0 ] && [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+    ACCEL="-enable-kvm -cpu host"
+    echo "using KVM (KVM=0 to turn it off)."
+else
+    ACCEL=""
+    echo "not using KVM, so this will be slow: no access to /dev/kvm, or KVM=0."
+fi
+
+# VIRTIO DISPLAY, INPUT AND DISK, when this QEMU has them (some
+# distributions package the display apart): made for virtual machines, so
+# faster than an imitated VGA card, PS/2 port and IDE disk -- and the tablet
+# moves the pointer without grabbing the mouse. VIRTIO=0 does without.
+# Never for the pre-0.3.0 pair, whose kernel is older than most drivers.
+DEVICES=$(qemu-system-x86_64 -device help 2>/dev/null || true)
+has() { case "$DEVICES" in *"\"$1\""*) return 0 ;; *) return 1 ;; esac; }
+VGA="-vga std"
+DISK="if=ide"
+DISK_DEV=""
+MOUSE="Right Ctrl releases the mouse once grabbed."
+if [ "${VIRTIO:-1}" != 0 ] && [ -n "$LIVE$USB" ]; then
+    if has virtio-vga; then VGA="-vga virtio"; fi
+    if has virtio-keyboard-pci && has virtio-tablet-pci; then
+        VGA="$VGA -device virtio-keyboard-pci -device virtio-mouse-pci -device virtio-tablet-pci"
+        MOUSE="The mouse is free to leave the window."
+    fi
+    if has virtio-blk-pci; then
+        DISK="if=none,id=vblk"
+        DISK_DEV="-device virtio-blk-pci,drive=vblk,disable-legacy=on"
+    fi
+fi
+
+# -vga is always named, so the mode is not at the mercy of a per-host QEMU
+#   default changing underneath it.
 # -display sdl,grab-mod=rctrl: native-resolution framebuffer, right
-#   Ctrl grabs and releases the mouse. Deliberately NO usb-tablet: the
-#   PS/2 driver is a relative-mouse driver, and a tablet would switch
-#   QEMU's pointer to an absolute one it does not understand.
+#   Ctrl grabs and releases the mouse. Without virtio, deliberately NO
+#   usb-tablet: the PS/2 driver is a relative-mouse driver, and a tablet
+#   would switch QEMU's pointer to an absolute one it does not understand.
 # -netdev user + e1000: user-mode networking, so `wget` and `ping`
 #   work with no host configuration and nothing listening on the LAN.
-COMMON="-serial stdio -vga std -display sdl,grab-mod=rctrl -m $MEM \
+COMMON="$ACCEL -serial stdio $VGA -display sdl,grab-mod=rctrl -m $MEM \
     -netdev user,id=n0 -device e1000,netdev=n0"
 
 if [ -n "$LIVE" ]; then
     echo "starting SaunaOS from the live ISO -- writes go to RAM and are"
-    echo "lost at power off. Right Ctrl releases the mouse once grabbed."
+    echo "lost at power off. $MOUSE"
     # shellcheck disable=SC2086
     exec qemu-system-x86_64 -boot order=d -cdrom "$LIVE" $COMMON
 
 elif [ -n "$USB" ]; then
     echo "starting SaunaOS from the USB image -- an ordinary disk, so your"
-    echo "changes persist. Right Ctrl releases the mouse once grabbed."
+    echo "changes persist. $MOUSE"
     # shellcheck disable=SC2086
     exec qemu-system-x86_64 -boot order=c \
-        -drive file="$USB",format=raw,if=ide,discard=unmap $COMMON
+        -drive file="$USB",format=raw,$DISK,discard=unmap $DISK_DEV $COMMON
 
 elif [ -f toy-os.iso ] && [ -f disk.img ]; then
     # The pre-0.3.0 pair. -cdrom is the primary IDE bus and the disk must

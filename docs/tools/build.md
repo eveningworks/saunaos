@@ -389,7 +389,9 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
 - **`run_release.sh`** -- standalone QEMU launcher shipped as a GitHub
   Release asset (not part of the build), for running from just a
   release download with no checkout. Gunzips `disk.img.gz` if needed,
-  boots with `make run`'s same device/display flags. When cutting a
+  uses KVM when the user may open `/dev/kvm`, and virtio's display, input
+  and disk where that QEMU has them (`make run KVM=1 VIRTIO=1`'s devices);
+  `KVM=0` and `VIRTIO=0` turn each off. When cutting a
   release: rebuild `disk.img` fresh (`make clean-disk` first), then
   `gzip -k -9 disk.img` before attaching it -- it's a large SPARSE file
   (9GB apparent, ~2MB of real data on a freshly-trimmed image), and

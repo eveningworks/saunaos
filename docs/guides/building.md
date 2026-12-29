@@ -247,7 +247,7 @@ ships two media, their source and a launcher:
 |---|---|
 | `saunaos-live.iso` | Boots with **no disk at all** — the filesystem rides in RAM as a GRUB module, and what you write to it is gone at power off. The one to try first. |
 | `saunaos-usb.img.gz` | A real 512 MB disk image. `gunzip`, `dd` it to a stick, and a machine boots it — and **keeps** what you write, which the live ISO does not. |
-| `run_release.sh` | Boots a download in QEMU with the right flags — nothing to clone or build. It picks whichever medium it finds beside it, so it runs an older release's assets as well as a current one. |
+| `run_release.sh` | Boots a download in QEMU with the right flags — nothing to clone or build. It picks whichever medium it finds beside it, so it runs an older release's assets as well as a current one. Uses KVM and virtio devices when they are there; `KVM=0` or `VIRTIO=0` before it turns one off. |
 | `saunaos-<version>-source.tar.gz` | The source code those images were built from, exactly -- the tag's tree as one archive. A built image names it too, in `/usr/share/licenses/SOURCE` and in About. |
 | `SOURCES.txt` | Where the upstream source of the GPL programs on the images is: GRUB, the compiler, GNU make, ScummVM. |
 | `SHA256SUMS` | Verify before you `dd`. |
