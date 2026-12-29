@@ -188,9 +188,7 @@ SRC_OUT="build/gen/SOURCE"
         case "$VERSION" in
             *-dev) ;;
             *)  echo "and as one archive, beside this release's images:"
-                echo "  $SOURCE_REPO/releases/tag/v$VERSION  (saunaos-$VERSION-source.tar.gz)"
-                echo "  with the upstream release tarballs of the compiler, make and"
-                echo "  ScummVM when this build carries them." ;;
+                echo "  $SOURCE_REPO/releases/tag/v$VERSION  (saunaos-$VERSION-source.tar.gz)" ;;
         esac
         echo
         echo "A machine that got this build from a SaunaOS update server can"

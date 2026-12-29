@@ -3031,6 +3031,8 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	# tools/checks/check_licenses.py requires one of, so a new port needs no
 	# line here. NOGPL=1 leaves out a GPL-only port's, as it does the port.
 	cp LICENSE $(SEED_DIR)/sync/usr/share/licenses/saunaos.txt
+	# GRUB boots every image, a NOGPL=1 one too.
+	cp data/licenses/grub.txt $(SEED_DIR)/sync/usr/share/licenses/
 	$(foreach p,$(filter-out $(if $(filter 1,$(NOGPL)),$(GPL_ONLY_PORTS)),$(PORTS)),\
 	    cp $(firstword $(wildcard $(addprefix userland/third_party/$(p)/upstream/,LICENSE LICENSE.txt LICENSE.md COPYING COPYING.txt))) \
 	       $(SEED_DIR)/sync/usr/share/licenses/$(p).txt;)
@@ -3060,6 +3062,9 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	# tree. Nothing on SaunaOS reads DWARF; .symtab, which crash reports
 	# name functions from, is kept. tools/build/strip_staged.py says what is.
 	$(if $(filter 0,$(STRIP)),@echo "  STRIP=0: staged programs keep their debug info",python3 tools/build/strip_staged.py $(SEED_DIR)/sync)
+	# Where the source of the GPL programs not in this repository is, decided
+	# by what is staged, so after everything that stages one.
+	python3 tools/build/release_sources.py $(SEED_DIR)/sync >> $(SEED_DIR)/sync/usr/share/licenses/SOURCE
 	# The optional components (docs/design/software-design.md), LAST so each
 	# definition carries the size of what is staged; checked, and a
 	# problem fails the build (data/components/README.md).

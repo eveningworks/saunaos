@@ -36,10 +36,10 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 61 | 113 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
-| [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 49 | 23 |
+| [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **717** | **1214** |
+| **Total** | **716** | **1214** |
 <!-- END at-a-glance -->
 
 
@@ -1287,7 +1287,6 @@ this to be better?".
 - [ ] A telnet sign-in (or `pmon` starting) sets off one full toywm settings refresh, ~300 calls -- which watch fires is not known
 - [ ] A hand edit of a ring-3 setting's file reaches fontd and logd only at the next settings change -- both wait on the generation
 - [ ] toywm's locale load after start opens the missing `locale.conf` 12 times, six from each of `~/.config` and `/etc` (`pmon_watch.py`)
-- [ ] A release's upstream GPL source kept once, in one shared source Release, not re-uploaded per release
 - [ ] The legacy ATA driver probes the PRIMARY channel only -- a disk QEMU places on `ide.1` (an `ide-hd` with no `bus=`) is not found
 - [ ] The kernel console's squeezed baked cell clips a capital's accent -- A-acute and A-diaeresis look alike there
 - [ ] The image cache keeps an exited program's text until reboot -- reclaiming it wants a per-frame map count

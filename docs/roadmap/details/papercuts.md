@@ -146,23 +146,6 @@ removes it is Linux's `statx`-style: the caller passes its size and the
 kernel copies the smaller (a new call number, since an old binary's RDX
 is not a size).
 
-
-## A release's upstream GPL source kept once, in one shared source Release, not re-uploaded per release
-
-Maintainer's pick, 2026-11-26. v0.6.0 carries its GPL-3 binaries' upstream
-tarballs -- GCC, binutils, GMP/MPFR/MPC, GNU make, ScummVM and its libraries,
-about 357 MB, ScummVM 213 MB and GCC 103 MB of it -- as a dozen assets beside
-its images (`tools/build/release_sources.py`), and every release would upload
-the same files again. Picked: Debian's pool -- ONE long-lived GitHub Release
-(a tag such as `third-party-source`) holds each tarball once per upstream
-version; each SaunaOS release's notes list the files its images need and link
-there, and `release_assets.sh` uploads only the ones missing. The tag's own
-Source code archive keeps carrying the patches and build scripts. v0.6.0 is
-left as it is. Declined: one bundle per release (one row, but the full size
-again every time) and a sources git repository (GitHub refuses files over
-100 MB in plain git, and ScummVM's and GCC's are both). Creating the Release
-is outward-facing: confirm its tag name with the maintainer first.
-
 ### A comment-only edit of a kernel header still changes kernel.bin (its DWARF), so that update needs a full restart
 
 The kernel's id is a hash of its objects, and `kernel.bin` carries no commit

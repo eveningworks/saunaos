@@ -27,11 +27,11 @@
 # is in SHA256SUMS with everything else, and gzip -n keeps it byte-stable
 # for one tag.
 #
-# SO DO THE PINNED UPSTREAM TARBALLS of any GPL-3 program the images carry
-# (the compiler, GNU make, ScummVM): their binaries are distributed with
-# their corresponding source, so tools/build/release_sources.py copies
-# them, and REFUSES -- once the other assets are written -- when one is
-# missing or off its pin.
+# THE UPSTREAM SOURCE of the GPL-3 programs the images carry (GRUB, the
+# compiler, GNU make, ScummVM) is pointed at, not attached: SOURCES.txt
+# gives each tarball's address and hash, and the script REFUSES when an
+# address no longer serves the pinned file. The same list is on the images,
+# in /usr/share/licenses/SOURCE (docs/decisions/build.md).
 set -eu
 cd "$(dirname "$0")/../.."
 
@@ -76,8 +76,8 @@ cp tools/build/run_release.sh "$OUT/"
 STAGINGS="seed/sync"
 [ -d build/live-seed/sync ] && STAGINGS="$STAGINGS build/live-seed/sync"
 # shellcheck disable=SC2086 -- two paths, no spaces
-python3 tools/build/release_sources.py "$OUT" $STAGINGS >/dev/null ||
-    die "the images carry GPL-3 programs whose source cannot be offered"
+python3 tools/build/release_sources.py --check $STAGINGS > "$OUT/SOURCES.txt" ||
+    die "the images carry GPL-3 programs whose source cannot be pointed at"
 (cd "$OUT" && sha256sum -- * > SHA256SUMS)
 
 echo "release_assets: $OUT, all from $TAG ($HEAD):"

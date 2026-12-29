@@ -730,6 +730,20 @@ that generates the layouts.
 
 ---
 
+GRUB, on every image
+
+The images boot with GNU GRUB, Copyright Free Software Foundation, Inc.,
+under the GNU General Public License, version 3 or (at your option) any
+later version. No GRUB source or binary is in this repository: the build
+machine's own package makes the boot images, unchanged. The notice and the
+licence are tracked at data/licenses/grub.txt and seeded to
+/usr/share/licenses/grub.txt; where the source is,
+tools/build/release_sources.py writes to /usr/share/licenses/SOURCE on the
+image and to SOURCES.txt beside a release's images, with that of the
+compiler, GNU make and ScummVM.
+
+---
+
 Unicode character names and blocks (data/usr/share/unicode/)
 
 data/usr/share/unicode/names and blocks -- the Unicode name of each

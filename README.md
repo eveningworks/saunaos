@@ -232,7 +232,8 @@ third-party material. In short:
   this repository**: `make native-toolchain` and `make scummvm`, each
   with `EXTRAS=1`, download pinned upstream releases after showing their
   licences. An image that carries them says so in `/usr/share/licenses`,
-  and an update server publishing one serves their source beside it.
+  an update server publishing one serves their source beside it, and a
+  release says where it is (`SOURCES.txt`), GRUB's too.
 - The runtime-loadable fonts in `data/fonts/` are under the Bitstream
   Vera and SIL Open Font licenses, the Twemoji emoji artwork under
   CC BY 4.0, and the baked JetBrains Mono glyphs
