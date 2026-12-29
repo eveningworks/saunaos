@@ -222,6 +222,14 @@ def segments(wav_path, min_gap_ms=3.0):
     return out
 
 
+def played_out(dbg):
+    """Waits until soundd has let the card go, so all it had mixed was
+    played: aplay returns with up to a ring (341 ms) still queued, and a
+    guest stopped then records a tone cut short."""
+    return bool(poll(lambda: "released the card" in
+                     (dbg.send("sh dmesg") or "").rsplit("took the card", 1)[-1], 20))
+
+
 # THE IMAGE IS A COPY OF WHATEVER disk.img HOLDS, settings included, and
 # every check here measures an amplitude. A master volume left at 25 by
 # some earlier run turned ten checks red with nothing wrong -- the AC97
@@ -289,6 +297,7 @@ def restart_phase(res, boot, halt, sock, wav7_path):
                 dbg.timeout = was
                 res.check("four chimes played, each after the card was released",
                           restarts == 4, f"{restarts} of 4")
+                played_out(dbg)      # the last chime too: stopped now, its tail is not recorded
                 dbg.close()
         finally:
             halt()
@@ -531,6 +540,7 @@ def main():
                 res.check("aplay ran to completion",
                           "sine1k" in aplay_out and "44100" in aplay_out,
                           aplay_out.strip()[-120:])
+                res.check("...and soundd let the card go once it had played", played_out(dbg))
                 dbg.close()
         finally:
             halt()
@@ -566,6 +576,7 @@ def main():
                 dbg.timeout = was
                 res.check("aplay played the MP3 to completion",
                           "sine1k" in mp3_out, mp3_out.strip()[-120:])
+                res.check("...and soundd let the card go once it had played it", played_out(dbg))
                 dbg.close()
         finally:
             halt()
@@ -708,7 +719,7 @@ def main():
     res.check("...at the right PITCH, so the 44.1 -> 48 kHz resampler ran",
               abs(hz2 - 1000.0) < 30, f"measured {hz2:.1f}Hz, wanted 1000")
     res.check("...for its whole length, so nothing was cut or looped",
-              1.2 < tone2 < 1.9, f"{tone2:.2f}s of tone for 1.5s of file")
+              1.4 <= tone2 <= 1.6, f"{tone2:.2f}s of tone for 1.5s of file")
 
     rate3, secs3, hz3, peak3, tone3 = measure(wav3_path)
     res.check("the MP3 reached the device",

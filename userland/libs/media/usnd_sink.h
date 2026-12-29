@@ -44,6 +44,18 @@ struct usnd_sink {
     // is what paces the worker thread. Never blocks.
     long (*write)(const int32_t *pcm, long frames);
 
+    // THE PASS'S WRITES ARE OVER: begin playing what is queued, if the
+    // sink is not already. Apart from write() because a pass is several
+    // writes, and a card started on the first plays the gap before the
+    // second. NULL when write() is enough (the daemon waits by itself).
+    void (*start)(void);
+
+    // How many frames must stay queued, or what is written next arrives
+    // too late to be heard: a card converts ahead of what it plays. 0
+    // while nothing is playing, or for a sink that waits for its writer
+    // (NULL means that always).
+    long (*low)(void);
+
     // How many frames the sink will take right now. The worker asks
     // before it decodes, so a full sink costs no decoding at all.
     long (*space)(void);
@@ -54,9 +66,11 @@ struct usnd_sink {
     // is the ring's whole depth.
     long (*pending)(void);
 
-    // Throw away everything not yet played. A seek needs it: without
-    // one, the old position keeps playing for the length of whatever is
-    // still queued.
+    // Throw away everything not yet played, bar the `low()` frames the
+    // card may already have. A seek needs it: without one, the old
+    // position keeps playing for the length of whatever is still queued.
+    // With no more than that queued it drops nothing and only moves the
+    // cursor on, which is how the worker holds an idle one.
     void (*flush)(void);
 
     void (*close)(void);

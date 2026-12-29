@@ -75,6 +75,7 @@ static long g_push_head, g_push_tail;
 static int g_push_on;
 static int g_push_gain = 256;
 static uint32_t g_push_frac;
+static int g_push_hold;      // this pass is the cushion before it: push_room()
 
 // .bss, not stack: the ring-3 frame budget is 2 KiB and these are 20.
 // 64-bit, because one full-scale s32 voice already fills 32.
@@ -184,7 +185,9 @@ static void mix(long frames) {
     // The pushed source. An UNDERRUN IS SILENCE, not a stall: a
     // synthesiser that fell behind should leave a gap and carry on,
     // never make the mixer wait on it.
-    if (g_push_on && g_push && g_rate != USND_RATE) {
+    if (g_push_hold) {
+        // Nothing of it yet.
+    } else if (g_push_on && g_push && g_rate != USND_RATE) {
         long avail = g_push_head - g_push_tail;
         if (avail > 0)
             g_push_tail += add_converted(push_at, 0, (uint64_t)avail, &g_push_frac, frames,
@@ -228,9 +231,14 @@ static int voices_active(void) {
     return 0;
 }
 
-// What counts as drained. One mixing pass' worth: below this the tail
-// has played and pinning the cursor throws nothing away.
-#define IDLE_PENDING MIX_FRAMES
+static long sink_low(void) { return g_sink->low ? g_sink->low() : 0; }
+
+// What counts as drained: one mixing pass' worth, or what the sink keeps
+// queued for its card. At or below this nothing is left to throw away.
+static long idle_pending(void) {
+    long low = sink_low();
+    return low > MIX_FRAMES ? low : MIX_FRAMES;
+}
 
 // A PUSHED SOURCE IS MIXED AS FAR AS IT HAS ARRIVED. A sink with room is
 // not a deadline: soundd's client ring holds ~341 ms and frees it in
@@ -238,15 +246,23 @@ static int voices_active(void) {
 // pass with silence -- a steady SDL tone reached the card with chunk-sized
 // holes in it. Its underrun becomes silence only where something needs it
 // to: the DEVICE plays on through an underrun, so its writer must stay
-// ahead once the ring is nearly dry; soundd waits for a client instead
-// (soundd.c, "never overtake the writer"), so there only the other voices
-// -- a game's effects beside its music -- are worth padding for. Returns
-// how much of `room` to mix now.
+// `low()` ahead once it runs (and before that there is no hurry); soundd
+// waits for a client instead (soundd.c, "never overtake the writer"), so
+// there only the other voices -- a game's effects beside its music -- are
+// worth padding for. Returns how much of `room` to mix now.
 static long push_room(long room) {
+    g_push_hold = 0;
     if (!g_push_on || !g_push) return room;
     int others = g_st_open && !g_st_paused && !g_st_done;
     for (int v = 0; v < USND_VOICES && !others; v++) others = g_voices[v].active;
-    if (g_sink->pending() < MIX_FRAMES && (g_sink != &usnd_sink_daemon || others)) return room;
+    long queued = g_sink->pending(), low = sink_low();
+    if (others && queued < MIX_FRAMES) return room;
+    // A CUSHION OF ONE PASS OVER `low`, since the producer writes in lumps:
+    // laid down BEFORE the source's first frame, where nobody hears it, and
+    // whole again after an underrun, so that is one hole and not a string.
+    long cushion = low ? low + MIX_FRAMES - queued : 0;
+    if (cushion > room) cushion = room;
+    if (cushion > 0 && !g_push_tail) { g_push_hold = 1; return cushion; }
     long avail = g_push_head - g_push_tail;          // at USND_RATE
     long out = avail;
     if (g_rate != USND_RATE) {
@@ -258,6 +274,7 @@ static long push_room(long room) {
         uint64_t span = (uint64_t)avail << 16;
         out = span > g_push_frac ? (long)((span - g_push_frac + step - 1) / step) : 0;
     }
+    if (queued < low && out < cushion) return cushion;
     return out < room ? out : room;
 }
 
@@ -278,7 +295,7 @@ static void *worker_main(void *arg) {
         } else if (!voices_active()) {
             // Let the tail play, THEN pin -- flushing while audio is
             // still queued cuts the end off every sound.
-            if (g_sink->pending() <= IDLE_PENDING) g_sink->flush();
+            if (g_sink->pending() <= idle_pending()) g_sink->flush();
         } else {
             // Fill everything the sink will take this pass. The first
             // one primes the whole ring, which is what stops playback
@@ -295,6 +312,8 @@ static void *worker_main(void *arg) {
                 tap_store(g_out, wrote);
             }
         }
+        // Idle too: a sound shorter than a pass is over before the next.
+        if (r && g_sink->start) g_sink->start();
         pthread_mutex_unlock(&g_lock);
         sys_sleep_ms(WORKER_MS);
     }
@@ -594,9 +613,18 @@ void usnd_drain(void) {
     for (int guard = 0; guard < 200; guard++) {   // ~2 s, well past one ring
         pthread_mutex_lock(&g_lock);
         long q = g_sink->pending();
-        int busy = voices_active();
+        int busy = voices_active(), over = !busy && q <= idle_pending();
+        if (q && g_sink->start && !sink_low()) over = 0;   // queued, about to be started
+        // The last `low()` frames are the card's and end with the engine,
+        // so they are waited out by the clock: the worker's idle cursor
+        // moves on ahead of them and never shows them played. Half a pass
+        // more for what the card has fetched and not yet sounded.
+        long tail_ms = over && sink_low() && g_rate ? (q + MIX_FRAMES / 2) * 1000 / g_rate + 1 : 0;
         pthread_mutex_unlock(&g_lock);
-        if (!busy && q <= IDLE_PENDING) return;
+        if (over) {
+            if (tail_ms) sys_sleep_ms((uint64_t)tail_ms);
+            return;
+        }
         sys_sleep_ms(WORKER_MS);
     }
 }

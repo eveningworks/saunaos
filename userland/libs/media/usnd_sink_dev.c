@@ -29,6 +29,21 @@ static volatile struct snd_ctl_page *g_ctl;
 static volatile int32_t *g_ring;
 static uint32_t g_wr;        // byte cursor into the ring
 static int g_open, g_running;
+static uint32_t g_prev_used; // the unstarted ring's fill, one pass ago...
+static int g_still;          // ...and how many passes it has stood there
+static uint32_t g_refused = ~0u; // `g_wr` when the card last refused to start
+
+// WHAT IS WRITTEN CLOSER TO THE HARDWARE THAN THIS IS NOT HEARD: a card
+// that converts has already read the chunk playing and SND_CONVERT_LEAD
+// after it. One more is the chunk it reads next, and one the worker's own
+// 10 ms between passes.
+#define LEAD_BYTES ((SND_CONVERT_LEAD + 3u) * SND_CHUNK_BYTES)
+
+// The engine starts on that and two chunks to spare, or on less once
+// nothing has been added for this many passes: a source pushed every 20 ms
+// has not finished because one pass brought nothing.
+#define START_BYTES (LEAD_BYTES + 2u * SND_CHUNK_BYTES)
+#define STILL_PASSES 4
 static uint32_t g_want = ~0u, g_agreed;   // dev_rate()'s last question and answer
 
 static int dev_open(void) {
@@ -43,10 +58,27 @@ static int dev_open(void) {
         return -ENOTSUP;
     }
     g_wr = 0;
+    g_prev_used = 0;
+    g_refused = ~0u;
     g_open = 1;
     g_running = 0;
     g_want = ~0u;
     return 0;
+}
+
+// Queued but unplayed, in bytes: from the hardware's position round to ours.
+static uint32_t used_bytes(void) {
+    return (g_wr + SND_RING_BYTES - g_ctl->hw_pos) % SND_RING_BYTES;
+}
+
+// A REFUSED START IS ASKED AGAIN ONLY OVER NEW SAMPLES: a card that cannot
+// start may take a long spin to say so, and the worker comes by every 10 ms.
+static int engine_start(void) {
+    if (g_refused == g_wr) return 0;
+    if (sys_snd_ctl(SND_CTL_START) != 0) { g_refused = g_wr; return 0; }
+    g_running = 1;
+    g_refused = ~0u;
+    return 1;
 }
 
 // WITH NO DAEMON THIS PROCESS DECIDES, by the card's own setting and
@@ -71,13 +103,16 @@ static uint32_t dev_rate(uint32_t want) {
     uint32_t r = (!want && f.match && (rates & snd_rate_mask(g_ctl->rate)))
                  ? g_ctl->rate : usndfmt_pick_rate(&f, rates, want);
     if (r == g_ctl->rate) { g_want = want; g_agreed = r; return r; }
+    // A short sound still waiting for its start plays out first too.
+    if (!g_running && used_bytes() && engine_start()) return 0;
     if (g_running && g_ctl->running) {
-        uint32_t used = (g_wr + SND_RING_BYTES - g_ctl->hw_pos) % SND_RING_BYTES;
-        if (used > SND_CHUNK_BYTES) return 0;   // still playing the old rate
+        if (used_bytes() > SND_CHUNK_BYTES) return 0;   // still playing the old rate
         sys_snd_ctl(SND_CTL_STOP);
     }
     g_running = 0;
     g_wr = 0;
+    g_prev_used = 0;
+    g_refused = ~0u;
     if (sys_snd_format(r, usndfmt_pick_bits(&f, depths)) != 0)
         sys_snd_format(g_ctl->rate, 0);     // the card's width back, at its rate
     g_want = want;
@@ -113,40 +148,46 @@ static long dev_write(const int32_t *pcm, long frames) {
     if (bytes > first)
         memcpy((void *)g_ring, (const uint8_t *)pcm + first, bytes - first);
     g_wr = (g_wr + bytes) % SND_RING_BYTES;
+    return frames;
+}
 
-    // Started after the first write, never before: the ring is primed
-    // by then, so the hardware does not begin by racing the writer.
-    //
+static void dev_start(void) {
     // THE CONTROL PAGE OUTRANKS OUR OWN FLAG. The kernel clears
     // `running` when the device this stream was opened on goes away,
     // and a sink that only trusted `g_running` would then write into a
     // ring nobody plays, forever, with no error anywhere -- which is
     // exactly how choosing a different output device muted the Audio
-    // Player. Asking again costs one syscall per write only while the
-    // engine is actually stopped.
-    if (!g_running || !g_ctl->running) {
-        if (sys_snd_ctl(SND_CTL_START) == 0) g_running = 1;
-    }
-    return frames;
+    // Player.
+    if (!g_open || (g_running && g_ctl->running)) return;
+    // NOT ON LESS THAN THE CARD READS AT ONCE, or it plays the unwritten
+    // rest as silence; a queue that stopped growing is a short sound that
+    // has all arrived.
+    uint32_t used = used_bytes();
+    g_still = used == g_prev_used ? g_still + 1 : 0;
+    g_prev_used = used;
+    if (used >= START_BYTES || (used && g_still >= STILL_PASSES)) engine_start();
 }
 
-// Queued but unplayed: from the hardware's position round to ours.
+static long dev_low(void) {
+    return g_open && g_running && g_ctl->running ? (long)(LEAD_BYTES / SND_FRAME_BYTES) : 0;
+}
+
 static long dev_pending(void) {
-    if (!g_open) return 0;
-    uint32_t used = (g_wr + SND_RING_BYTES - g_ctl->hw_pos) % SND_RING_BYTES;
-    return (long)(used / SND_FRAME_BYTES);
+    return g_open ? (long)(used_bytes() / SND_FRAME_BYTES) : 0;
 }
 
-// Rewind the write cursor to just after the chunk the hardware owns.
-// The stale samples between there and the old cursor are not zeroed --
-// the next refill overwrites them within one worker pass, and the one
-// chunk already committed to the hardware plays either way.
+// The write cursor to LEAD_BYTES past the hardware: back over a longer
+// queue, whose samples are zeroed -- a pause writes nothing over them --
+// or on over a shorter one, which plays out.
 static void dev_flush(void) {
     // Not before the engine has ever run: START resumes from ring
     // offset 0, so moving the cursor first would leave a gap the
     // hardware plays before reaching anything written.
     if (!g_open || !g_running) return;
-    g_wr = (g_ctl->hw_pos + SND_CHUNK_BYTES) % SND_RING_BYTES;
+    uint32_t old = g_wr, used = used_bytes();
+    g_wr = (old + SND_RING_BYTES - used + LEAD_BYTES) % SND_RING_BYTES;
+    for (uint32_t at = g_wr; used > LEAD_BYTES && at != old; at = (at + 4) % SND_RING_BYTES)
+        g_ring[at / 4] = 0;
 }
 
 static void dev_close(void) {
@@ -163,6 +204,8 @@ const struct usnd_sink usnd_sink_device = {
     .open  = dev_open,
     .rate  = dev_rate,
     .write = dev_write,
+    .start = dev_start,
+    .low = dev_low,
     .space = dev_space,
     .pending = dev_pending,
     .flush = dev_flush,

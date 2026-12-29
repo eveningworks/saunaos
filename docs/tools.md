@@ -566,6 +566,7 @@ Full entries: [`docs/tools/hostchecks.md`](tools/hostchecks.md).
 - `urgn_hostcheck.py` -- Check userland/libs/base/urgn.c -- the growable region w16's GDI regions and
 - `usbdesc_hostcheck.py` -- The kernel's USB device-reply parsers against a hostile device, on the host
 - `usnd_hostcheck.py` -- Check userland/libs/media/usnd_mp3.c against ffmpeg and usnd_flac.c against flac, on the HOST
+- `usnd_sink_hostcheck.py` -- Check usnd's mixer and direct device sink against a simulated 16-bit card, on the HOST
 - `usolid_hostcheck.py` -- Check usolid_slice() (userland/libs/ui/usolid.c) -- the Desktop cube's
 - `utext_hostcheck.py` -- Check userland/libs/ui/utext.c's wrap accounting against a naive oracle, on the HOST
 - `utween_hostcheck.py` -- Check userland/libs/base/utween.c -- the desktop's one easing tween -- with

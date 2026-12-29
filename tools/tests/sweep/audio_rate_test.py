@@ -49,7 +49,7 @@ HERE = toolpath.TOOLS
 REPO = os.path.dirname(HERE)
 
 import struct  # noqa: E402
-from audio_test import establish, segments, wait_serial  # noqa: E402
+from audio_test import establish, played_out, segments, wait_serial  # noqa: E402
 from harness import Results, copy_disk  # noqa: E402
 
 TONE = "/tests/sine1k.flac"      # 1 kHz, 1.5 s, 44.1 kHz mono
@@ -120,15 +120,15 @@ def main():
                 return line.split("plays:", 1)[1].strip()
         return ""
 
-    def judge(what, wav, whole=True):
+    def judge(what, wav):
         hz, ms = pitch(wav)
         res.check(f"{what}: the tone is 1 kHz", abs(hz - 1000) < 2, f"{hz:.2f} Hz")
-        # 1500 ms of tone, every frame once. The no-daemon start loses
-        # ~50 ms on 2513429a too (docs/roadmap/bugs.md), so it is only reported.
-        if whole:
-            res.check(f"{what}: and 1500 ms of it", abs(ms - 1500) < 15, f"{ms:.1f} ms")
-        else:
-            print(f"  note  {what}: {ms:.1f} ms of tone (a start glitch predates this)")
+        # Every frame once, start and end included, in ONE run: a card
+        # started on too little plays a hole just after the start.
+        res.check(f"{what}: and 1500 ms of it", abs(ms - 1500) < 15, f"{ms:.1f} ms")
+        runs = segments(wav)
+        res.check(f"{what}: with no hole in it", len(runs) == 1,
+                  "tone at " + ", ".join(f"{r[0]:.2f} s for {r[1]:.0f} ms" for r in runs[:4]))
 
     def scenario(name, body):
         wav = os.path.join(tmp, f"{name}.wav")
@@ -141,7 +141,7 @@ def main():
             dbg.close()
             vm("stop")      # flushes the recording
         if name in ("match", "fixed", "nodaemon"):
-            judge(name, wav, whole=name != "nodaemon")
+            judge(name, wav)
 
     def s_match(dbg, wav):
         dbg.send("sh sndfmt -r match -a 44100,48000 -b auto")
@@ -151,6 +151,7 @@ def main():
                   f"soundd: {dev} now at 44100 Hz" in dmesg,
                   next((l for l in dmesg.splitlines() if "now at" in l), "no switch line"))
         res.check("match: lssound says 44.1 kHz", "44.1 kHz" in plays(dbg), plays(dbg))
+        res.check("match: the card was let go once it had played", played_out(dbg))
 
     def s_fixed(dbg, wav):
         out = dbg.send("sh sndfmt -r 48000") or ""
@@ -158,6 +159,7 @@ def main():
         dbg.send(f"sh aplay {TONE}")
         res.check("fixed: the card stayed at 48 kHz", "48 kHz" in plays(dbg)
                   and "44.1" not in plays(dbg), plays(dbg))
+        res.check("fixed: the card was let go once it had played", played_out(dbg))
         dbg.send("sh sndfmt -r match")
 
     def s_mix(dbg, wav):

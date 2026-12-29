@@ -1485,6 +1485,16 @@ the rest in the sweep. Each stays a standalone script with its own
   `--positive-control` breaks MS's adaptation table and IMA's step (each
   goes red). Needs gcc and ffmpeg; SKIPPED without ffmpeg. In
   `ondemand_sweep.py`.
+- **`usnd_sink_hostcheck.py`** -- usnd's mixer (`usnd_mix.c`) and direct
+  device sink (`usnd_sink_dev.c`), as they are, against a simulated 16-bit
+  card: chunks converted `SND_CONVERT_LEAD` ahead of the one playing, on a
+  virtual clock, so what a program with no sound daemon writes too late is
+  not heard and every run is the same run. Every frame once and in order:
+  the first sound, one shorter than a pass, a later one begun at 12 phases
+  of the card's chunk, a source pushed in 20 ms lumps on a cold card and a
+  warm one, a short one before a rate change; a stop is silent within
+  75 ms, and a card that refuses to start is not asked on every pass.
+  `--positive-control` breaks eight things, one each (all red). Needs gcc; under a second.
 - **`cpu16_hostcheck.py`** -- w16's 16-bit CPU interpreter
   (`userland/utils/w16/cpu16.c`) against THE HOST'S OWN CPU, and its JIT
   (`jit16*.c`) against the interpreter. THE JIT'S MODES, `32 jit` and

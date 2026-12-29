@@ -1757,15 +1757,17 @@ report is ON only after `enter_gui()`").
   program's own sink decides the same way. A wrong rate is 1088 or 919
   Hz. **Pitch by INTERPOLATED zero crossings over one continuous run** --
   `audio_test.py`'s `measure()` counts within 50 ms windows and reads ~1%
-  low, too coarse here. The no-daemon run's length is only reported: its
-  start loses ~50 ms on the commit before this too (docs/roadmap/bugs.md). On
+  low, too coarse here. Every run's tone must also be ONE run with no
+  hole. **aplay returning is not the sound being over**: soundd still has
+  up to 341 ms queued, so a guest stopped then records a tone cut short --
+  `audio_test.py`'s `played_out()` waits until the card is let go. On
   demand (`ondemand_sweep.py`: `audio_rate`, `audio_rate97`).
 - **`usb_audio_test.py`** -- USB Audio Class 1.0 playback, on the same
   host-side oracle `audio_test.py` uses, pointed at a different bus. The
   guest plays A440 through an isochronous OUT endpoint and QEMU's wav
   audiodev records what the DEVICE emitted; a configured endpoint that
   never gets a packet records silence, a wrong packet size records the
-  wrong pitch. **Three boots, and the middle one is why `vm.py` grew a
+  wrong pitch. **The boot with two cards is why `vm.py` grew a
   second recording.** With `--audio both` each card writes its OWN wav
   file, so "the tone is in the USB file and not the AC97 one" is an
   assertion -- on one audiodev the file holds their mix and device
@@ -1776,8 +1778,12 @@ report is ON only after `enter_gui()`").
   which is a state no PCI card can reach, and checks that the choice
   came back from `/etc` on a reboot -- from the FIRST LINE of `config
   get`, since boot chatter mentions `ac97` too and a substring match
-  passed on a guest whose setting had not been restored at all. On
-  demand, not in the gate: it boots its own guest with extra hardware.
+  passed on a guest whose setting had not been restored at all. **Two
+  boots switch the card while it plays**, a stream opened directly and a
+  file under soundd: the tone's length in the two recordings must ADD UP
+  (within 30 ms) and the new card start on it at once -- a card restarted
+  at the ring's beginning lost 103 and 139 ms. On demand, not in the gate:
+  it boots its own guest with extra hardware.
 
   **It reported "the emulated device plays nothing" (filed 2026-09-21),
   and the device played.** `/tests/tone` opens the stream directly, soundd holds
