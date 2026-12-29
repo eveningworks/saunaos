@@ -270,7 +270,6 @@ list below. The list is GENERATED; the text above it is hand-written.
 - Layer 8 -- Tooling, observability and docs -- [details/unfiled.md](details/unfiled.md)
 - Known issues and papercuts (unscheduled) -- [details/unfiled.md](details/unfiled.md)
 - The desktop died once at 1.15 s while a `/bin` program ran through the legacy loader -- cause unestablished -- [details/unfiled.md](details/unfiled.md)
-- `sum` on the bare-metal laptop disagrees with zlib's crc32 on a 5 MB file -- [details/unfiled.md](details/unfiled.md)
 - `tools/tests/gate/ktest_run.py` reports the debug console never came up -- [details/unfiled.md](details/unfiled.md)
 - `heap-debug`'s use-after-free check fails about 1 run in 15 -- [details/unfiled.md](details/unfiled.md)
 - One `etc_config_set()` write failed on a graphical boot, and did not reproduce -- [details/unfiled.md](details/unfiled.md)

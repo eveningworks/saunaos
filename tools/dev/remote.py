@@ -1248,9 +1248,7 @@ def _tree_diff(sess, host, tftp_port, local_dir, remote_dir, timeout,
     base = remote_dir.rstrip("/")
     want = _local_manifest(local_dir)
     # `force` sends the whole tree, comparing nothing: the comparison
-    # runs the MACHINE's `sum`, and the laptop's is wrong on large
-    # files (docs/roadmap/bugs.md) -- a flash that trusts it can leave a
-    # binary behind that the new kernel then cannot run.
+    # runs the MACHINE's `sum`, which a machine in doubt may get wrong.
     todo = sorted(want) if force else \
         _remote_mismatches(sess, host, tftp_port, remote_dir, want, timeout, missing_only)
     # Every folder a file needs, THE ROOT INCLUDED, parents first: a first
@@ -1742,8 +1740,7 @@ def main():
                         "overwrite one it does -- what /etc needs")
     y.add_argument("--force", action="store_true",
                    help="send EVERY file, comparing nothing -- the machine's "
-                        "`sum` is what the comparison trusts, and the "
-                        "laptop's is wrong on large files (docs/roadmap/bugs.md)")
+                        "`sum` is what the comparison trusts")
     y.add_argument("--delete", action="store_true",
                    help="also delete the machine's files the local tree "
                         "lacks (rsync --delete); see them first with "

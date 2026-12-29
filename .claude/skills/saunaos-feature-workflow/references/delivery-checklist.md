@@ -411,8 +411,8 @@ Four things that make it safe rather than fast:
   a truncated transfer leaves the machine unbootable, which is the one
   thing the maintainer asked never to do. `kernel.new` costs 5 MB of
   63 and the swap is atomic enough at this scale.
-- **VERIFY BY PULLING IT BACK AND `cmp`, NEVER BY `sum`** -- the
-  laptop's crc32 is wrong on large files (`docs/roadmap/bugs.md`).
+- **VERIFY BY PULLING IT BACK AND `cmp`, NOT BY `sum`** -- a check the
+  machine under test does not compute itself.
 - **REFRESH `kernel.old` FIRST**, from the kernel that is currently
   BOOTING, so the fallback is known-good rather than whatever a
   previous session left.

@@ -117,10 +117,8 @@ it has exonerated one this session and convicted another.
 - [ ] **w16: A PROGRAM'S CW_USEDEFAULT WINDOW OPENS 632x408, AND REAL 3.11 OPENED PAINTBRUSH AT 0,0 636x408.** -- details in bugs-details.md
 - [ ] **w16: A DROPPED COMBO BOX IN THE OPEN DIALOG MISHANDLES KEYS -- Enter does not close the file-type list, and the drive list's Down did not move once.** -- details in bugs-details.md
 - [ ] **WITH NO SOUND DAEMON, A FILE'S FIRST ~50 ms IS CUT: A 20 ms BURST, A 20 ms GAP, THEN THE REST.** -- details in bugs-details.md
-- [ ] **`remote.py` CANNOT SEND ONE PARTICULAR FILE TO THE ASUS: /bin/ata AT 189072 BYTES, EVERY TIME.** -- details in bugs-details.md
 - [ ] **THE RTL8156B's SUPERSPEED LINK ON THE YOGA FLAPS INTERMITTENTLY -- UNDER LINUX TOO.** -- details in bugs-details.md
 - [ ] **ON THE KABY LAKE DESKTOP NO DEVICE HAS LINKED SUPERSPEED YET.** -- details in bugs-details.md
-- [ ] **`speedtest --url` STREAMS FAIL OR HANG AGAINST A LAN SERVER -- ON THE BUILD BEFORE RECEIVE AGGREGATION TOO.** -- details in bugs-details.md
 - [ ] **THE LENOVO'S RTL8156B HALTED ITS BULK OUT ENDPOINT FIVE TIMES IN 10 MS UNDER SUSTAINED TRANSMIT** (2026-09-30, `speedtest -s` at 2.5 Gb/s, kernel 7c492c58) -- details in bugs-details.md
 - [ ] **THE LENOVO'S RTL8156B DROPS OFF THE BUS: ITS SUPERSPEED LINK FAILS INTO SS.INACTIVE, WITH THE ADAPTER STILL PLUGGED IN.** -- details in bugs-details.md
 - [ ] **A `stat` ON `/` WAITS 1-3 ms ON AVERAGE BESIDE A STREAM OF CREATES -- THE CREATE'S OWN HOLD. UNDER A `diskbench` WRITE LOAD THE 120-240 ms COMMIT STALL (fslock 5c-2) AND THE ~5 ms TAILS (by 2026-11-11) ARE GONE.** -- details in bugs-details.md
@@ -128,7 +126,6 @@ it has exonerated one this session and convicted another.
 - [ ] **THE MODAL-CURSOR CHANGE CRASH-LOOPS `toywm` ON THE BARE-METAL LAPTOP, AND THE MECHANISM IS NOT ESTABLISHED.** -- details in bugs-details.md
 - [x] **~~`remote.py flash` LEAVES A STALE USERLAND BEHIND~~ -- FIXED 2026-09-16, AND THE FIRST TWO DIAGNOSES HERE WERE BOTH WRONG.** -- details in bugs-details.md
 - [ ] **(the original, wrong, entry) `remote.py flash` WITHOUT `--force` CAN LEAVE A STALE BINARY BEHIND, AND IT PRESENTS AS A RANDOM RING-3 PANIC.** -- details in bugs-details.md
-- [ ] **`sum` ON THE BARE-METAL LAPTOP DISAGREES WITH ZLIB'S CRC32 ON A 5 MB FILE** (the bytes proven identical; 2026-09-02, FAT32 and TFS3; cause NOT established) -- details in bugs-details.md
 - [ ] **`damage_sweep.py` REPORTS ONE VIOLATION ON `start-menu dismiss`** (the Start button after the menu closes; PRE-EXISTING, measured 2026-09-02 and 2026-09-05; its positive control still goes red) -- details in bugs-details.md
 - [x] **A VANISHED USB NETWORK ADAPTER WAS POLLED FOREVER, AND IT DESTROYED THE EVIDENCE FOR THE BUG ABOVE** -- details in bugs-details.md
 

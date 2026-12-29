@@ -412,22 +412,6 @@ exit code.
 
 Since 2026-11-09 no `/bin` program runs through the legacy loader (`run` spawns), so the suspected interaction can no longer arise outside one KTEST; the cause is still unestablished.
 
-### `sum` on the bare-metal laptop disagrees with zlib's crc32 on a 5 MB file
-
-Measured 2026-09-02 on the bare-metal laptop. `sum /tmp/version.txt` (10
-bytes) printed the same crc32 as `zlib.crc32` on the host; `sum
-/boot/boot/kernel.bin` and `sum /tmp/k.bin` (the same 5,034,216-byte
-file on FAT32 and on TFS3) both printed 788600261 against the host's
-434594168 -- the same wrong number twice, so deterministic. The bytes
-are NOT the problem: `remote.py get` pulled the file back and `cmp`
-found zero differing bytes. So either `/bin/sum`'s crc32 streaming
-past the first read buffer or the stdio read path is wrong for a large
-file. `tools/hostchecks/hash_hostcheck.py` is the oracle to reproduce it against;
-a positive control is a file just over one read buffer. Until fixed,
-`remote.py sync` re-sends every large file on every run (42 files on
-2026-09-02), and a flashed kernel is verified by `get` and a host-side
-compare rather than by `sum`.
-
 ### `tools/tests/gate/ktest_run.py` reports the debug console never came up
 
 Symptom: either `ktest_run: FAIL -- the serial debug console never came
