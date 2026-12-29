@@ -854,3 +854,6 @@ const char *sys_errname(int e) {
     for (unsigned i = 0; i < sizeof T / sizeof T[0]; i++) if (T[i].e == e) return T[i].n;
     return 0;
 }
+
+// libc's (unistd.h): nothing here has pledged anything away.
+unsigned pledge_kept(void) { return ~0u; }

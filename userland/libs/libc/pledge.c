@@ -29,6 +29,10 @@ long pledge_bits(const char *s) {
     return bits;
 }
 
+static unsigned g_kept = ~0u;
+
+unsigned pledge_kept(void) { return g_kept; }
+
 int pledge(const char *promises, const char *execpromises) {
     // ONE SET: SaunaOS's survives exec as it is, so a separate set for
     // after exec has nowhere to live. Refused rather than ignored.
@@ -36,7 +40,9 @@ int pledge(const char *promises, const char *execpromises) {
     if (!promises) return 0;
     long bits = pledge_bits(promises);
     if (bits < 0) { errno = EINVAL; return -1; }
-    return sys_pledge((unsigned)bits);
+    int r = sys_pledge((unsigned)bits);
+    if (r == 0) g_kept &= (unsigned)bits;
+    return r;
 }
 
 int unveil(const char *path, const char *permissions) {

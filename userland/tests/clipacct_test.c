@@ -160,7 +160,15 @@ static int page_record(struct query_shm *out) {
     for (int _i = 0; _i < 50 && !(_ok = (cond)); _i++) { sys_sleep_ms(100); } \
     _ok; })
 
+// Root's, sandboxed as an app is: it may not ask who made the page, and asking would kill it.
+static int pledged(void) {
+    if (pledge("stdio shm", NULL) != 0) return 2;
+    uclip_load(&g_c);
+    return uclip_count(&g_c) == 0 ? 0 : 1;
+}
+
 int main(int argc, char **argv) {
+    if (argc >= 2 && !strcmp(argv[1], "pledged")) return pledged();
     if (argc >= 2 && !strcmp(argv[1], "same")) return same_account();
     if (argc >= 3 && !strcmp(argv[1], "other")) return other_account((uint32_t)atoi(argv[2]));
     if (argc >= 2 && !strcmp(argv[1], "squat")) return squatter();
@@ -214,6 +222,8 @@ int main(int argc, char **argv) {
 
     // --- the session ends -------------------------------------------------
     utest_check(uclip_set_text("left behind", 11), "a copy before the daemon stops");
+    code = run_as("pledged", 0);
+    utest_checkf(code == 0, "a root process that pledged `proc` away finds it empty, and lives (%d)", code);
     utest_check(service("stop clipboardd") == 0, "clipboardd stops, as at a sign-out");
     utest_check(WAIT_FOR(g_pg->magic == 0), "...and the page it leaves says so");
     int blank = g_pg->len == 0 && g_pg->op == CLIP_OP_NONE;

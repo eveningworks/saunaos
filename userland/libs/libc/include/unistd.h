@@ -169,6 +169,9 @@ int lchown(const char *path, uid_t owner, gid_t group);
 // is open until then. Promises only shrink, and both survive fork, spawn
 // and exec, so `execpromises` must be NULL (EINVAL otherwise).
 int pledge(const char *promises, const char *execpromises);
+// SaunaOS's own: the PROMISE_* bits this process's pledge() calls left it, all of them before one -- for a
+// library that must not make a call its program gave up. A sandbox it was started in is not known here.
+unsigned pledge_kept(void);
 int unveil(const char *path, const char *permissions);
 // SaunaOS: pledge()'s word list as PROMISE_* bits (abi/sandbox_abi.h), or
 // -1 for a word it does not know -- what init reads a service's Sandbox= with.

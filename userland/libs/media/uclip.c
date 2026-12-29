@@ -10,6 +10,7 @@
 #include "rt/sys.h"
 #include "syscall_abi.h"
 #include "query_abi.h"
+#include "sandbox_abi.h" // PROMISE_*
 #include "proc_info.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,9 +27,10 @@ static uint64_t g_checked_ms;
 // ROOT'S CHECK of the page it is about to trust: made by /bin/clipboardd,
 // started by init, running as the account the page names. A root client
 // (remoted) serves whichever session is on, so SHM_USER's "my account"
-// cannot be its test. Needs PROMISE_PROC and PROMISE_QUERY, which only an
-// unsandboxed root process keeps -- every root client today.
+// cannot be its test. Needs PROMISE_PROC and PROMISE_QUERY: a root process
+// that pledged them away (an app started from a root shell) has no clipboard.
 static int root_trusted_creator(void) {
+    if (~pledge_kept() & (PROMISE_PROC | PROMISE_QUERY)) return 0;
     struct query_shm r;
     QUERY_FOREACH(QUERY_SHM, r, i) {
         if (strcmp(r.name, CLIP_SHM_NAME) || (r.flags & QUERY_SHM_UNLINKED)) continue;
