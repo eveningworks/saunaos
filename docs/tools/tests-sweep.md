@@ -349,7 +349,9 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
   address in GRUB's Multiboot2 tag to a memory module outside the
   firmware's map, whose file is then read for the pixels. A control
   guest rewrites it with the address it had: the desktop comes up and the
-  module stays empty. SKIPS (77) without KVM, OVMF or gdb.
+  module stays empty. A third puts it in a PCI card's 64-bit BAR, and that
+  card must be marked as the display driver's. SKIPS (77) without KVM,
+  OVMF or gdb.
   About 15 seconds. The kernel's half is the `mm` KTEST "a framebuffer
   above 4 GiB gets a write-combined window, once".
 - **`uefi_boot_test.py`** -- a UEFI boot off the disk's own loader, under
@@ -2317,7 +2319,11 @@ report is ON only after `enter_gui()`").
   restart warm and be recovered from the panic store; `hard-lockup`
   (interrupts off) must be reported by the cycle-counter NMI under
   `--kvm`, and under TCG -- which has no counter -- must be RESET by the
-  TCO at ~40 s, the next boot saying the watchdog did it.
+  TCO at ~40 s, the next boot saying the watchdog did it. Both reports must
+  name the code that spins; with `--kvm --cpus 3` it holds the kernel lock on
+  another core and core 0 only waits (~10 s then for the soft one too).
+  `call-lockup` is the reverse: core 0 hangs in a call it took while waiting,
+  and must be named itself, not the caller.
   `--positive-control` boots with `lockup=off watchdog=off hung_task=off`,
   where every detection check must go red. Each trigger runs in the
   background, as `panic_store_test.py`'s does.
@@ -3269,6 +3275,10 @@ report is ON only after `enter_gui()`").
   The decoder is thirty hand-written lines rather than scapy: a
   dependency the machine might not have is a check that silently stops
   running.
+
+  Phase 18 floods UDP from six processes on four cores (KVM where there is
+  one), each filling its datagrams with its own letter: every one must be on
+  the wire once and whole, on both cards.
 
   The TCP phase also runs `speedtest --url` against its host server (a
   rate over two parallel connections, and more than one request served)

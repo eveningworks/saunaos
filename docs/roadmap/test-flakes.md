@@ -343,4 +343,3 @@ Reproduce: `python3 tools/tests/sweep/ansi_cursor_test.py` (boots its own guest)
 - [ ] **`dos16_hostcheck.py`'s "voodoo drawn on its own thread" RUNS OUT ITS 5 s ON A BUSY HOST** (2026-12-26: 3 of 1000 runs on 7846a3cc9, 16-40 side by side; 0 of 40 alone; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`w16_gui_test`'s "Delta > Shorten deletes two titles" FAILS ABOUT 1 RUN IN 55, IN A FULL TOOL RUN** (6 of 335 runs since 2026-11-18, last 2026-12-27; 0 of 6 alone; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`fm_network_test.py`'s "the Sign-in dialog is drawn" FAILS EVERY RUN** (2026-12-27: 3 of 3, on demand; PRE-EXISTING, measured at 3f2b080d5; the dialog works and is typed into) -- details in test-flakes-details.md
-- [ ] **`dos16_window_test`'s "a restored snapshot runs on by itself" FAILED 1 OF 19 RUNS** (2026-12-29, the night's run; 0 of 8 the same day; cause NOT established) -- details in test-flakes-details.md

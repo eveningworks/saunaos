@@ -287,7 +287,6 @@ list below. The list is GENERATED; the text above it is hand-written.
 - TFS3: A STEPPED APPEND CAN ERASE THE FILE'S EXISTING PREFIX -- [details/unfiled.md](details/unfiled.md)
 - TFS3: A FAILED INDIRECT-TABLE READ IS RETURNED AS ZEROS -- [details/unfiled.md](details/unfiled.md)
 - TFS3: the five fixes, in order -- [details/unfiled.md](details/unfiled.md)
-- `SYS_DEV_CLAIM` HANDS OUT A DEVICE THAT A DRIVER USES WITHOUT A PCI BINDING -- the IDE controller under `ata`, the boot VGA under the display driver. -- [details/unfiled.md](details/unfiled.md)
 - `vm.py exec` right after `vm.py start` returns NO OUTPUT for its first command. -- [details/unfiled.md](details/unfiled.md)
 - THE LENOVO'S RTL8156B HALTED ITS BULK OUT ENDPOINT FIVE TIMES IN 10 MS UNDER SUSTAINED TRANSMIT -- [details/unfiled.md](details/unfiled.md)
 - `tools/cost_audit.py`: syscalls and disk reads of fixed commands and an idle desktop, against a stored baseline, at every release -- [details/unfiled.md](details/unfiled.md)

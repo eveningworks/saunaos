@@ -1389,6 +1389,12 @@ that directly rather than trusting the list. Ask
 live device to find out. Among releasable devices it is first come,
 first served, and that is NOT a permission model.
 
+**A DRIVER THAT FINDS ITS OWN DEVICE MARKS IT, with
+`pci_device_claim()`** -- `ata` its IDE controller, `display_probe()` the
+card of whichever display driver won, the kernel debugger its NIC. Without
+it the device reads as unbound, and a claim takes it from under the driver
+(until 2026-12-29 the IDE controller and the boot VGA could be claimed).
+
 **A DROPPED CLAIM DOES NOT REBIND.** A process that dies holding a
 device leaves it unbound, because a supervised driver is restarted and
 must find it free. `DEV_RELEASE_REBIND` is the deliberate way back.
