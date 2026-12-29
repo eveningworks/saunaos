@@ -155,6 +155,10 @@ void clockevent_idle_halt(void) {
             goto halt;
         }
         clockevent_reprogram();
+    } else if ((flags & (1ull << 9)) && scheduler_idle_handover()) {
+        // A periodic tick cannot be brought forward: with a process ready
+        // the halt would idle the CPU until the next one.
+        goto resumed;
     }
 halt:
     // STI's one-instruction shadow makes `sti; hlt` atomic: an interrupt
@@ -171,6 +175,7 @@ halt:
         bkl = bkl_drop_all();
     __asm__ volatile ("sti; hlt; cli" ::: "memory");
     bkl_retake(bkl);
+resumed:
     g_idle = 0;
     g_idle_wake_ns = 0;
     if (g_stopped) {

@@ -11,6 +11,7 @@
 #include "io.h"       // the PIT read-back below
 #include "kfmt.h"     // klog_printf
 #include "irqflags.h"
+#include "kthread.h"
 
 // How long to wait for the tick to advance. A COUNT rather than a
 // deadline, because the thing under test IS the clock: bounding a wait
@@ -202,4 +203,48 @@ KTEST("clockevent", "the PIT is stopped once another device holds the tick") {
     uint8_t status = inb(0x40);
     irq_restore(f);
     KTEST_ASSERT_EQ((status >> 1) & 7, 0);
+}
+
+// ON A PERIODIC TICK the idle kernel hands a ready process the CPU at once,
+// not at the next tick: the woken thread reads the tick interrupts' count,
+// which a halt that waited for one has moved. `highres=off` boots only.
+struct handover { volatile int go, ran, quit; volatile uint64_t at; };
+
+static void handover_fn(void *arg) {
+    struct handover *h = arg;
+    for (;;) {
+        scheduler_wait_arm(h);
+        if (h->go) {
+            scheduler_wait_disarm();
+            h->go = 0;
+            h->at = timer_irq_ticks();
+            h->ran++;
+            if (h->quit) return;
+            continue;
+        }
+        scheduler_block_kernel(h, SCHED_WAIT_EVENT);
+    }
+}
+
+KTEST("clockevent", "a periodic idle hands over to a ready process without waiting for a tick") {
+    struct clockevent_stats st;
+    clockevent_get_stats(&st);
+    if (st.oneshot) KTEST_SKIP("one-shot: the timer is brought forward instead");
+    static struct handover h;
+    h = (struct handover){0};
+    KTEST_ASSERT(kthread_start("ktest", handover_fn, &h) > 0);
+    int at_once = 0, n = 15;
+    for (int i = 0; i < n; i++) {
+        for (int k = 0; k < 20; k++) scheduler_idle_halt();   // parked again
+        int ran = h.ran;
+        h.quit = i == n - 1;
+        h.go = 1;
+        uint64_t t0 = timer_irq_ticks();
+        scheduler_wake(&h, 0);
+        for (int k = 0; k < 2000 && h.ran == ran; k++) scheduler_idle_halt();
+        KTEST_ASSERT(h.ran > ran);
+        at_once += h.at == t0;
+    }
+    klog_printf("ktest: periodic idle handed over before the next tick %d of %d\n", at_once, n);
+    KTEST_ASSERT(2 * at_once > n);   // a tick may land in between, now and then
 }

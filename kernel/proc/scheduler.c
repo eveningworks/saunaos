@@ -1750,15 +1750,34 @@ static uint64_t fair_top(int except) {
     return top;
 }
 
-// Whether a timer event should rotate: the slice is over -- or the
-// kernel context is IDLING with a process ready, which should run now
-// rather than when the idle loop's slice would have ended.
 // THE IDLE KERNEL'S HANDOVER IS A YIELD: it goes to the back of the pack.
 // A halt does not advance kernel_vruntime, so left where it was the
 // kernel stayed the least-run and the picker handed the CPU straight back
 // to the idle loop -- ~23,000 times a second until its slice ran out, and
 // a lone busy process got half the CPU. It still gets one idle pass per
 // process slice (input, network, the disk's write-back), as before.
+static void kernel_to_the_back(void) {
+    uint64_t top = fair_top(-1);
+    if (kernel_vruntime < top) kernel_vruntime = top;
+}
+
+// WITH NO TIMER EVENT TO CUT THE HALT SHORT (a periodic tick) the idle
+// kernel hands over through the reschedule vector raised in software: a
+// rotation needs an interrupt's frame to save. Interrupts off, the kernel
+// lock HELD (the run queue is read), as when a tick preempts this context.
+// 0 when it may not be rotated away here, and the caller halts.
+int scheduler_idle_handover(void) {
+    if (current_index >= 0 || on_ap() || isr_depth_get() > 0 || process_context_is_armed() ||
+        this_cpu_read(preempt_depth) > 0 || !scheduler_any_ready()) return 0;
+    kernel_to_the_back();
+    set_need_resched(1);
+    __asm__ volatile ("int %0" :: "i"(SMP_SCHED_VECTOR) : "memory");
+    return 1;
+}
+
+// Whether a timer event should rotate: the slice is over -- or the
+// kernel context is IDLING with a process ready, which should run now
+// rather than when the idle loop's slice would have ended.
 // AN IDLE AP ROTATES FOR WORK WAITING ON ANOTHER QUEUE too: its pick
 // steals it (pick_next()).
 static int timer_wants_rotation(uint64_t now) {
@@ -1766,8 +1785,7 @@ static int timer_wants_rotation(uint64_t now) {
         return g_need_resched || scheduler_any_ready() || scheduler_steal_wanted();
     if (current_index < 0 && clockevent_in_idle()) {
         if (!scheduler_any_ready()) return 0;
-        uint64_t top = fair_top(-1);
-        if (kernel_vruntime < top) kernel_vruntime = top;
+        kernel_to_the_back();
         return 1;
     }
     if (g_need_resched) return 1;

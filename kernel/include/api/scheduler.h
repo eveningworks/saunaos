@@ -107,6 +107,11 @@ unsigned scheduler_double_resumes(void);   // a context resumed while live on an
 // runnable -- as a clocksource_now_ns() value, or 0 for nothing.
 uint64_t scheduler_next_event_ns(void);
 
+// The idle kernel context gives the CPU to a ready process at once, for a
+// halt no timer event can cut short. Interrupts off. 1 once it has run and
+// the kernel is back; 0 when nothing is ready or it may not switch here.
+int scheduler_idle_handover(void);
+
 // Is a process other than the running one ready to run on THIS core --
 // its own queue, or realtime?
 int scheduler_any_ready(void);
