@@ -45,9 +45,13 @@ static int (*g_real_transmit)(struct net_device *, const void *, uint32_t);
 static uint8_t g_txlog[TXLOG_MAX][NET_FRAME_MAX];
 static uint32_t g_txlog_len[TXLOG_MAX];
 
+// The lowest preemption guard any captured frame was handed over under.
+static int g_sent_guard;
+
 static int capture_transmit(struct net_device *dev, const void *frame, uint32_t len) {
     (void)dev;
     if (len > sizeof g_sent) len = sizeof g_sent;
+    if (scheduler_preempt_depth() < g_sent_guard) g_sent_guard = scheduler_preempt_depth();
     if (g_sent_count < TXLOG_MAX) {
         k_memcpy(g_txlog[g_sent_count], frame, len);
         g_txlog_len[g_sent_count] = len;
@@ -59,6 +63,7 @@ static int capture_transmit(struct net_device *dev, const void *frame, uint32_t 
 }
 
 static void capture_begin(struct net_device *dev) {
+    g_sent_guard = 1 << 30;
     g_real_transmit = dev->transmit;
     dev->transmit = capture_transmit;
     g_sent_len = 0;
@@ -393,6 +398,28 @@ KTEST("net", "an ARP request for our address is answered, and one for another is
     KTEST_ASSERT_EQ(type, ETH_TYPE_ARP);
     KTEST_ASSERT_EQ(op, 2);
     KTEST_ASSERT_EQ(wrongly_answered, 0);
+}
+
+KTEST("net", "every frame reaches the driver under the preemption guard") {
+    // The frame is a shared static: a sender switched out here would have
+    // the next one's bytes in it (net_test.py's flood sees that happen).
+    struct net_device *dev = addressed_device();
+    if (!dev) { KTEST_SKIP("no network device"); return; }
+    int before = scheduler_preempt_depth();
+    static const uint8_t body[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+    capture_begin(dev);
+    int arp = eth_output(dev, ETH_BROADCAST, ETH_TYPE_ARP, body, sizeof body);
+    int arp_guard = g_sent_guard;
+    g_sent_guard = 1 << 30;
+    int ip = ipv4_output(dev, 0, IP_BROADCAST, IP_PROTO_UDP, body, sizeof body);
+    int ip_guard = g_sent_guard, sent = g_sent_count;
+    capture_end(dev);
+    KTEST_ASSERT_EQ(arp, 0);
+    KTEST_ASSERT_EQ(ip, 0);
+    KTEST_ASSERT(sent >= 2);
+    KTEST_ASSERT_EQ(arp_guard, before + 1);
+    KTEST_ASSERT_EQ(ip_guard, before + 2);   // g_datagram's, then g_frame's
+    KTEST_ASSERT_EQ(scheduler_preempt_depth(), before);
 }
 
 KTEST("net", "a frame addressed to another MAC is ignored") {

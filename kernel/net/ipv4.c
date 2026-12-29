@@ -18,6 +18,7 @@
 // ipv4_input() takes a packet only on the card it is addressed to, so
 // the answer goes back the way the question came.
 #include "net.h"
+#include "scheduler.h"   // the preemption guard around g_datagram
 #include "netdev.h"
 #include "string.h"
 #include "errno.h"
@@ -40,7 +41,7 @@ _Static_assert(sizeof(struct ipv4_header) == 20, "IPv4 header is 20 bytes on the
 
 #define IP_DEFAULT_TTL 64
 
-static uint8_t g_datagram[NET_MTU];
+static uint8_t g_datagram[NET_MTU];   // under the preemption guard, as eth.c's g_frame
 static uint16_t g_next_id = 1;
 
 // The running sum, without the final complement, so two buffers can be
@@ -203,15 +204,16 @@ int ipv4_output(struct net_device *dev, uint32_t src_ip, uint32_t dst_ip, uint8_
     // blocks, which is the unit the offset field counts in. A datagram
     // that fits is the one-fragment case of the same loop.
     uint32_t chunk = (dev->mtu - (uint32_t)sizeof(struct ipv4_header)) & ~7u;
-    uint16_t id = g_next_id++;
+    uint16_t id = __atomic_fetch_add(&g_next_id, 1, __ATOMIC_RELAXED);
     const uint8_t *src = payload;
     uint32_t off = 0;
     do {
         uint32_t n = len - off < chunk ? len - off : chunk;
         int more = off + n < len;
 
-        // Rebuilt whole for each fragment, so a sender preempted
-        // BETWEEN fragments finds nothing of its own left in g_datagram.
+        // Rebuilt whole for each fragment, so the guard is held for one
+        // at a time and another sender may go between two.
+        scheduler_preempt_disable();
         struct ipv4_header *h = (struct ipv4_header *)g_datagram;
         h->version_ihl = 0x45;
         h->dscp_ecn = 0;
@@ -227,6 +229,7 @@ int ipv4_output(struct net_device *dev, uint32_t src_ip, uint32_t dst_ip, uint8_
         if (n) k_memcpy(g_datagram + sizeof *h, src + off, n);
 
         int rc = eth_output(dev, mac, ETH_TYPE_IPV4, g_datagram, sizeof *h + n);
+        scheduler_preempt_enable();
         if (rc < 0) return rc;
         off += n;
     } while (off < len);

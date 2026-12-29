@@ -8,12 +8,15 @@
 #include "netdev.h"
 #include "string.h"
 #include "errno.h"
+#include "scheduler.h"   // the preemption guard around g_frame
 
 const uint8_t ETH_BROADCAST[NET_MAC_LEN] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
 
-// One frame under construction. Safe as a static because nothing above
-// the driver runs from an interrupt (net.c's queue is what guarantees
-// that) and this kernel does not preempt inside a transmit.
+// One frame under construction, and the driver's transmit ring behind it.
+// **BUILT AND HANDED OVER UNDER THE PREEMPTION GUARD**: a syscall is
+// preemptible, and the next context to send would write its own packet
+// over a half-built one. Nothing above the driver runs from an interrupt
+// (net.c's queue), so the guard is enough.
 static uint8_t g_frame[NET_FRAME_MAX];
 
 void eth_input(struct net_device *dev, const uint8_t *frame, uint32_t len) {
@@ -47,6 +50,7 @@ int eth_output(struct net_device *dev, const uint8_t dst_mac[NET_MAC_LEN],
     if (!dev || !dst_mac || (len && !payload)) return -EINVAL;
     if (len > dev->mtu) return -EINVAL;
 
+    scheduler_preempt_disable();
     k_memcpy(g_frame, dst_mac, NET_MAC_LEN);
     k_memcpy(g_frame + 6, dev->mac, NET_MAC_LEN);
     *(uint16_t *)(g_frame + 12) = net_htons(ethertype);
@@ -60,5 +64,7 @@ int eth_output(struct net_device *dev, const uint8_t dst_mac[NET_MAC_LEN],
         k_memset(g_frame + total, 0, 60 - total);
         total = 60;
     }
-    return net_tx(dev, g_frame, total);
+    int rc = net_tx(dev, g_frame, total);
+    scheduler_preempt_enable();
+    return rc;
 }

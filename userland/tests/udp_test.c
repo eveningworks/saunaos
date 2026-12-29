@@ -7,7 +7,9 @@
 // where nothing is listening anywhere. With `<ip> <port> <text>` it
 // sends a datagram and waits for one back, which is what
 // tools/tests/sweep/net_test.py drives with a real socket on the HOST at the other
-// end: the only oracle that shares no code with this OS.
+// end: the only oracle that shares no code with this OS. `flood <ip> <port>
+// <senders> <count>` has several processes send at once, each datagram
+// filled with its sender's letter, for that tool to read off the wire.
 #include <stdint.h>
 #include "rt/sys.h"
 #include "errno.h"
@@ -15,6 +17,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <unistd.h>
+#include <sys/wait.h>
 
 // A SPAWNED test reports through a file, not stdout: a spawned
 // process's console output arrives while the harness is between
@@ -137,7 +141,50 @@ static int local_checks(void) {
     return utest_failed() ? 1 : 0;
 }
 
+// One flooding process: `count` datagrams of its own length, each holding
+// its letter, a sequence number and the letter to the end. Exits 0 when
+// the kernel took every one.
+static int flood_sender(uint32_t dst, uint16_t port, int who, int count) {
+    char buf[1400];
+    size_t len = sizeof buf - (size_t)who * 150;
+    memset(buf, 'A' + who, sizeof buf);
+    int fd = sys_socket(NET_ABI_AF_INET, NET_ABI_SOCK_DGRAM, NET_ABI_IPPROTO_UDP);
+    if (fd < 0) return 1;
+    for (uint32_t seq = 0; seq < (uint32_t)count; seq++) {
+        memcpy(buf + 1, &seq, sizeof seq);
+        int tries = 0;
+        while (sys_sendto(fd, buf, len, dst, port) < 0) {
+            if (++tries > 500) return 1;
+            sys_sleep_ms(1);   // ARP still resolving, or the ring full
+        }
+    }
+    sys_close(fd);
+    return 0;
+}
+
+static int flood(int argc, char **argv) {
+    uint32_t dst = 0;
+    int senders = argc == 6 ? atoi(argv[4]) : 0, count = argc == 6 ? atoi(argv[5]) : 0;
+    if (senders < 1 || senders > 8 || count < 1 || !parse_ip(argv[2], &dst)) {
+        printf("usage: udp_test flood <ip> <port> <senders 1-8> <count>\n");
+        return 1;
+    }
+    int bad = 0, started = 0;
+    for (int i = 0; i < senders; i++) {
+        pid_t pid = fork();
+        if (pid == 0) _exit(flood_sender(dst, (uint16_t)atoi(argv[3]), i, count));
+        if (pid > 0) started++;
+    }
+    for (int i = 0; i < started; i++) {
+        int st = 0;
+        if (wait(&st) < 0 || !WIFEXITED(st) || WEXITSTATUS(st) != 0) bad++;
+    }
+    printf("udp_test: flood done, %d of %d senders sent all %d\n", started - bad, senders, count);
+    return bad || started != senders;
+}
+
 int main(int argc, char **argv) {
+    if (argc > 1 && strcmp(argv[1], "flood") == 0) return flood(argc, argv);
     if (argc < 4) {
         // Only the no-argument mode reports through the harness; with
         // an address and a port this program is a one-shot SENDER that

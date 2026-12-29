@@ -305,9 +305,9 @@ void net_poll(void) {
     // syscall, and both a socket call and scheduler_idle() reach here.
     // Two consumers on one head index would hand the same frame to the
     // stack twice. (ata_cache.c's idle hook has the same guard.)
+    // One exchange: preempted between a test and a set, two would be in.
     static int in_poll;
-    if (in_poll) return;
-    in_poll = 1;
+    if (__atomic_exchange_n(&in_poll, 1, __ATOMIC_ACQUIRE)) return;
 
     uint64_t now = clocksource_now_ns();
     for (int i = 0; i < g_count; i++) {
@@ -337,7 +337,7 @@ void net_poll(void) {
         g_rx_head = (g_rx_head + 1) % NET_RX_QUEUE;
     }
 
-    in_poll = 0;
+    __atomic_store_n(&in_poll, 0, __ATOMIC_RELEASE);
     // WHAT WAS DELIVERED WAKES THE READERS, as Linux's sk_data_ready does.
     // net_rx()'s wake alone is lost twice over: one landing before a
     // reader parks finds nobody, and a reader it woke while ANOTHER

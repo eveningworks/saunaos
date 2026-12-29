@@ -111,6 +111,11 @@ THE PHASES, and what a broken build would still pass
      card's address -- so an answer that leaves by the other card, or
      with the other card's address, reaches a SLIRP that never heard of
      the conversation and the host gets nothing.
+ 18. MANY SENDERS AT ONCE, on four cores (KVM where there is one). Six
+     processes send UDP as fast as they can, each filling its datagrams
+     with its own letter; every one must be on the wire once and whole. A
+     kernel that lets one sender be switched out half way through a shared
+     packet buffer puts another's bytes in it, or sends one packet twice.
 
     python3 tools/tests/sweep/net_test.py
     echo $?
@@ -134,6 +139,7 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
@@ -434,7 +440,7 @@ def nic_args(kind, pcap, extra="", quiet_port=None):
 
 
 def launch(disk, tmp, tag, kind, pcap=None, netdev_extra="", quiet_port=None,
-           wait_addr=True):
+           wait_addr=True, machine=""):
     serial = os.path.abspath(os.path.join(tmp, f"net_{tag}.log"))
     sock = os.path.abspath(os.path.join(tmp, f"net_{tag}.serial"))
     pidfile = os.path.abspath(os.path.join(tmp, f"net_{tag}.pid"))
@@ -445,7 +451,7 @@ def launch(disk, tmp, tag, kind, pcap=None, netdev_extra="", quiet_port=None,
     cmd = (f"qemu-system-x86_64 {boot}"
            f" -drive file={disk},format=raw,if=ide,discard=unmap"
            f"{nic_args(kind, pcap, netdev_extra, quiet_port)}"
-           f" -m 1024 -display none -no-reboot"
+           f" -m 1024 -display none -no-reboot{machine}"
            f" -serial unix:{sock},server,nowait"
            f" -daemonize -pidfile {pidfile}")
     subprocess.run(cmd, shell=True, check=True, cwd=ROOT)
@@ -1974,6 +1980,71 @@ def phase_same_subnet(r, disk, tmp):
         sh.close()
 
 
+FLOOD_SENDERS, FLOOD_COUNT = 6, 4000
+
+
+def phase_flood(r, disk, tmp):
+    # Two guests of its own, side by side, so a disk copy each.
+    def one(kind):
+        own = os.path.join(tmp, f"flood_{kind}.img")
+        copy_disk(disk, own)
+        flood_one(r, own, tmp, kind)
+
+    with ThreadPoolExecutor(2) as ex:
+        for f in [ex.submit(one, kind) for kind in ("e1000", "virtio")]:
+            f.result()
+
+
+def flood_one(r, disk, tmp, kind):
+    pcap = os.path.abspath(os.path.join(tmp, f"net_flood_{kind}.pcap"))
+    # KVM where there is one: four cores that really run side by side.
+    kvm = " -enable-kvm -cpu host" if os.access("/dev/kvm", os.R_OK | os.W_OK) else ""
+    sh, pidfile = launch(disk, tmp, f"flood_{kind}", kind, pcap, machine=f" -smp 4{kvm}")
+    try:
+        # A listener, so the host sends no port-unreachable per datagram.
+        sink = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sink.bind(("127.0.0.1", 0))
+        port = sink.getsockname()[1]
+        out = sh.run(f"udp_test flood {GATEWAY} {port} {FLOOD_SENDERS} {FLOOD_COUNT}",
+                     timeout=240.0)
+        sink.close()
+        r.check(f"[flood {kind}] every sender's datagrams were all accepted",
+                f"flood done, {FLOOD_SENDERS} of {FLOOD_SENDERS} " in out, out.strip()[-300:])
+    finally:
+        kill(pidfile)
+        sh.close()
+        time.sleep(1.0)  # sleep-ok: QEMU writes the capture's last frames out as it exits
+
+    seen, bad = {}, []
+    for f in read_pcap(pcap):
+        if len(f) < 42 or f[12:14] != b"\x08\x00":
+            continue
+        ip = f[14:34]
+        if ip[12:16] != socket.inet_aton(GUEST_IP):
+            continue
+        if checksum(ip) != 0:
+            bad.append("IPv4 header")
+            continue
+        if f[23] != 17 or struct.unpack(">H", f[36:38])[0] != port:
+            continue
+        body = f[42:14 + struct.unpack(">H", ip[2:4])[0]]
+        who = body[0] - ord("A")
+        if not udp_checksum_ok(f):
+            bad.append(f"UDP checksum, sender {body[:1]!r}")
+        elif not 0 <= who < FLOOD_SENDERS or body[5:] != body[:1] * (1400 - who * 150 - 5):
+            bad.append(f"mixed payload, sender {body[:1]!r}")
+        else:
+            key = (who, struct.unpack("<I", body[1:5])[0])
+            seen[key] = seen.get(key, 0) + 1
+    want = FLOOD_SENDERS * FLOOD_COUNT
+    twice = sum(1 for n in seen.values() if n > 1)
+    r.check(f"[flood {kind}] no frame on the wire mixes two senders", not bad,
+            f"{len(bad)} damaged of {want}: {sorted(set(bad))[:6]}")
+    r.check(f"[flood {kind}] each datagram is on the wire exactly once",
+            len(seen) == want and not twice,
+            f"{want - len(seen)} missing, {twice} sent twice, of {want}")
+
+
 PHASES = [
     ("the e1000, the card every boot already had", lambda r, d, t: phase_one_nic(r, d, t, "e1000", "e1000")),
     ("virtio-net, the only path to virtio_net.c", lambda r, d, t: phase_one_nic(r, d, t, "virtio", "virtio-net")),
@@ -1992,6 +2063,7 @@ PHASES = [
     ("the naming rules, from a sectioned /etc/net.conf", phase_naming),
     ("dhcp -k, with two cards and no server", phase_dhcp_keep),
     ("two cards on ONE subnet, each answering for itself", phase_same_subnet),
+    ("many senders at once, on four cores", phase_flood),
 ]
 
 

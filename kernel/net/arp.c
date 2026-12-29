@@ -26,6 +26,7 @@
 #include "netdev.h"
 #include "clocksource.h"   // the ARP retransmit interval is real time
 #include "string.h"
+#include "scheduler.h"     // the preemption guard around the cache
 
 #define ARP_CACHE_MAX 16
 #define ARP_RETRY_NS  (1000ull * 1000ull * 1000ull)   // one request a second
@@ -56,6 +57,8 @@ struct arp_entry {
     uint64_t asked_ns;        // when the last request went out
 };
 
+// Read and changed under the preemption guard: a lookup switched out half
+// way could copy the MAC of whatever address took its slot meanwhile.
 static struct arp_entry g_cache[ARP_CACHE_MAX];
 static int g_victim;
 
@@ -84,9 +87,11 @@ static struct arp_entry *cache_slot(struct net_device *dev, uint32_t ip) {
 
 static void cache_insert(struct net_device *dev, uint32_t ip, const uint8_t *mac) {
     if (!ip) return;
+    scheduler_preempt_disable();
     struct arp_entry *e = cache_slot(dev, ip);
     k_memcpy(e->mac, mac, NET_MAC_LEN);
     e->resolved = 1;
+    scheduler_preempt_enable();
 }
 
 static void send_packet(struct net_device *dev, uint16_t op, uint32_t target_ip,
@@ -126,9 +131,7 @@ void arp_input(struct net_device *dev, const uint8_t *pkt, uint32_t len) {
         cache_insert(dev, sender, p.sender_mac);
 }
 
-int arp_resolve(struct net_device *dev, uint32_t ip, uint8_t out_mac[NET_MAC_LEN]) {
-    if (!dev || !ip) return 0;
-
+static int resolve_locked(struct net_device *dev, uint32_t ip, uint8_t out_mac[NET_MAC_LEN]) {
     struct arp_entry *e = cache_find(dev, ip);
     if (e && e->resolved) {
         k_memcpy(out_mac, e->mac, NET_MAC_LEN);
@@ -143,6 +146,14 @@ int arp_resolve(struct net_device *dev, uint32_t ip, uint8_t out_mac[NET_MAC_LEN
     static const uint8_t unknown[NET_MAC_LEN] = { 0, 0, 0, 0, 0, 0 };
     send_packet(dev, ARP_OP_REQUEST, ip, unknown, ETH_BROADCAST);
     return 0;
+}
+
+int arp_resolve(struct net_device *dev, uint32_t ip, uint8_t out_mac[NET_MAC_LEN]) {
+    if (!dev || !ip) return 0;
+    scheduler_preempt_disable();
+    int r = resolve_locked(dev, ip, out_mac);
+    scheduler_preempt_enable();
+    return r;
 }
 
 int arp_cache_count(void) {
