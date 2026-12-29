@@ -353,3 +353,7 @@ A process spawned from the RING-0 debug console leaks an unreapable zombie -- `s
 ### THE "CLOSED UNEXPECTEDLY" CARD CALLS A WINDOWS 3.x PROGRAM "DOS Prompt"
 
 **A Windows 3.x program that ends on a fault gets a card titled "DOS Prompt closed unexpectedly"** (2026-12-27, `/usr/share/w16/fault.exe` run from Retro Launcher, `w16_gui_test --only retro_round`; every run). The card's second line names the program right. toywm's `crash_notice.c` titles it from a desktop entry, and `/bin/w16` is the `Exec=` of `dosprompt.desktop` (and of the hidden `dosrun.desktop`), so every program w16 runs is taken for the DOS Prompt -- the likely cause, read from the code and not tested by a change. The program's own title or file name is what a person knows it by.
+
+### A NOTIFICATION'S SECOND LINE STARTS WITH A SPACE, AND SO DOES AN APP CARD'S IN SOFTWARE
+
+**A NOTIFICATION'S SECOND LINE STARTS WITH A SPACE, AND SO DOES AN APP CARD'S IN SOFTWARE** (2026-12-29, seen in the live session's card: "Files and settings are lost when the computer / is switched off."). `uui_label_wrap_next()` (`userland/libs/ui/uui_label.c`) skips leading spaces on ENTRY, so a caller that wraps every line never sees one, but the pointer it returns can be at the space it broke at. `utoast.c` and `uui_appcard.c` draw that rest as it is, elided, for their second and last line. Read from the code, the app card not looked at. The fix is in the helper: return past the spaces, with a case in `tools/hostchecks/uitest/wrap_uitest.c`.
