@@ -110,7 +110,6 @@ it has exonerated one this session and convicted another.
 
 ## Reproducible
 
-- [ ] **`w16_hostcheck.py` DOES NOT COMPILE: `w16_internal.h` now reaches `dosfs16.h`, `dpmi16.h` and `ui/ugfx.h`, which it does not stage** (every run, measured 2026-12-15 at bd485d38f; no gate runs it) -- details in bugs-details.md
 - [ ] **`dos16_hostcheck.py --positive-control`: "c->jseg ignores the mode" STAYS GREEN** (every run, PRE-EXISTING: measured 2026-12-14 on 4cb044227 and 2026-12-27 on 8f280d6fc) -- details in bugs-details.md
 - [ ] **A DOS WINDOW THAT OPENS UNDER THE POINTER LEAVES A POINTER-SIZED PATCH OF ITS OLD PIXELS WHERE THE POINTER WAS** -- details in bugs-details.md
 - [ ] **w16: THE WINDOWS TUTORIAL'S PAGES 33-37 SHOW WRITE'S OPEN DIALOG WITH A DIMMED CAPTION; 3.11 SHOWS IT LIT** (since the review round after 215423d6, measured 2026-11-16 with `wb_walk.py`: ~10,000 pixels a page, every one the dialog's caption and frame) -- details in bugs-details.md
@@ -127,8 +126,6 @@ it has exonerated one this session and convicted another.
 - [ ] **THE LENOVO'S RTL8156B HALTED ITS BULK OUT ENDPOINT FIVE TIMES IN 10 MS UNDER SUSTAINED TRANSMIT** (2026-09-30, `speedtest -s` at 2.5 Gb/s, kernel 7c492c58) -- details in bugs-details.md
 - [ ] **THE LENOVO'S RTL8156B DROPS OFF THE BUS: ITS SUPERSPEED LINK FAILS INTO SS.INACTIVE, WITH THE ADAPTER STILL PLUGGED IN.** -- details in bugs-details.md
 - [ ] **THE STACK'S TRANSMIT BUFFERS ARE SHARED, AND THE IDLE PATH SENDS TOO.** -- details in bugs-details.md
-- [ ] **A SOCKET'S LOCAL ADDRESS IS RECORDED AND NEVER USED.** -- details in bugs-details.md
-- [ ] **TWO NICs ON ONE SUBNET: REPLIES LEAVE THROUGH THE FIRST MATCHING DEVICE, STAMPED WITH ITS ADDRESS.** -- details in bugs-details.md
 - [ ] **A `stat` ON `/` WAITS 1-3 ms ON AVERAGE BESIDE A STREAM OF CREATES -- THE CREATE'S OWN HOLD. UNDER A `diskbench` WRITE LOAD THE 120-240 ms COMMIT STALL (fslock 5c-2) AND THE ~5 ms TAILS (by 2026-11-11) ARE GONE.** -- details in bugs-details.md
 - [ ] **DELETING A LARGE FILE STILL STOPS THE MACHINE ~0.008 ms PER MiB.** -- details in bugs-details.md
 - [ ] **THE MODAL-CURSOR CHANGE CRASH-LOOPS `toywm` ON THE BARE-METAL LAPTOP, AND THE MECHANISM IS NOT ESTABLISHED.** -- details in bugs-details.md

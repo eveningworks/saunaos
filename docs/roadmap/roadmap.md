@@ -29,7 +29,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 1 -- the system runs itself](#phase-1----the-system-runs-itself) | 3 | 102 |
 | [Phase 2 -- memory](#phase-2----memory) | 10 | 29 |
 | [Phase 3 -- the process model](#phase-3----the-process-model) | 22 | 56 |
-| [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 89 |
+| [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 47 | 89 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 11 |
 | [Storage](#storage) | 98 | 88 |
 | [The GUI](#the-gui) | 273 | 475 |
@@ -39,7 +39,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **715** | **1215** |
+| **Total** | **716** | **1215** |
 <!-- END at-a-glance -->
 
 
@@ -184,7 +184,8 @@ everything libc-shaped is waiting on it. Full plan and staging:
 - [ ] AF_UNIX sockets, the portable spelling of the same thing -- what ported software expects
 - [ ] `poll()` and `select()`: one wait over several descriptors -- the kernel waits on one at a time; every ported event loop needs it
 - [ ] `socketpair()` and descriptor passing (`sendmsg`/`recvmsg`, `SCM_RIGHTS`) -- how a parent hands a child its channel and shared memory
-- [ ] More socket options and `shutdown()` -- only TCP keepalive so far; `SO_REUSEADDR` and the rest are ENOPROTOOPT
+- [ ] More socket options and `shutdown()` -- only TCP keepalive so far; `SO_REUSEADDR`, `IP_PKTINFO` and the rest are ENOPROTOOPT
+- [ ] One port on two addresses -- a port is taken for every address, so a second socket on another of our addresses is EBUSY
 - [ ] `MAP_SHARED` over a regular file -- only a shared-memory object maps shared today
 - [ ] `sigaltstack()`, and a handler's `ucontext_t` whose registers it may change -- what a JIT's fault handler needs
 - [ ] POSIX `shm_open(3)` in tolibc, which needs `ftruncate` on an shm fd -- a size is fixed at creation today

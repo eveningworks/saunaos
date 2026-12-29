@@ -408,10 +408,13 @@ struct listdir_request {
                        // -EAGAIN means the next hop's MAC is not
                        // cached yet and the ARP request is already on
                        // the wire: a RETRY, not a failure. -ENODEV
-                       // means no device has an address.
+                       // means no device has an address. `local` is the
+                       // address of ours to send from, 0 for the
+                       // socket's own; -EADDRNOTAVAIL if no card holds it.
 #define SYS_RECVFROM 83 // RDI = fd, RSI = a `struct net_msg *`: `buf`
                        // and `len` say where to put it, `addr` and
-                       // `port` are written with the SENDER's.
+                       // `port` are written with the SENDER's, and
+                       // `local` with the address of ours it wrote to.
                        // BLOCKS until a datagram arrives.
                        // `timeout_ms` is a ceiling (0 waits forever),
                        // and -EAGAIN comes back when it expires, as
@@ -458,8 +461,11 @@ struct listdir_request {
                        // to bind to -- Linux's SO_BINDTODEVICE, here
                        // because a DHCP client must broadcast out of a
                        // NAMED card before any card has an address.
-                       // Returns the port actually bound, or -errno:
-                       // -EBUSY if it is taken, -EINVAL on an ICMP
+                       // Bound to an address, the socket hears that
+                       // one alone and everything it sends comes from
+                       // it. Returns the port actually bound, or -errno:
+                       // -EBUSY if it is taken, -EADDRNOTAVAIL if no
+                       // card holds `addr`, -EINVAL on an ICMP
                        // socket (whose demux key is an identifier the
                        // kernel owns, so there is nothing to bind).
 #define SYS_NET_CONFIG 84 // RDI = a `struct net_ifconfig *`: which

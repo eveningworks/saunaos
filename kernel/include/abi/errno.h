@@ -158,6 +158,7 @@
                    // stream to read or write. Distinct from EBADF for
                    // the same reason EPIPE is. Also a network share
                    // whose serving process has exited (userfs).
+#define EADDRNOTAVAIL 99 // no network card here holds that address (bind())
 #define ENOPROTOOPT 92 // no such option, or not on this kind of socket
 #define ETIMEDOUT 110 // waited as long as allowed and nothing answered --
                    // a network share's server, today (userfs). A

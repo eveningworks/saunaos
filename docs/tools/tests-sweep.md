@@ -3300,6 +3300,13 @@ report is ON only after `enter_gui()`").
   the client -- so this is also the check that a machine configures its
   own network at boot.
 
+  **Phase 17 puts two cards on ONE subnet**, each behind a SLIRP of its
+  own with its own host address, and fetches over HTTP and both of
+  `tftpd`'s modes from each card's address. Distinct host addresses are
+  what make it see the bug: with 10.0.2.2 on both, a UDP answer leaving by
+  the wrong card still reached the client. **Phases 11 and 14 share a host
+  port**, so do not run those two side by side.
+
   **Phase 9 is LINK-LOCAL**, on the one segment SLIRP cannot be: a
   socket netdev whose only peer is the test itself, so nothing answers
   DHCP. Two boots, because the question worth asking is not "did it pick

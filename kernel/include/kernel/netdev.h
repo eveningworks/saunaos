@@ -199,6 +199,7 @@ void net_unregister(struct net_device *dev);
 int net_device_count(void);
 struct net_device *net_device_at(int index);
 struct net_device *net_device_by_name(const char *name);
+struct net_device *net_device_by_ip(uint32_t ip);   // the card holding it, or NULL
 
 // The device outbound traffic uses when nothing named one: the first
 // registered device that has an IP. NULL on a machine with no

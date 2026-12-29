@@ -93,6 +93,12 @@ why it is not the default. Loading `nf_conntrack_tftp` on the client's
 host is the correct fix; `-1` is the one that needs nothing from the
 host, and it is what the shipped service descriptor uses.
 
+## More than one network card
+
+A request is answered from the address it was sent to, by the card that
+holds it, with or without `-1`. So with two cards on one network, both
+addresses work.
+
 ## The transfer
 
 A request arrives on port 69; the reply comes from a **new** port, and

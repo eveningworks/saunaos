@@ -186,6 +186,24 @@ to work from. Linux has the same thing (`SO_BINDTODEVICE`) and dhclient
 is the canonical user. The alternative — picking the first device — is
 wrong the moment a machine has two cards, and wrong silently.
 
+**Why a reply leaves by the card that owns its address.** Linux is a weak
+host: a connection keeps its source address, but the route alone picks
+the card, so with two cards on one subnet everything leaves by the first.
+Windows since Vista is a strong host and sends from the card that holds
+the address. SaunaOS receives the strong way already -- `ipv4_input()`
+takes a packet only on the card it is addressed to -- so it sends that
+way too, and a switch never sees one address behind two MACs. One
+softening: when that card cannot reach the peer (switched off, or no
+gateway for a far address) the ordinary route is used and the source
+address kept, where Windows would fail the send. The maintainer's choice
+over Linux's shape, 2026-12-29.
+
+A UDP server on any address is TOLD which one was written to and names it
+on the answer (`struct net_msg`'s `local`, Linux's `IP_PKTINFO`). The
+kernel remembering it per peer was the alternative: no program would
+change, but no real system does it, and it cannot help a server that
+answers from a second socket, as `tftpd` does by default.
+
 **Why a ping socket is still not a raw socket, now that UDP exists.** It
 would have been easy to let ICMP sockets carry their own headers once
 there was a second protocol to be consistent with. The reason not to is

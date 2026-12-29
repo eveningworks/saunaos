@@ -116,12 +116,17 @@ void ipv4_frag_flush_device(const struct net_device *dev);
 // Route, resolve and transmit one datagram. Returns 0, or a negative
 // errno -- notably -EAGAIN when the next hop's MAC is not cached yet,
 // which is a RETRY rather than a failure (the ARP request is already
-// on the wire by then).
-int ipv4_output(struct net_device *dev, uint32_t dst_ip, uint8_t proto,
+// on the wire by then). `src_ip` 0 is the sending card's own address;
+// any other is kept as given, and picks the card when `dev` is NULL.
+int ipv4_output(struct net_device *dev, uint32_t src_ip, uint32_t dst_ip, uint8_t proto,
                 const void *payload, uint32_t len);
 
 // Which device reaches `dst`, and through which next-hop IP.
 struct net_device *ipv4_route(uint32_t dst, uint32_t *out_next_hop);
+// The same for a sender whose address is already settled: the card that
+// holds `src` if it can reach `dst`, else ipv4_route()'s answer. `src` 0
+// is ipv4_route().
+struct net_device *ipv4_route_from(uint32_t src, uint32_t dst, uint32_t *out_next_hop);
 
 // The one's-complement sum every header here carries.
 uint16_t net_checksum(const void *data, uint32_t len);
@@ -165,9 +170,10 @@ int udp_input(struct net_device *dev, uint32_t src_ip, uint32_t dst_ip,
 
 // `dev` NULL routes by destination; naming one sends out that card
 // regardless, which is what a broadcast from an unaddressed device
-// needs. Returns 0, or a negative errno (-EAGAIN while ARP resolves).
-int udp_output(struct net_device *dev, uint32_t dst_ip, uint16_t dst_port,
-               uint16_t src_port, const void *payload, uint32_t len);
+// needs. `src_ip` as ipv4_output()'s. Returns 0, or a negative errno
+// (-EAGAIN while ARP resolves).
+int udp_output(struct net_device *dev, uint32_t src_ip, uint16_t src_port,
+               uint32_t dst_ip, uint16_t dst_port, const void *payload, uint32_t len);
 
 // --- TCP (tcp.c) ------------------------------------------------------
 //
@@ -184,7 +190,9 @@ int udp_output(struct net_device *dev, uint32_t dst_ip, uint16_t dst_port,
 #define TCP_STATE_LISTEN      7
 #define TCP_STATE_SYN_RCVD    8
 
-int  tcp_open(uint16_t local_port);      // a connection block, or -errno
+// A connection block, or -errno. `local_ip` 0 is any address: a listener
+// takes them all, a connect() takes its route's.
+int  tcp_open(uint32_t local_ip, uint16_t local_port);
 int  tcp_blocks_in_use(void);             // live connection blocks -- for tests
 uint32_t tcp_out_rsts(void);              // resets sent (Linux's TcpOutRsts) -- for tests
 // RFC 9293's segment acceptability, pure -- exported for the KTESTs.
@@ -264,7 +272,8 @@ void net_sock_close(int sock);
 // device (Linux's SO_BINDTODEVICE, which is what a DHCP client needs:
 // it must broadcast out of a named card before any card has an
 // address). A port of 0 asks the kernel to pick an ephemeral one; a
-// NULL or empty `dev` means any. -EADDRINUSE if the port is taken.
+// NULL or empty `dev` means any. -EBUSY if the port is taken,
+// -EADDRNOTAVAIL if no card holds `addr`.
 int net_sock_bind(int sock, uint32_t addr, uint16_t port, const char *dev);
 
 // Stream sockets. connect() STARTS the handshake and returns at once;
@@ -282,14 +291,17 @@ int net_sock_getopt(int sock, int opt);
 int net_sock_stream_send(int sock, const void *buf, uint32_t len);
 int net_sock_stream_recv(int sock, void *buf, uint32_t cap);
 
-int net_sock_sendto(int sock, uint32_t dst_ip, uint16_t dst_port,
+// `src_ip` names the address of ours it leaves from, for this send alone;
+// 0 is the socket's own, else the route's. -EADDRNOTAVAIL if no card holds it.
+int net_sock_sendto(int sock, uint32_t src_ip, uint32_t dst_ip, uint16_t dst_port,
                     const void *buf, uint32_t len);
-// Returns bytes copied, 0 when nothing is queued, or -errno.
-// `out_src`/`out_port` are the sender's. THIS CALL NEVER BLOCKS -- the
+// Returns bytes copied, -EAGAIN when nothing is queued, or -errno.
+// `out_src`/`out_port` are the sender's; `out_local` is the address of
+// ours it wrote to (0 for ICMP). THIS CALL NEVER BLOCKS -- the
 // waiting is the syscall layer's, because only it holds the trapframe a
 // block needs. See sys_recvfrom().
 int net_sock_recvfrom(int sock, void *buf, uint32_t cap,
-                      uint32_t *out_src, uint16_t *out_port);
+                      uint32_t *out_src, uint16_t *out_port, uint32_t *out_local);
 
 // The absolute deadline a blocked receive on this socket is working to,
 // in clocksource_now_ns() terms; 0 when none is set. It lives on the
@@ -313,6 +325,6 @@ int net_sock_deliver(uint8_t proto, uint32_t src_ip, const uint8_t *data, uint32
 // UDP delivers here. Returns 1 if a socket took it, 0 if no port
 // matched -- which is what makes the port-unreachable reply possible.
 int net_sock_deliver_udp(struct net_device *dev, uint32_t src_ip, uint16_t src_port,
-                         uint16_t dst_port, const uint8_t *data, uint32_t len);
+                         uint32_t dst_ip, uint16_t dst_port, const uint8_t *data, uint32_t len);
 
 #endif

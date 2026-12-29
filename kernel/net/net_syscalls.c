@@ -13,6 +13,9 @@
 #include "clocksource.h" // a receive deadline is real time
 #include "string.h"
 
+// Here and not in net_abi.h, which C++ programs include.
+_Static_assert(sizeof(struct net_msg) == 40, "struct net_msg is ABI");
+
 // A STREAM READ, shared by SYS_READ and SYS_RECVFROM so a connected
 // socket behaves the same whichever the caller reaches for. Returns 1
 // when it parked the caller, 0 when it wrote a result.
@@ -208,7 +211,7 @@ int sys_sendto(struct syscall_ctx *c) {
     }
 
     net_poll();   // answer anything outstanding first, so ARP resolves
-    int rc = net_sock_sendto(sock, m.addr, m.port, payload, m.len);
+    int rc = net_sock_sendto(sock, m.local, m.addr, m.port, payload, m.len);
     if (m.len) kfree(payload);
     c->regs[14] = (uint64_t)(int64_t)rc;
     return 0;
@@ -242,7 +245,8 @@ int sys_recvfrom(struct syscall_ctx *c) {
     if (!payload) { c->regs[14] = (uint64_t)(int64_t)-ENOMEM; return 0; }
     uint32_t src = 0;
     uint16_t port = 0;
-    int rc = net_sock_recvfrom(sock, payload, m.len, &src, &port);
+    uint32_t local = 0;
+    int rc = net_sock_recvfrom(sock, payload, m.len, &src, &port, &local);
 
     // NOTHING QUEUED is -EAGAIN, never 0: 0 is an empty datagram, which
     // has a sender and must reach the caller (POSIX's recvfrom()).
@@ -289,6 +293,7 @@ int sys_recvfrom(struct syscall_ctx *c) {
     if (rc >= 0) {
         m.addr = src;
         m.port = port;
+        m.local = local;
         m.len = (uint32_t)rc;
         if ((rc > 0 && !vmm_copy_to_user(c->pml4, m.buf, payload, (uint64_t)rc)) ||
             !vmm_copy_to_user(c->pml4, c->a1, &m, sizeof m)) {

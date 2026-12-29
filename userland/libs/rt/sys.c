@@ -133,6 +133,7 @@ static const struct { int code; const char *name; const char *msg; } g_errmsg[] 
     { ECONNREFUSED, "ECONNREFUSED", "connection refused" },
     { ENOTCONN,     "ENOTCONN", "not connected" },
     { ETIMEDOUT,    "ETIMEDOUT", "timed out" },
+    { EADDRNOTAVAIL, "EADDRNOTAVAIL", "no network card has that address" },
     { ENOPROTOOPT,  "ENOPROTOOPT", "no such socket option" },
     { ENETDOWN,     "ENETDOWN", "network is down" },
     { EACCES, "EACCES", "permission denied" },
@@ -715,14 +716,25 @@ int sys_socket(int domain, int type, int protocol) {
 }
 
 int64_t sys_sendto(int fd, const void *buf, size_t len, uint32_t dst_ip, uint16_t dst_port) {
+    return sys_sendto_from(fd, buf, len, 0, dst_ip, dst_port);
+}
+
+int64_t sys_sendto_from(int fd, const void *buf, size_t len, uint32_t src_ip,
+                        uint32_t dst_ip, uint16_t dst_port) {
     struct net_msg m = { .buf = (uint64_t)(uintptr_t)buf, .len = (uint32_t)len,
                          .addr = dst_ip, .port = dst_port, .pad = 0,
                          .timeout_ms = 0, .dev = {0} };
+    m.local = src_ip;
     return err(syscall2(SYS_SENDTO, (uint64_t)fd, (uint64_t)(uintptr_t)&m));
 }
 
 int64_t sys_recvfrom(int fd, void *buf, size_t cap, uint32_t *out_src,
                      uint16_t *out_port, unsigned timeout_ms) {
+    return sys_recvfrom_at(fd, buf, cap, out_src, out_port, 0, timeout_ms);
+}
+
+int64_t sys_recvfrom_at(int fd, void *buf, size_t cap, uint32_t *out_src,
+                        uint16_t *out_port, uint32_t *out_local, unsigned timeout_ms) {
     struct net_msg m = { .buf = (uint64_t)(uintptr_t)buf, .len = (uint32_t)cap,
                          .addr = 0, .port = 0, .pad = 0,
                          .timeout_ms = timeout_ms, .dev = {0} };
@@ -741,6 +753,7 @@ int64_t sys_recvfrom(int fd, void *buf, size_t cap, uint32_t *out_src,
     if (rc >= 0) {   // an empty datagram has a sender too
         if (out_src) *out_src = m.addr;
         if (out_port) *out_port = m.port;
+        if (out_local) *out_local = m.local;
     }
     return rc;
 }

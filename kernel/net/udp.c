@@ -48,7 +48,6 @@ static uint16_t udp_checksum(uint32_t src, uint32_t dst,
 
 int udp_input(struct net_device *dev, uint32_t src_ip, uint32_t dst_ip,
               const uint8_t *pkt, uint32_t len) {
-    (void)dst_ip;
     if (len < sizeof(struct udp_header)) return 1;   // malformed: dropped, not reported
 
     struct udp_header h;
@@ -68,16 +67,18 @@ int udp_input(struct net_device *dev, uint32_t src_ip, uint32_t dst_ip,
     const uint8_t *payload = pkt + sizeof h;
     uint32_t plen = total - (uint32_t)sizeof h;
 
-    return net_sock_deliver_udp(dev, src_ip, sport, dport, payload, plen);
+    return net_sock_deliver_udp(dev, src_ip, sport, dst_ip, dport, payload, plen);
 }
 
-int udp_output(struct net_device *dev, uint32_t dst_ip, uint16_t dst_port,
-               uint16_t src_port, const void *payload, uint32_t len) {
+int udp_output(struct net_device *dev, uint32_t src_ip, uint16_t src_port,
+               uint32_t dst_ip, uint16_t dst_port, const void *payload, uint32_t len) {
     if (len > NET_UDP_MAX) return -EINVAL;
 
-    uint32_t next_hop = 0;
-    struct net_device *out_dev = dev ? dev : ipv4_route(dst_ip, &next_hop);
-    if (!out_dev) return -ENODEV;
+    // Routed HERE, once: the checksum covers the source address, so the
+    // card has to be known before ipv4_output() is asked.
+    if (!dev) dev = ipv4_route_from(src_ip, dst_ip, 0);
+    if (!dev) return -ENODEV;
+    if (!src_ip) src_ip = dev->ip;
 
     // From the heap: a datagram can be 64 KiB now that ipv4_output()
     // fragments, and a static that size would sit idle for every DNS
@@ -92,12 +93,12 @@ int udp_output(struct net_device *dev, uint32_t dst_ip, uint16_t dst_port,
     h->checksum = 0;
     if (len) k_memcpy(out + sizeof *h, payload, len);
 
-    uint16_t sum = udp_checksum(out_dev->ip, dst_ip, out, total);
+    uint16_t sum = udp_checksum(src_ip, dst_ip, out, total);
     // An all-ones sum is written as 0xFFFF, because 0 on the wire means
     // "no checksum" -- the one value the field cannot carry.
     h->checksum = net_htons(sum ? sum : 0xFFFF);
 
-    int rc = ipv4_output(dev, dst_ip, IP_PROTO_UDP, out, total);
+    int rc = ipv4_output(dev, src_ip, dst_ip, IP_PROTO_UDP, out, total);
     kfree(out);
     return rc;
 }

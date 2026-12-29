@@ -78,12 +78,20 @@ struct net_msg {
     // timeout argument: a wait belongs to the call that waits. The wait
     // is ALSO interruptible: a signal rewinds the syscall, so Ctrl-C reaches a program parked in a receive.
     uint32_t timeout_ms;
-    // SYS_BIND ONLY, and empty means "any device". Binding a socket to
-    // one card is Linux's SO_BINDTODEVICE, and it is here for the
-    // reason dhclient uses it: a DHCP client must broadcast from
-    // 0.0.0.0 out of a NAMED interface, before any interface has an
-    // address to route by.
-    char dev[NET_ABI_NAME_MAX];
+    union {   // one call reads it, another writes it
+        // SYS_BIND ONLY, and empty means "any device". Binding a socket to
+        // one card is Linux's SO_BINDTODEVICE, and it is here for the
+        // reason dhclient uses it: a DHCP client must broadcast from
+        // 0.0.0.0 out of a NAMED interface, before any interface has an
+        // address to route by.
+        char dev[NET_ABI_NAME_MAX];
+        // Which of OUR addresses, both ways -- Linux's IP_PKTINFO.
+        // SYS_RECVFROM writes the one the datagram came to (for a
+        // broadcast, the receiving card's; 0 for ICMP). SYS_SENDTO sends
+        // from the one it is given, 0 being the socket's own. A server on
+        // any address hands the first to the second.
+        uint32_t local;
+    };
 };
 
 // SYS_SOCK_SETOPT's options: TCP KEEPALIVE, all four Linux's in meaning,

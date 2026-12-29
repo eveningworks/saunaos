@@ -12,6 +12,11 @@
 // gateway. Per-device configuration is what makes this multi-homed --
 // the first device whose subnet contains the destination wins, and
 // only then does the default fall through to a gateway.
+//
+// A SENDER WITH AN ADDRESS OF ITS OWN KEEPS IT, and leaves by the card
+// that holds it when that card can reach the peer (ipv4_route_from()):
+// ipv4_input() takes a packet only on the card it is addressed to, so
+// the answer goes back the way the question came.
 #include "net.h"
 #include "netdev.h"
 #include "string.h"
@@ -61,6 +66,22 @@ uint16_t net_checksum(const void *data, uint32_t len) {
 uint16_t net_checksum_two(const void *a, uint32_t a_len,
                           const void *b, uint32_t b_len) {
     return fold(sum16(b, b_len, sum16(a, a_len, 0)));
+}
+
+// Where `dst` is reached from `d`: itself on-link, else the gateway, else
+// 0 -- this card cannot reach it.
+static uint32_t next_hop_on(const struct net_device *d, uint32_t dst) {
+    if (dst == IP_BROADCAST) return dst;
+    if ((d->ip & d->netmask) == (dst & d->netmask)) return dst;
+    return d->gateway;
+}
+
+struct net_device *ipv4_route_from(uint32_t src, uint32_t dst, uint32_t *out_next_hop) {
+    struct net_device *d = net_device_by_ip(src);
+    uint32_t next = d && dst && !d->admin_down ? next_hop_on(d, dst) : 0;
+    if (!next) return ipv4_route(dst, out_next_hop);
+    if (out_next_hop) *out_next_hop = next;
+    return d;
 }
 
 struct net_device *ipv4_route(uint32_t dst, uint32_t *out_next_hop) {
@@ -156,12 +177,11 @@ void ipv4_deliver(struct net_device *dev, const uint8_t *pkt,
     }
 }
 
-int ipv4_output(struct net_device *dev, uint32_t dst_ip, uint8_t proto,
+int ipv4_output(struct net_device *dev, uint32_t src_ip, uint32_t dst_ip, uint8_t proto,
                 const void *payload, uint32_t len) {
-    uint32_t next_hop = dst_ip;
-    if (!dev) dev = ipv4_route(dst_ip, &next_hop);
-    else if (dst_ip != IP_BROADCAST &&
-             (dev->ip & dev->netmask) != (dst_ip & dev->netmask)) next_hop = dev->gateway;
+    uint32_t next_hop = 0;
+    if (dev) next_hop = next_hop_on(dev, dst_ip);
+    else dev = ipv4_route_from(src_ip, dst_ip, &next_hop);
 
     if (!dev) return -ENODEV;
     // A BROADCAST IS THE ONE THING AN UNADDRESSED DEVICE MAY SEND, and
@@ -201,7 +221,7 @@ int ipv4_output(struct net_device *dev, uint32_t dst_ip, uint8_t proto,
         h->ttl = IP_DEFAULT_TTL;
         h->proto = proto;
         h->checksum = 0;
-        h->src = net_htonl(dev->ip);
+        h->src = net_htonl(src_ip ? src_ip : dev->ip);
         h->dst = net_htonl(dst_ip);
         h->checksum = net_htons(net_checksum(h, sizeof *h));
         if (n) k_memcpy(g_datagram + sizeof *h, src + off, n);

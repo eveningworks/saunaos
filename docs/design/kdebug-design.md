@@ -222,9 +222,9 @@ nothing; `r8169.c` had been fixed for the same chip (f0168cc0) and the
 copy had not. Both now ask `r8169_g_family()`. Verified: break-in from
 the idle loop, `bt`, `toy-dmesg`, `toy-ps` and detach over the network.
 
-**What it cost to get there, both in `docs/roadmap/bugs.md`**: with BOTH NICs up
-in the OS on one subnet, replies leave through the first matching
-device, so run one per subnet; and a half-open TCP connection that never
+**What it cost to get there, both fixed since**: with BOTH NICs up
+in the OS on one subnet, replies left through the first matching
+device (each address answers by its own card now); and a half-open TCP connection that never
 completed used to hold its listener's backlog slot forever -- two of
 them silenced telnetd until reboot. That one is fixed.
 

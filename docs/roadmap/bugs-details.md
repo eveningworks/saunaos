@@ -144,10 +144,6 @@ A GUI client read a session-font glyph cell as entirely BLANK once, after many f
 
 **A KILLED, HUNG BOOT LEFT `disk.img` WITH AN INODE WHOSE CHECKSUM FAILS AND 110 LEAKED BLOCKS** (2026-11-22; again 2026-11-27 -- 3 of 721 recorded `ktest_run` runs show the same 9 failures): the `PROFILE=debug` KTEST run that hung (the kernel-lock lockup above) was killed after 1200 s; the next ordinary KTEST run's fsck found `dirent -> inode 3796 whose checksum fails` and failed 9 checks; a fresh image passed 1341/0. A journaled tfs3 should survive a kill at any instant (`fstorture`), so either the hung debug kernel wrote a torn inode before it stopped, or a crash window exists that `fstorture` does not reach. Cause NOT established; the image is kept off the repo (`saunaos-other/evidence/disk-2026-11-22-inode3796.img`). **A likely cause was fixed 2026-12-24**: `tfs3_writer.py`, which `make iso` seeds with, wrote over a transaction a killed guest had left in the journal, and the next boot replayed old inode tables over the new ones (321 bad pointers, once; it finishes the transaction first now). NOT established for these two. The 2026-11-27 one (inode 2823, 109 leaked, during a change that did not touch tfs3) followed only ordinary runs, each QEMU killed by the harness after its verdict -- no hang
 
-### `w16_hostcheck.py` DOES NOT COMPILE: `w16_internal.h` now reaches `dosfs16.h`, `dpmi16.h` and `ui/ugfx.h`, which it does not stage
-
-**`w16_hostcheck.py` does not compile** (2026-12-15, every run at bd485d38f): it stages `ne.c`, `ne_info.c`, `w16_names.c` and a few headers, but `w16_internal.h` includes `dosfs16.h` and `dpmi16.h`, and at its end `ui/ucrt.h`, whose `ugfx.h` wants `win_proto.h` and `geom.h` from the kernel's ABI and the ui library's own paths. Staging the two w16 headers and adding `kernel/include/abi` got as far as `geom.h`. No runner's gate runs it (its RUNNER has no `gate`), so nothing went red; the NE parser it guards is unchecked until it builds again.
-
 ### `dos16_hostcheck.py --positive-control`: "c->jseg ignores the mode" STAYS GREEN
 
 The one control of its set that cannot go red, on pgjit: green on 4cb044227 (2026-12-14) and on 8f280d6fc
@@ -213,14 +209,6 @@ until the control is repointed.
 ### THE STACK'S TRANSMIT BUFFERS ARE SHARED, AND THE IDLE PATH SENDS TOO.
 
 **THE STACK'S TRANSMIT BUFFERS ARE SHARED, AND THE IDLE PATH SENDS TOO.** From the 2026-10-04 network review, unchanged on 2026-10-15: `eth.c`'s `g_frame` and `ipv4.c`'s `g_datagram` are single static buffers, and ARP/ICMP replies are sent from `net_poll()` in the idle path while a process may be building a packet in the same buffers. `eth.c` says a transmit is never preempted; **whether the idle path can be preempted inside one is NOT established** -- source-traced only, never seen
-
-### A SOCKET'S LOCAL ADDRESS IS RECORDED AND NEVER USED.
-
-**A SOCKET'S LOCAL ADDRESS IS RECORDED AND NEVER USED.** `bind()` stores `local_addr`, but UDP demultiplexing never sees the destination address, `udp_output()` takes no source, and TCP matches connections without the local IP -- so a socket bound to one address can send from another (the review saw `10.0.3.15` go out as `10.0.2.15`). The entry below is one consequence; the fix carries the local address through demux and output
-
-### TWO NICs ON ONE SUBNET: REPLIES LEAVE THROUGH THE FIRST MATCHING DEVICE, STAMPED WITH ITS ADDRESS.
-
-**TWO NICs ON ONE SUBNET: REPLIES LEAVE THROUGH THE FIRST MATCHING DEVICE, STAMPED WITH ITS ADDRESS.** Measured 2026-09-27 on the Lenovo, onboard r8169 at .104 and an RTL8156B at .112 on the same /24: UDP (TFTP) to .104 answered, UDP to .112 got nothing, and telnet to BOTH timed out; ping answered on both. Established: `ipv4_route()` returns the first device whose subnet matches, and `ipv4.c` stamps `h->src = dev->ip`, so a reply to .112 goes out as .104. TCP to .104 failing too was a SECOND bug, now FIXED: a pending connection that died before `accept()` was never freed, so the two handshakes to .112 that could not complete filled telnetd's backlog of 2 (then the stack's for every listener) and its one listener dropped every later SYN, to either address, until reboot (`backlog_depth()` in `tcp.c`, with a KTEST whose control goes red). Linux keeps the connection's own local address as the source whichever interface the route picks (the weak host model). Workaround: one OS NIC per subnet -- which `kdebug=net` gives the Lenovo anyway, by taking the r8169
 
 ### A `stat` ON `/` WAITS 1-3 ms ON AVERAGE BESIDE A STREAM OF CREATES -- THE CREATE'S OWN HOLD. UNDER A `diskbench` WRITE LOAD THE 120-240 ms COMMIT STALL (fslock 5c-2) AND THE ~5 ms TAILS (by 2026-11-11) ARE GONE.
 

@@ -106,6 +106,11 @@ THE PHASES, and what a broken build would still pass
  16. `dhcp -k` WITH TWO CARDS, on two segments with no server: both are
      asked for again, not only the first. A card with its cable out is not
      covered: neither card QEMU has here reports carrier.
+ 17. TWO CARDS ON ONE SUBNET. Two separate SLIRPs both number their
+     segment 10.0.2.0/24, and each forwards a host port to its own
+     card's address -- so an answer that leaves by the other card, or
+     with the other card's address, reaches a SLIRP that never heard of
+     the conversation and the host gets nothing.
 
     python3 tools/tests/sweep/net_test.py
     echo $?
@@ -413,6 +418,18 @@ def nic_args(kind, pcap, extra="", quiet_port=None):
         return (f" -netdev user,id=n0 -device e1000,netdev=n0{dump}"
                 f" -netdev user,id=n1,net=192.168.77.0/24,host=192.168.77.2"
                 f" -device virtio-net-pci,netdev=n1,disable-legacy=on")
+    if kind == "same_subnet":
+        # dhcpstart, or both SLIRPs lease 10.0.2.15. And a host address
+        # each: with 10.0.2.2 on both, a UDP answer leaving by the wrong
+        # card still reached the client, through the other SLIRP.
+        nets = []
+        for n, ip in enumerate(SAME_SUBNET_IPS):
+            fwd = "".join(f",hostfwd={proto}:127.0.0.1:{port + n}-{ip}:{guest}"
+                          for proto, port, guest in SAME_SUBNET_FWD)
+            nets.append(f" -netdev user,id=n{n},host=10.0.2.{2 + 2 * n}"
+                        f",dns=10.0.2.{3 + 2 * n},dhcpstart={ip}{fwd}")
+        return (f"{nets[0]} -device e1000,netdev=n0{dump}"
+                f"{nets[1]} -device virtio-net-pci,netdev=n1,disable-legacy=on")
     raise ValueError(kind)
 
 
@@ -458,7 +475,7 @@ def launch(disk, tmp, tag, kind, pcap=None, netdev_extra="", quiet_port=None,
             # wait_addr=False for a guest whose config says NOT to lease
             # this card: waiting for an address it must not have would
             # spend the whole timeout and prove nothing.
-            if wait_addr and kind in ("e1000", "virtio", "both"):
+            if wait_addr and kind in ("e1000", "virtio", "both", "same_subnet"):
                 wait_configured(sh)
             return sh, pidfile
         time.sleep(0.4)
@@ -1885,6 +1902,78 @@ def phase_naming(r, disk, tmp):
         sh.close()
 
 
+# One address per card, both in 10.0.2.0/24; card n's forwards are the
+# base port + n.
+SAME_SUBNET_IPS = (GUEST_IP, "10.0.2.16")
+SAME_SUBNET_HTTP, SAME_SUBNET_TFTP, SAME_SUBNET_TFTP1 = 18110, 18120, 18130
+SAME_SUBNET_FWD = (("tcp", SAME_SUBNET_HTTP, 80), ("udp", SAME_SUBNET_TFTP, 69),
+                   ("udp", SAME_SUBNET_TFTP1, 70))
+
+
+def _http_body(port, timeout=8):
+    import http.client
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+        conn.request("GET", "/" + SERVER_FILE)
+        body = conn.getresponse().read().decode("utf-8", "replace")
+        conn.close()
+        return body
+    except Exception as e:
+        return f"<{e}>"
+
+
+def _tftp_body(port, timeout=8):
+    """One read of a file under 512 bytes: the request goes to the
+    forwarded port, and the answer comes from the transfer's own."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(timeout)
+    try:
+        s.sendto(b"\0\1" + SERVER_FILE.encode() + b"\0octet\0", ("127.0.0.1", port))
+        data, peer = s.recvfrom(2048)
+        if data[:4] != b"\0\3\0\1":
+            return f"<unexpected {data[:32]!r}>"
+        s.sendto(b"\0\4\0\1", peer)
+        return data[4:].decode("utf-8", "replace")
+    except OSError as e:
+        return f"<{e}>"
+    finally:
+        s.close()
+
+
+def phase_same_subnet(r, disk, tmp):
+    w = _stage_probe(disk, tmp)
+    if w.returncode != 0:
+        r.check("[one subnet] the probe file could be staged", False,
+                (w.stdout + w.stderr)[-300:])
+        return
+    sh, pidfile = launch(disk, tmp, "one-subnet", "same_subnet")
+    try:
+        cfg = sh.run("netctl")
+        r.check("[one subnet] each card holds its own address on 10.0.2.0/24",
+                all(ip in cfg for ip in SAME_SUBNET_IPS), cfg.strip()[-500:])
+        sh.run("spawn /bin/httpd /var/tmp")
+        # Both of tftpd's shapes: a socket per transfer, and -1's one
+        # shared socket, which is how the shipped service runs.
+        sh.run("spawn /bin/tftpd -r /var/tmp")
+        sh.run("spawn /bin/tftpd -r /var/tmp -p 70 -1")
+        # WHICH CARD THE KERNEL LISTS FIRST IS NOT ASSUMED: the server is
+        # up once EITHER address answers, and then both must.
+        for what, fetch, base in (("HTTP", _http_body, SAME_SUBNET_HTTP),
+                                  ("TFTP", _tftp_body, SAME_SUBNET_TFTP),
+                                  ("TFTP -1", _tftp_body, SAME_SUBNET_TFTP1)):
+            got, deadline = ["", ""], time.time() + 30
+            while SERVER_TEXT not in got and time.time() < deadline:
+                got = [fetch(base + n, 3) for n in range(2)]
+            for n, ip in enumerate(SAME_SUBNET_IPS):
+                if got[n] != SERVER_TEXT:
+                    got[n] = fetch(base + n)
+                r.check(f"[one subnet] {what} to {ip} is answered",
+                        got[n] == SERVER_TEXT, repr(got[n])[:300])
+    finally:
+        kill(pidfile)
+        sh.close()
+
+
 PHASES = [
     ("the e1000, the card every boot already had", lambda r, d, t: phase_one_nic(r, d, t, "e1000", "e1000")),
     ("virtio-net, the only path to virtio_net.c", lambda r, d, t: phase_one_nic(r, d, t, "virtio", "virtio-net")),
@@ -1902,6 +1991,7 @@ PHASES = [
     ("the connection log, through real connections", phase_connlog),
     ("the naming rules, from a sectioned /etc/net.conf", phase_naming),
     ("dhcp -k, with two cards and no server", phase_dhcp_keep),
+    ("two cards on ONE subnet, each answering for itself", phase_same_subnet),
 ]
 
 

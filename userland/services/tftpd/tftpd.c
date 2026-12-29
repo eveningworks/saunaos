@@ -198,6 +198,16 @@ static int wrbuf_flush(int fd) {
 static void put16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v; }
 static uint16_t get16(const uint8_t *p) { return (uint16_t)((p[0] << 8) | p[1]); }
 
+// EVERY PACKET LEAVES FROM THE ADDRESS THE REQUEST CAME TO. With two cards
+// on one subnet the route alone would pick the first for both, and a client
+// drops an answer from an address it never wrote to. Named on the send, not
+// only bound: with -1 the socket is the request's, which hears them all.
+static uint32_t g_local;
+
+static void reply(int fd, const void *buf, uint32_t len, uint32_t ip, uint16_t port) {
+    sys_sendto_from(fd, buf, len, g_local, ip, port);
+}
+
 static void send_error(int fd, uint32_t ip, uint16_t port, uint16_t code,
                        const char *msg) {
     uint32_t n = 0;
@@ -207,7 +217,7 @@ static void send_error(int fd, uint32_t ip, uint16_t port, uint16_t code,
     if (m > PKT_MAX - n - 1) m = PKT_MAX - n - 1;
     memcpy(g_tx + n, msg, m); n += m;
     g_tx[n++] = 0;
-    sys_sendto(fd, g_tx, n, ip, port);
+    reply(fd, g_tx, n, ip, port);
 }
 
 // A REQUEST'S PATH IS UNTRUSTED INPUT and is refused rather than
@@ -233,11 +243,14 @@ static int resolve(const char *name, char *out, uint32_t cap) {
 // sends every later packet to the one the server's first reply came
 // FROM. Answering from port 69 would work for one exchange and then
 // collide with the next client's request.
+//
+// Bound to the address the request came to, as Linux's tftpd binds it, so
+// it hears nothing sent to another.
 static int open_tid(void) {
     if (g_single_port) return g_req_fd;
     int fd = sys_socket(NET_ABI_AF_INET, NET_ABI_SOCK_DGRAM, NET_ABI_IPPROTO_UDP);
     if (fd < 0) { logf("tftpd: no TID socket\n"); return -1; }
-    int p = sys_bind(fd, 0, 0, 0);
+    int p = sys_bind(fd, g_local, 0, 0);
     if (p < 0) { logf("tftpd: TID bind failed (%d)\n", p); close(fd); return -1; }
     return fd;
 }
@@ -364,7 +377,7 @@ static void do_write(uint32_t ip, uint16_t port, const char *path,
         put16(first + 2, 0);
         first_len = 4;
     }
-    sys_sendto(tid, first, first_len, ip, port);
+    reply(tid, first, first_len, ip, port);
 
     int tries = 0;
     unsigned stalls = 0;          // timeouts survived, for the log
@@ -385,11 +398,11 @@ static void do_write(uint32_t ip, uint16_t port, const char *path,
             // received (docs/roadmap/bugs.md had it as `remote.py flash` failing).
             if (++tries > RETRIES) break;
             stalls++;
-            if (acked == 0 && expect == 1) sys_sendto(tid, first, first_len, ip, port);
+            if (acked == 0 && expect == 1) reply(tid, first, first_len, ip, port);
             else { acked = (uint16_t)(expect - 1);
                    memset(g_win_len, 0, sizeof g_win_len);   // all of it is resent
                    put16(g_tx, OP_ACK); put16(g_tx + 2, acked);
-                   sys_sendto(tid, g_tx, 4, ip, port); }
+                   reply(tid, g_tx, 4, ip, port); }
             continue;
         }
         tries = 0;
@@ -405,7 +418,7 @@ static void do_write(uint32_t ip, uint16_t port, const char *path,
             // A duplicate, or a block past the window: never written.
             // Re-ACK so a sender waiting on a lost ACK moves.
             if (b <= acked) { put16(g_tx, OP_ACK); put16(g_tx + 2, acked);
-                              sys_sendto(tid, g_tx, 4, ip, port); }
+                              reply(tid, g_tx, 4, ip, port); }
             continue;
         }
 
@@ -452,7 +465,7 @@ static void do_write(uint32_t ip, uint16_t port, const char *path,
             memset(g_win_len, 0, sizeof g_win_len);
             put16(g_tx, OP_ACK);
             put16(g_tx + 2, acked);
-            sys_sendto(tid, g_tx, 4, ip, port);
+            reply(tid, g_tx, 4, ip, port);
         }
         if (final) break;
     }
@@ -499,7 +512,7 @@ static void do_read(uint32_t ip, uint16_t port, const char *path,
         memcpy(oack, g_tx, oack_len);
         int ready = 0;
         for (int try = 0; try < RETRIES && !ready; try++) {
-            sys_sendto(tid, oack, oack_len, ip, port);
+            reply(tid, oack, oack_len, ip, port);
             uint32_t src = 0; uint16_t sport = 0;
             int64_t n = sys_recvfrom(tid, g_rx, sizeof g_rx, &src, &sport,
                                      TIMEOUT_MS);
@@ -534,7 +547,7 @@ static void do_read(uint32_t ip, uint16_t port, const char *path,
             if ((uint32_t)len < g_blksize) { eof = 1; last = b; }
         }
         for (uint32_t i = 0; i < filled; i++)
-            sys_sendto(tid, g_win[i], g_win_len[i], ip, port);
+            reply(tid, g_win[i], g_win_len[i], ip, port);
 
         uint32_t src = 0; uint16_t sport = 0;
         int64_t n = sys_recvfrom(tid, g_rx, sizeof g_rx, &src, &sport,
@@ -691,7 +704,7 @@ int main(int argc, char **argv) {
 
     for (;;) {
         uint32_t ip = 0; uint16_t cport = 0;
-        int64_t n = sys_recvfrom(fd, g_rx, sizeof g_rx, &ip, &cport, 0);
+        int64_t n = sys_recvfrom_at(fd, g_rx, sizeof g_rx, &ip, &cport, &g_local, 0);
         if (n <= 0) continue;
 
         logf("tftpd: op %u from %u.%u.%u.%u:%u, %d bytes\n",

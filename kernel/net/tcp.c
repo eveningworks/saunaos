@@ -110,6 +110,10 @@ struct tcp_conn {
     uint8_t pending;
     int parent;            // the listener's idx + 1 while pending, else 0
     int backlog;           // a listener's: unaccepted connections it may hold
+    // The conversation's own address, fixed when it opens and carried on
+    // every segment whatever card it leaves by. 0 only on a listener for
+    // any address, and before connect() has picked a route.
+    uint32_t local_ip;
     uint32_t remote_ip;
     uint16_t remote_port, local_port;
 
@@ -409,12 +413,11 @@ static int send_segment(struct tcp_conn *c, uint8_t flags, uint32_t seq,
     if (data_len) snd_peek(c, off, g_seg + sizeof *h + optlen, data_len);
 
     uint32_t total = (uint32_t)sizeof *h + optlen + data_len;
-    uint32_t src = local_ip_for(c->remote_ip);
-    uint16_t sum = tcp_checksum(src, c->remote_ip, g_seg, total);
+    uint16_t sum = tcp_checksum(c->local_ip, c->remote_ip, g_seg, total);
     h->checksum = net_htons(sum ? sum : 0xFFFF);
 
     if (flags & TH_RST) g_out_rsts++;
-    return ipv4_output(0, c->remote_ip, IP_PROTO_TCP, g_seg, total);
+    return ipv4_output(0, c->local_ip, c->remote_ip, IP_PROTO_TCP, g_seg, total);
 }
 
 // Arm the retransmit timer if anything is outstanding, disarm it if
@@ -553,12 +556,13 @@ static void maybe_send_fin(struct tcp_conn *c) {
 
 // --- the public half --------------------------------------------------
 
-static int tcp_open_locked(uint16_t local_port) {
+static int tcp_open_locked(uint32_t local_ip, uint16_t local_port) {
     int i = kslots_alloc(&g_conns);   // zeroed
     if (i < 0) return -ENOMEM;
     struct tcp_conn *c = conn_at(i);
     c->idx = i;
     c->state = TCP_STATE_CLOSED;
+    c->local_ip = local_ip;
     c->local_port = local_port;
     return i;
 }
@@ -597,8 +601,10 @@ static int tcp_connect_locked(int idx, uint32_t ip, uint16_t port) {
     if (!conn_at(idx)) return -EBADF;
     struct tcp_conn *c = conn_at(idx);
     if (c->state != TCP_STATE_CLOSED) return -EBUSY;
-    if (!local_ip_for(ip)) return -ENODEV;
+    uint32_t local_ip = c->local_ip ? c->local_ip : local_ip_for(ip);
+    if (!local_ip) return -ENODEV;
     if (!bufs_alloc(c)) return -ENOMEM;
+    c->local_ip = local_ip;
 
     // The initial sequence number is not random here, and that is worth
     // being explicit about: RFC 6528 wants it unpredictable to make
@@ -842,21 +848,23 @@ static void tcp_tick_locked(void) {
 // connections it produced all share a local port, so a lookup that
 // checked the listener first would hand every segment of every live
 // connection to it.
-static struct tcp_conn *find_conn(uint32_t src_ip, uint16_t src_port, uint16_t dst_port) {
+static struct tcp_conn *find_conn(uint32_t src_ip, uint16_t src_port,
+                                  uint32_t dst_ip, uint16_t dst_port) {
     for (int i = 0; i < kslots_cap(&g_conns); i++) {
         struct tcp_conn *c = conn_at(i);
         if (!c || c->state == TCP_STATE_CLOSED) continue;
         if (c->state == TCP_STATE_LISTEN) continue;
         if (c->local_port == dst_port && c->remote_port == src_port &&
-            c->remote_ip == src_ip) return c;
+            c->remote_ip == src_ip && c->local_ip == dst_ip) return c;
     }
     return 0;
 }
 
-static struct tcp_conn *find_listener(uint16_t dst_port) {
+static struct tcp_conn *find_listener(uint32_t dst_ip, uint16_t dst_port) {
     for (int i = 0; i < kslots_cap(&g_conns); i++) {
         struct tcp_conn *c = conn_at(i);
-        if (c && c->state == TCP_STATE_LISTEN && c->local_port == dst_port)
+        if (c && c->state == TCP_STATE_LISTEN && c->local_port == dst_port &&
+            (!c->local_ip || c->local_ip == dst_ip))
             return c;
     }
     return 0;
@@ -885,7 +893,7 @@ static int backlog_depth(const struct tcp_conn *lis) {
 // The listener is untouched -- it goes on listening, and this block
 // carries the connection from here.
 static void passive_open(struct tcp_conn *lis, uint32_t src_ip, uint16_t src_port,
-                         uint32_t seq, uint16_t window,
+                         uint32_t dst_ip, uint32_t seq, uint16_t window,
                          const uint8_t *opt, uint32_t optlen) {
     if (backlog_depth(lis) >= lis->backlog) {
         // FULL: say nothing. The client's own SYN retransmission brings
@@ -894,7 +902,7 @@ static void passive_open(struct tcp_conn *lis, uint32_t src_ip, uint16_t src_por
         // it is a drop rather than a RST.
         return;
     }
-    int idx = tcp_open_locked(lis->local_port);
+    int idx = tcp_open_locked(dst_ip, lis->local_port);
     if (idx < 0) return;    // no block: the same silence, for the same reason
 
     struct tcp_conn *c = conn_at(idx);
@@ -934,6 +942,9 @@ int tcp_seg_acceptable(uint32_t seq, uint32_t len, uint32_t rcv_nxt, uint32_t wn
 static int tcp_input_locked(struct net_device *dev, uint32_t src_ip, uint32_t dst_ip,
                             const uint8_t *pkt, uint32_t len) {
     (void)dev;
+    // A connection has two ends, so nothing broadcast can open one -- and
+    // it would leave us answering FROM the broadcast address (RFC 9293 3.9.2).
+    if (dst_ip == IP_BROADCAST) return 1;
     if (len < sizeof(struct tcp_header)) return 1;
     if (tcp_checksum(src_ip, dst_ip, pkt, len) != 0) return 1;
 
@@ -944,14 +955,14 @@ static int tcp_input_locked(struct net_device *dev, uint32_t src_ip, uint32_t ds
 
     uint16_t sport = net_ntohs(h.src_port), dport = net_ntohs(h.dst_port);
     uint32_t seq_in = net_ntohl(h.seq);
-    struct tcp_conn *c = find_conn(src_ip, sport, dport);
+    struct tcp_conn *c = find_conn(src_ip, sport, dst_ip, dport);
     if (!c) {
         // Nothing matched the four-tuple. A bare SYN for a listening
         // port opens a connection; anything else is a segment for a
         // conversation this stack is not having.
-        struct tcp_conn *lis = find_listener(dport);
+        struct tcp_conn *lis = find_listener(dst_ip, dport);
         if (lis && (h.flags & TH_SYN) && !(h.flags & TH_ACK)) {
-            passive_open(lis, src_ip, sport, seq_in, net_ntohs(h.window),
+            passive_open(lis, src_ip, sport, dst_ip, seq_in, net_ntohs(h.window),
                          pkt + sizeof h, doff - (uint32_t)sizeof h);
             return 1;
         }
@@ -1197,9 +1208,9 @@ static int tcp_input_locked(struct net_device *dev, uint32_t src_ip, uint32_t ds
 // half-finished call that is a use-after-free, not merely a torn byte
 // count. One core, so the guard is the whole lock; nothing here sleeps.
 
-int tcp_open(uint16_t local_port) {
+int tcp_open(uint32_t local_ip, uint16_t local_port) {
     scheduler_preempt_disable();
-    int r = tcp_open_locked(local_port);
+    int r = tcp_open_locked(local_ip, local_port);
     scheduler_preempt_enable();
     return r;
 }

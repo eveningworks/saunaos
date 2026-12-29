@@ -225,6 +225,12 @@ struct net_device *net_device_by_name(const char *name) {
     return 0;
 }
 
+struct net_device *net_device_by_ip(uint32_t ip) {
+    for (int i = 0; ip && i < net_device_count(); i++)
+        if (net_device_at(i)->ip == ip) return net_device_at(i);
+    return 0;
+}
+
 struct net_device *net_default_device(void) {
     for (int i = 0; i < g_count; i++)
         if (g_devs[i]->ip && !g_devs[i]->admin_down) return g_devs[i];

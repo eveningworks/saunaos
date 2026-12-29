@@ -231,7 +231,7 @@ KTEST("net-registry", "a send on a socket bound to a removed card fails") {
     int bound = net_sock_bind(s, 0, 7811, name);
     net_unregister(&g_fixture);
     g_tx_calls = 0;
-    int rc = net_sock_sendto(s, 0x0A640001u, 9, "x", 1);
+    int rc = net_sock_sendto(s, 0, 0x0A640001u, 9, "x", 1);
     net_sock_close(s);
     KTEST_ASSERT_EQ(bound, 7811);
     KTEST_ASSERT_EQ(rc, -ENODEV);

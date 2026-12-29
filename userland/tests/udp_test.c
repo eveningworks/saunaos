@@ -68,6 +68,8 @@ static int local_checks(void) {
     // broadcast out of whichever card happened to be first.
     int third = sys_socket(NET_ABI_AF_INET, NET_ABI_SOCK_DGRAM, NET_ABI_IPPROTO_UDP);
     utest_check(sys_bind(third, 0, 0, "net99") < 0, "binding an unknown device is refused");
+    utest_check(sys_bind(third, 0xC6336401u, 0, 0) < 0 && sys_errno() == EADDRNOTAVAIL,
+                "binding an address no card holds is EADDRNOTAVAIL");
     sys_close(third);
 
     // An ICMP socket has no port to bind, and says so rather than

@@ -417,6 +417,10 @@ int sys_socket(int domain, int type, int protocol);
 int64_t sys_send(int fd, const void *buf, size_t len);   // no peer: -EINVAL
 int64_t sys_recv(int fd, void *buf, size_t len);         // no peer: -EINVAL
 int64_t sys_sendto(int fd, const void *buf, size_t len, uint32_t dst_ip, uint16_t dst_port);
+// The same, from `src_ip`, one of ours -- what sys_recvfrom_at() reported,
+// for a server on any address. 0 is the socket's own.
+int64_t sys_sendto_from(int fd, const void *buf, size_t len, uint32_t src_ip,
+                        uint32_t dst_ip, uint16_t dst_port);
 // BLOCKS until a datagram arrives. `timeout_ms` of 0 waits forever;
 // otherwise it is a ceiling, and -1 with errno EAGAIN comes back when it
 // expires, as POSIX's SO_RCVTIMEO does. 0 is an EMPTY DATAGRAM, with its
@@ -426,6 +430,10 @@ int64_t sys_sendto(int fd, const void *buf, size_t len, uint32_t dst_ip, uint16_
 // nothing is queued.
 int64_t sys_recvfrom(int fd, void *buf, size_t cap, uint32_t *out_src,
                      uint16_t *out_port, unsigned timeout_ms);
+// The same, and which of OUR addresses it was sent to (Linux's
+// IP_PKTINFO): what a UDP server on any address answers from.
+int64_t sys_recvfrom_at(int fd, void *buf, size_t cap, uint32_t *out_src,
+                        uint16_t *out_port, uint32_t *out_local, unsigned timeout_ms);
 // Connect a STREAM socket. Blocks until the handshake finishes;
 // `timeout_ms` of 0 uses the kernel's default. Afterwards read() and
 // write() work on the fd, as POSIX guarantees -- so code taking a
@@ -440,6 +448,7 @@ int sys_listen(int fd, int backlog);
 int sys_accept(int fd, uint32_t *out_ip, uint16_t *out_port, unsigned timeout_ms);
 // A local port (0 picks an ephemeral one), optionally on ONE device --
 // SO_BINDTODEVICE, which is what a DHCP client needs. Returns the port.
+// `addr` 0 is any address; one no card holds is EADDRNOTAVAIL.
 int sys_bind(int fd, uint32_t addr, uint16_t port, const char *dev);
 // A zero field is left alone, so one address can be changed on its own.
 int sys_net_config(const char *dev, uint32_t ip, uint32_t netmask, uint32_t gateway);

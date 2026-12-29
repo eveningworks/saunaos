@@ -45,6 +45,7 @@
 struct sock_msg {
     struct sock_msg *next;
     uint32_t src;
+    uint32_t local;   // ours: the address an answer should come from
     uint16_t port;    // UDP: the sender's. Zero for ICMP.
     uint32_t len;
     uint8_t data[];
@@ -57,8 +58,8 @@ struct socket {
     int tcp;                // a stream socket's connection block, else -1
     uint64_t deadline_ns;   // a blocked receive's ceiling; 0 = none
     struct tcp_keepalive ka; // a stream's; kept here so it may be set before connect()
-    uint32_t local_addr;    // UDP: 0 means any
-    uint16_t local_port;    // UDP: 0 means unbound
+    uint32_t local_addr;    // what bind() was given; 0 means any
+    uint16_t local_port;    // 0 means unbound
     // The destination this socket last made a connection-log record
     // for. ONE SLOT, not a set: it turns a datagram stream into one
     // record per destination, which is what makes a UDP flow look like
@@ -97,7 +98,7 @@ static uint32_t msg_charge(uint32_t len) { return len + (uint32_t)sizeof(struct 
 // a preempted recvfrom() may be half way through a pop, and the list and
 // `queued` are shared between them. kmalloc is safe under it: the heap's
 // lock is a spinlock taken with interrupts off.
-static int queue_push(struct socket *s, uint32_t src, uint16_t port,
+static int queue_push(struct socket *s, uint32_t src, uint16_t port, uint32_t local,
                       const uint8_t *data, uint32_t len) {
     if (len > SOCK_MSG_MAX) return 0;
     scheduler_preempt_disable();
@@ -106,6 +107,7 @@ static int queue_push(struct socket *s, uint32_t src, uint16_t port,
     if (m) {
         m->next = 0;
         m->src = src;
+        m->local = local;
         m->port = port;
         m->len = len;
         if (len) k_memcpy(m->data, data, len);
@@ -121,7 +123,7 @@ static int queue_push(struct socket *s, uint32_t src, uint16_t port,
 // The oldest datagram off the queue, copied out and freed: its length,
 // which may be 0 -- an empty datagram is one -- or -EAGAIN when empty.
 static int queue_pop(struct socket *s, void *buf, uint32_t cap,
-                     uint32_t *out_src, uint16_t *out_port) {
+                     uint32_t *out_src, uint16_t *out_port, uint32_t *out_local) {
     scheduler_preempt_disable();
     struct sock_msg *m = s->head;
     if (!m) { scheduler_preempt_enable(); return -EAGAIN; }
@@ -129,6 +131,7 @@ static int queue_pop(struct socket *s, void *buf, uint32_t cap,
     if (buf && n) k_memcpy(buf, m->data, n);
     if (out_src) *out_src = m->src;
     if (out_port) *out_port = m->port;
+    if (out_local) *out_local = m->local;
     s->head = m->next;
     if (!s->head) s->tail = 0;
     s->queued -= msg_charge(m->len);
@@ -138,7 +141,7 @@ static int queue_pop(struct socket *s, void *buf, uint32_t cap,
 }
 
 static void queue_drain(struct socket *s) {
-    while (s->head) queue_pop(s, 0, 0, 0, 0);
+    while (s->head) queue_pop(s, 0, 0, 0, 0, 0);
 }
 
 // A port is taken per PROTOCOL: UDP 80 and TCP 80 are different ports,
@@ -223,7 +226,7 @@ int net_sock_connect(int sock, uint32_t ip, uint16_t port) {
         s->local_port = ephemeral_port(s->proto, sock);
         if (!s->local_port) return -ENOSPC;
     }
-    int idx = tcp_open(s->local_port);
+    int idx = tcp_open(s->local_addr, s->local_port);
     if (idx < 0) return idx;
     int rc = tcp_connect(idx, ip, port);
     if (rc < 0) { tcp_release(idx); return rc; }
@@ -256,7 +259,7 @@ int net_sock_listen(int sock, int backlog) {
     // no client could know to connect to.
     if (!s->local_port) return -EINVAL;
 
-    int idx = tcp_open(s->local_port);
+    int idx = tcp_open(s->local_addr, s->local_port);
     if (idx < 0) return idx;
     int rc = tcp_listen(idx, backlog);
     if (rc < 0) { tcp_release(idx); return rc; }
@@ -280,6 +283,7 @@ int net_sock_accept(int sock) {
         struct socket *n = sock_at(i);
         n->proto = IP_PROTO_TCP;
         n->id = (uint16_t)(SOCK_ID_BASE + i);
+        n->local_addr = s->local_addr;
         n->local_port = s->local_port;
         n->tcp = conn;
         n->ka = s->ka;
@@ -364,6 +368,9 @@ int net_sock_bind(int sock, uint32_t addr, uint16_t port, const char *dev) {
     if (s->proto != IP_PROTO_UDP && s->proto != IP_PROTO_TCP) return -EINVAL;
 
     if (dev && dev[0] && !net_device_by_name(dev)) return -ENODEV;
+    // An address no card holds could never be written to, nor honestly
+    // sent from (Linux refuses it too, unless ip_nonlocal_bind says not to).
+    if (addr && !net_device_by_ip(addr)) return -EADDRNOTAVAIL;
 
     if (port) {
         if (port_taken(s->proto, port, sock)) return -EBUSY;
@@ -390,7 +397,7 @@ static void log_flow(struct socket *s, uint8_t proto, uint32_t ip, uint16_t port
     conn_log_record(QUERY_CONNLOG_OUT, proto, ip, port, s->local_port);
 }
 
-static int send_icmp(struct socket *s, uint32_t dst_ip, const void *buf, uint32_t len) {
+static int send_icmp(struct socket *s, uint32_t src_ip, uint32_t dst_ip, const void *buf, uint32_t len) {
     // THE SEQUENCE ADVANCES ONLY WHEN A PACKET REALLY LEAVES. A send
     // that comes back -EAGAIN is an ARP resolution in progress, and the
     // caller retries the SAME request -- counting those would make the
@@ -410,7 +417,7 @@ static int send_icmp(struct socket *s, uint32_t dst_ip, const void *buf, uint32_
     if (len) k_memcpy(out + sizeof *h, buf, len);
     h->checksum = net_htons(net_checksum(out, total));
 
-    int rc = ipv4_output(0, dst_ip, IP_PROTO_ICMP, out, total);
+    int rc = ipv4_output(0, src_ip, dst_ip, IP_PROTO_ICMP, out, total);
     kfree(out);
     if (rc < 0) return rc;
     s->seq = seq;
@@ -418,14 +425,16 @@ static int send_icmp(struct socket *s, uint32_t dst_ip, const void *buf, uint32_
     return (int)len;
 }
 
-int net_sock_sendto(int sock, uint32_t dst_ip, uint16_t dst_port,
+int net_sock_sendto(int sock, uint32_t src_ip, uint32_t dst_ip, uint16_t dst_port,
                     const void *buf, uint32_t len) {
     struct socket *s = sock_at(sock);
     if (!s) return -EBADF;
     if (len > SOCK_MSG_MAX) return -EINVAL;
     if (!dst_ip) return -EINVAL;
+    // bind()'s rule, or a program could send as somebody else.
+    if (src_ip && !net_device_by_ip(src_ip)) return -EADDRNOTAVAIL;
 
-    if (s->proto == IP_PROTO_ICMP) return send_icmp(s, dst_ip, buf, len);
+    if (s->proto == IP_PROTO_ICMP) return send_icmp(s, src_ip, dst_ip, buf, len);
 
     if (!dst_port) return -EINVAL;
     // An unbound sender gets a port here rather than at open time, so a
@@ -442,17 +451,17 @@ int net_sock_sendto(int sock, uint32_t dst_ip, uint16_t dst_port,
     // another card while receives still filter on the old name.
     struct net_device *dev = s->dev[0] ? net_device_by_name(s->dev) : 0;
     if (s->dev[0] && !dev) return -ENODEV;
-    int rc = udp_output(dev, dst_ip, dst_port, s->local_port, buf, len);
+    int rc = udp_output(dev, src_ip ? src_ip : s->local_addr, s->local_port, dst_ip, dst_port, buf, len);
     if (rc < 0) return rc;
     log_flow(s, IP_PROTO_UDP, dst_ip, dst_port);
     return (int)len;
 }
 
 int net_sock_recvfrom(int sock, void *buf, uint32_t cap,
-                      uint32_t *out_src, uint16_t *out_port) {
+                      uint32_t *out_src, uint16_t *out_port, uint32_t *out_local) {
     struct socket *s = sock_at(sock);
     if (!s) return -EBADF;
-    return queue_pop(s, buf, cap, out_src, out_port);   // never blocks
+    return queue_pop(s, buf, cap, out_src, out_port, out_local);   // never blocks
 }
 
 uint64_t net_wait_deadline(uint64_t caller_deadline) {
@@ -482,23 +491,28 @@ int net_sock_deliver(uint8_t proto, uint32_t src_ip, const uint8_t *data, uint32
     for (int i = 0; i < kslots_cap(&g_socks); i++) {
         struct socket *s = sock_at(i);
         if (!s || s->proto != IP_PROTO_ICMP || s->id != id) continue;
-        queue_push(s, src_ip, 0, data + sizeof h, len - (uint32_t)sizeof h);
+        queue_push(s, src_ip, 0, 0, data + sizeof h, len - (uint32_t)sizeof h);
         return 1;
     }
     return 0;
 }
 
 int net_sock_deliver_udp(struct net_device *dev, uint32_t src_ip, uint16_t src_port,
-                         uint16_t dst_port, const uint8_t *data, uint32_t len) {
+                         uint32_t dst_ip, uint16_t dst_port, const uint8_t *data, uint32_t len) {
     for (int i = 0; i < kslots_cap(&g_socks); i++) {
         struct socket *s = sock_at(i);
         if (!s || s->proto != IP_PROTO_UDP) continue;
         if (s->local_port != dst_port) continue;
+        // Bound to one address, it hears that address alone -- not the
+        // segment's broadcasts either, as on Linux.
+        if (s->local_addr && s->local_addr != dst_ip) continue;
         // A socket bound to one card does not hear another's traffic --
         // which is the point of binding to a device, and what keeps two
         // DHCP clients on two cards from answering each other's offers.
         if (s->dev[0] && dev && k_strcmp(s->dev, dev->name) != 0) continue;
-        queue_push(s, src_ip, src_port, data, len);
+        // A broadcast is answered from the card it came in on.
+        uint32_t local = dst_ip == IP_BROADCAST ? (dev ? dev->ip : 0) : dst_ip;
+        queue_push(s, src_ip, src_port, local, data, len);
         return 1;
     }
     return 0;   // no listener: the caller sends a port-unreachable report

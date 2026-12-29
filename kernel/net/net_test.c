@@ -565,10 +565,10 @@ KTEST("net", "three fragments in order reassemble into one UDP datagram") {
     udp_datagram(dev, 7790, 4000);
     send_frag(dev, 0x4101, 0, FRAG_A, 1);
     send_frag(dev, 0x4101, FRAG_A, FRAG_A, 1);
-    int early = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, 0);
+    int early = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, 0, 0);
     send_frag(dev, 0x4101, 2 * FRAG_A, g_dgram_len - 2 * FRAG_A, 0);
 
-    int got = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, 0);
+    int got = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, 0, 0);
     int ok = got > 0 && payload_matches(g_rxbuf, (uint32_t)got);
     int left = ipv4_frag_pending();
     net_sock_close(sock);
@@ -593,9 +593,9 @@ KTEST("net", "fragments in reverse order, with a duplicate, deliver once") {
     send_frag(dev, 0x4102, FRAG_A, FRAG_A, 1);   // a duplicate is not an overlap
     send_frag(dev, 0x4102, 0, FRAG_A, 1);
 
-    int got = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, 0);
+    int got = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, 0, 0);
     int ok = got > 0 && payload_matches(g_rxbuf, (uint32_t)got);
-    int again = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, 0);
+    int again = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, 0, 0);
     net_sock_close(sock);
 
     KTEST_ASSERT_EQ(got, 4000);
@@ -611,13 +611,13 @@ KTEST("net", "an empty datagram is delivered as 0 bytes, with its sender") {
     int sock = net_sock_open(NET_AF_INET, NET_SOCK_DGRAM, IP_PROTO_UDP);
     KTEST_ASSERT(sock >= 0);
     KTEST_ASSERT_EQ(net_sock_bind(sock, 0, 7792, 0), 7792);
-    int before = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, 0);
+    int before = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, 0, 0);
     udp_datagram(dev, 7792, 0);
     send_frag(dev, 0x4103, 0, g_dgram_len, 0);        // one whole datagram
     uint32_t src = 0;
     uint16_t port = 0;
-    int got = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, &src, &port);
-    int after = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, 0);
+    int got = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, &src, &port, 0);
+    int after = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, 0, 0);
     net_sock_close(sock);
 
     KTEST_ASSERT_EQ(before, -EAGAIN);
@@ -642,7 +642,7 @@ KTEST("net", "a partial overlap drops the whole datagram") {
     // The rest arriving must not complete it: fragment zero went with it.
     send_frag(dev, 0x4103, 2 * FRAG_A - 8, g_dgram_len - (2 * FRAG_A - 8), 0);
     send_frag(dev, 0x4103, FRAG_A, FRAG_A, 1);
-    int got = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, 0);
+    int got = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, 0, 0);
     ipv4_frag_flush();
     net_sock_close(sock);
 
@@ -666,7 +666,7 @@ KTEST("net", "a last fragment that ends before held data drops the datagram") {
     send_frag(dev, 0x4104, FRAG_A, FRAG_A, 0);
     int after_lie = ipv4_frag_pending();
     send_frag(dev, 0x4104, 0, FRAG_A, 1);
-    int got = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, 0);
+    int got = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, 0, 0);
     ipv4_frag_flush();
     net_sock_close(sock);
 
@@ -729,11 +729,11 @@ KTEST("net", "a fifth datagram evicts the oldest, which then cannot complete") {
     // missing fragment zero...
     send_frag(dev, 0x4200, FRAG_A, FRAG_A, 1);
     send_frag(dev, 0x4200, 2 * FRAG_A, g_dgram_len - 2 * FRAG_A, 0);
-    int evicted = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, 0);
+    int evicted = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, 0, 0);
     // ...while the newest is still whole-able.
     send_frag(dev, 0x4204, FRAG_A, FRAG_A, 1);
     send_frag(dev, 0x4204, 2 * FRAG_A, g_dgram_len - 2 * FRAG_A, 0);
-    int newest = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, 0);
+    int newest = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, 0, 0);
     ipv4_frag_flush();
     net_sock_close(sock);
 
@@ -753,7 +753,7 @@ KTEST("net", "a datagram over the MTU leaves in fragments that rebuild it") {
     for (uint32_t i = 0; i < sizeof payload; i++) payload[i] = (uint8_t)(i % 251);
 
     capture_begin(dev);
-    int rc = udp_output(dev, peer_ip(dev), 9, 7796, payload, sizeof payload);
+    int rc = udp_output(dev, 0, 7796, peer_ip(dev), 9, payload, sizeof payload);
     int sent = g_sent_count;
     capture_end(dev);
     KTEST_ASSERT_EQ(rc, 0);
@@ -798,13 +798,13 @@ KTEST("net", "a socket's queue takes one maximal datagram, and bytes bound the r
     // full queue is no reason for a port-unreachable -- so what was
     // kept is read back rather than taken from the return.
     static uint8_t out[SYS_NET_MSG_MAX];
-    net_sock_deliver_udp(dev, peer_ip(dev), 1, 7797, big, sizeof big);
-    net_sock_deliver_udp(dev, peer_ip(dev), 1, 7797, big, 1024); // over budget
-    int first = net_sock_recvfrom(sock, out, sizeof out, 0, 0);
+    net_sock_deliver_udp(dev, peer_ip(dev), 1, dev->ip, 7797, big, sizeof big);
+    net_sock_deliver_udp(dev, peer_ip(dev), 1, dev->ip, 7797, big, 1024); // over budget
+    int first = net_sock_recvfrom(sock, out, sizeof out, 0, 0, 0);
     int intact = first == (int)sizeof big && k_memcmp(out, big, sizeof big) == 0;
-    int second = net_sock_recvfrom(sock, out, sizeof out, 0, 0);
-    net_sock_deliver_udp(dev, peer_ip(dev), 1, 7797, big, 1024); // room again
-    int third = net_sock_recvfrom(sock, out, sizeof out, 0, 0);
+    int second = net_sock_recvfrom(sock, out, sizeof out, 0, 0, 0);
+    net_sock_deliver_udp(dev, peer_ip(dev), 1, dev->ip, 7797, big, 1024); // room again
+    int third = net_sock_recvfrom(sock, out, sizeof out, 0, 0, 0);
     net_sock_close(sock);
 
     KTEST_ASSERT_EQ(first, (int)sizeof big);   // an empty queue takes anything
@@ -845,9 +845,9 @@ KTEST("net", "a socket refuses everything but the one supported protocol") {
     KTEST_ASSERT(s >= 0);
     // An idle socket reports nothing rather than an error, which is
     // what every caller polls on.
-    KTEST_ASSERT_EQ(net_sock_recvfrom(s, g_frame, sizeof g_frame, 0, 0), -EAGAIN);
+    KTEST_ASSERT_EQ(net_sock_recvfrom(s, g_frame, sizeof g_frame, 0, 0, 0), -EAGAIN);
     net_sock_close(s);
-    KTEST_ASSERT(net_sock_recvfrom(s, g_frame, sizeof g_frame, 0, 0) < 0);  // closed
+    KTEST_ASSERT(net_sock_recvfrom(s, g_frame, sizeof g_frame, 0, 0, 0) < 0);  // closed
 }
 
 
@@ -868,7 +868,7 @@ KTEST("net", "a UDP datagram reaches the socket bound to its port") {
     uint8_t buf[32];
     uint32_t src = 0;
     uint16_t port = 0;
-    int got = net_sock_recvfrom(sock, buf, sizeof buf, &src, &port);
+    int got = net_sock_recvfrom(sock, buf, sizeof buf, &src, &port, 0);
     KTEST_ASSERT_EQ(got, 8);
     KTEST_ASSERT_EQ(src, peer_ip(dev));
     KTEST_ASSERT_EQ(port, 49152);          // the source port the frame carried
@@ -938,7 +938,7 @@ KTEST("net", "a zero UDP checksum means not computed, and is accepted") {
 
     uint32_t len = udp_frame(dev, dev->ip, 7779, 0, 1, 0);
     eth_input(dev, g_frame, len);
-    KTEST_ASSERT_EQ(net_sock_recvfrom(sock, g_frame, sizeof g_frame, 0, 0), 8);
+    KTEST_ASSERT_EQ(net_sock_recvfrom(sock, g_frame, sizeof g_frame, 0, 0, 0), 8);
 
     net_sock_close(sock);
 }
@@ -2132,12 +2132,12 @@ KTEST("net", "twenty small datagrams queue and read back in order; bytes still b
     uint8_t d[8];
     for (int i = 0; i < 20; i++) {
         k_memset(d, (uint8_t)(0x40 + i), sizeof d);
-        net_sock_deliver_udp(0, 0x0A000002u, (uint16_t)(5000 + i), 7796, d, sizeof d);
+        net_sock_deliver_udp(0, 0x0A000002u, (uint16_t)(5000 + i), 0x0A00020Fu, 7796, d, sizeof d);
     }
     int got = 0, in_order = 1;
     for (;;) {
         uint16_t port = 0;
-        int n = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, &port);
+        int n = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, &port, 0);
         if (n < 0) break;
         if (n != (int)sizeof d || g_rxbuf[0] != (uint8_t)(0x40 + got) || port != 5000 + got)
             in_order = 0;
@@ -2146,11 +2146,11 @@ KTEST("net", "twenty small datagrams queue and read back in order; bytes still b
 
     // One near-maximal datagram into the EMPTY queue is taken; a second
     // that would pass SOCK_RCVBUF is refused, and the first survives.
-    net_sock_deliver_udp(0, 0x0A000002u, 6000, 7796, g_bigdgram, sizeof g_bigdgram);
-    net_sock_deliver_udp(0, 0x0A000002u, 6001, 7796, g_bigdgram, 10000);
+    net_sock_deliver_udp(0, 0x0A000002u, 6000, 0x0A00020Fu, 7796, g_bigdgram, sizeof g_bigdgram);
+    net_sock_deliver_udp(0, 0x0A000002u, 6001, 0x0A00020Fu, 7796, g_bigdgram, 10000);
     uint16_t p1 = 0;
-    int big = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, &p1);
-    int after = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, 0);
+    int big = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, &p1, 0);
+    int after = net_sock_recvfrom(sock, g_rxbuf, sizeof g_rxbuf, 0, 0, 0);
     net_sock_close(sock);
 
     KTEST_ASSERT_EQ(got, 20);

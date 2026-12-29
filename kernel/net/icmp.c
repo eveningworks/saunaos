@@ -59,7 +59,7 @@ void icmp_input(struct net_device *dev, uint32_t src_ip, const uint8_t *pkt, uin
         r->type = ICMP_ECHO_REPLY;
         r->checksum = 0;
         r->checksum = net_htons(net_checksum(msg, len));
-        ipv4_output(dev, src_ip, IP_PROTO_ICMP, msg, len);
+        ipv4_output(dev, 0, src_ip, IP_PROTO_ICMP, msg, len);
         kfree(msg);
         return;
     }
@@ -91,5 +91,5 @@ void icmp_send_error(struct net_device *dev, uint32_t dst_ip, uint8_t type,
 
     uint32_t total = (uint32_t)sizeof *h + body;
     h->checksum = net_htons(net_checksum(g_msg, total));
-    ipv4_output(dev, dst_ip, IP_PROTO_ICMP, g_msg, total);
+    ipv4_output(dev, 0, dst_ip, IP_PROTO_ICMP, g_msg, total);
 }
