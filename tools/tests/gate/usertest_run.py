@@ -484,6 +484,9 @@ TESTS = [
     # on a `( list )`, fg, a group reading the terminal, `a && b &`.
     # Spawned: it spawns tosh, which spawns sleep and cat.
     ("toshsubshell_test", None, None, None),
+    # The pager wraps again when its terminal is made wider: /bin/doc on a
+    # pty. Spawned: it spawns doc.
+    ("pagerwrap_test", None, None, None),
     # A folder path past 255 bytes: /bin/tosh on a pty inside it (prompt,
     # title, pwd, a bare ls, a program by a long path), ls -R, getcwd(NULL,
     # 0). Spawned: it spawns tosh, ls and rm.

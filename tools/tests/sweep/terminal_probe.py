@@ -300,11 +300,12 @@ def probe_keys(t):
         return
 
     cases = [
-        # Ctrl-A puts the caret at the start, so a 'z' typed there makes
-        # the line begin "zecho ..." -- not a command, so NO file.
+        # Ctrl-A puts the caret at the start, so a 'z' typed there makes the
+        # line begin "zecho ...": not a command, but its redirection has made
+        # the file. At the end of the line the 'z' would name another file.
         ("Ctrl-A moves to the start of the line",
          lambda: (t.type(f"echo ab > {PROBE}"), t.key(CTRL["a"]), t.type("z")),
-         "<MISSING>"),
+         "<empty>"),
         ("...and Ctrl-E moves back to the end",
          lambda: (t.type(f"echo ab > {PROBE}"), t.key(CTRL["a"]), t.key(CTRL["e"])),
          "ab"),
