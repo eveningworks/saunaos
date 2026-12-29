@@ -12,7 +12,7 @@
 //
 // THE LOOK IS A CARD over a dimmed window -- Windows 11's ContentDialog
 // and KDE's: rounded, shadowed, generous padding, the question in bold,
-// the buttons right-aligned with the answer that matters coloured.
+// the buttons centred (docs/gui-guidelines.md) with the answer that matters coloured.
 static int line_h(void) { return ugfx_char_h() + utheme_gap(); }
 static int btn_h(void) { return utheme_control_h() + 4; }
 static int pad(void)   { return utheme_pad() * 2; }
@@ -30,9 +30,8 @@ static int btn_w(const struct uui_dialog *d) {
     int want = widest + utheme_pad() * 3;
 
     // ...BUT THE ROW MUST FIT THE BOX, and the box must fit the window.
-    // Six buttons at their natural width overflowed a 720px window, and
-    // the row is right-aligned -- so the FIRST button went off the left
-    // edge and drew as "write". A dialog that clips its own first button
+    // Six buttons at their natural width overflowed a 720px window and
+    // the first drew as "write". A dialog that clips its own first button
     // is worse than one with narrow buttons.
     if (d->button_count > 0 && d->bw > 0) {
         int gap = utheme_gap();
@@ -124,7 +123,7 @@ static void button_rect(const struct uui_dialog *d, int i,
     int gap = utheme_gap();
     int bw = btn_w(d), bh = btn_h();
     int total = d->button_count * bw + (d->button_count - 1) * gap;
-    int x0 = d->x + d->w - pad() - total;   // right-aligned, as everywhere
+    int x0 = d->x + (d->w - total) / 2;
     *x = x0 + i * (bw + gap);
     *y = d->y + d->h - pad() - bh;
     *w = bw;

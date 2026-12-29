@@ -8,7 +8,7 @@ extern "C" {
 #endif
 
 // uui_msgbox -- A MESSAGE BOX IN A WINDOW OF ITS OWN: a severity badge,
-// the message, and a row of buttons on a footer strip, right-aligned.
+// the message, and a row of buttons centred on a footer strip.
 // Win32's MessageBox, KDE's KMessageBox, GTK's GtkMessageDialog -- and
 // what SDL_ShowMessageBox is drawn as. A window rather than ui/uui_dialog.h
 // because it must work with no window to cover: a program's start-up

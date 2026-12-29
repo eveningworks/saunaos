@@ -100,21 +100,38 @@ def add_row(png, tree, below):
     return (ys[0] + ys[-1]) // 2 if ys else None
 
 
-def dialog_drawn(png, win, tiles=(0, 0)):
-    """(white pixels, blue padlock pixels) over the whole window. A modal
-    DIMS what is behind it, so the listing's white falls away and only
-    the card stays white; the padlock is the one blue thing on it."""
+def white_pixels(png, win):
+    """Every other pure white pixel of the window. A modal DIMS what is behind it: only its card stays white."""
     im = Image.open(png).convert("RGB")
-    white = blue = 0
-    # Blue is NOT counted in `tiles`, the left pane's icon column (x0, x1):
-    # its place tiles (Downloads is sky blue) would swamp the padlock's
-    # gain -- and the card may overlap the pane, so only that column goes.
-    for y in range(win["y"], win["y"] + win["h"], 2):
-        for x in range(win["x"], win["x"] + win["w"], 2):
-            r, g, b = im.getpixel((x, y))
-            white += (r, g, b) == (255, 255, 255)
-            blue += not tiles[0] <= x < tiles[1] and b > 180 and b - r > 80 and b - g > 30
-    return white, blue
+    return sum(im.getpixel((x, y)) == (255, 255, 255)
+               for y in range(win["y"], win["y"] + win["h"], 2) for x in range(win["x"], win["x"] + win["w"], 2))
+
+
+def card_drawn(png, win):
+    """(the padlock's blue pixels, the gaps left and right of the button row) of the dialog's card: the rows
+    of the dimmed window still white for 200 px or more."""
+    im = Image.open(png).convert("RGB")
+    x0, x1 = win["x"], min(win["x"] + win["w"], im.width)
+    rows = {}
+    for y in range(win["y"], min(win["y"] + win["h"], im.height)):
+        xs = [x for x in range(x0, x1) if im.getpixel((x, y)) == (255, 255, 255)]
+        if len(xs) >= 200:
+            rows[y] = (xs[0], xs[-1])
+    if not rows:
+        return 0, None
+    top, bottom = min(rows), max(rows)
+    left, right = min(a for a, _ in rows.values()), max(b for _, b in rows.values())
+    # The top left quarter: the picture beside the title, above the fields.
+    blue = sum(b > 180 and b - r > 80 and b - g > 30
+               for y in range(top, top + (bottom - top) // 4) for x in range(left, left + (right - left) // 4)
+               for r, g, b in [im.getpixel((x, y))])
+    # The buttons are the lowest thing on the card: the first row up from its end with ink across a button's
+    # width, half a button higher, past its rounded corners.
+    for y in range(bottom - 3, top, -1):
+        if sum(im.getpixel((x, y)) != (255, 255, 255) for x in range(left + 3, right - 2)) > 100:
+            ink = [x for x in range(left + 3, right - 2) if im.getpixel((x, y - 12)) != (255, 255, 255)]
+            return blue, (ink[0] - left, right - ink[-1])
+    return blue, None
 
 
 def main():
@@ -186,16 +203,18 @@ def main():
                 return res.finish("fm_network_test")
 
             print("sign in")
-            before = dialog_drawn(shot("before"), win, (tree["screen"]["x"], tree["screen"]["x"] + 48))
+            before = white_pixels(shot("before"), win)
             dc.click(tree["screen"]["x"] + 40, rows[0])
             res.check("a share that wants a password asks for one",
                       wait_log(r"netshare signin /net/media") is not None)
             dc.settle()
             time.sleep(0.5)
-            white, blue = dialog_drawn(shot("signin"), win, (tree["screen"]["x"], tree["screen"]["x"] + 48))
-            res.check("the Sign-in dialog is drawn: the window dims, the padlock shows",
-                      white < before[0] * 0.85 and blue > before[1] + 40,
-                      f"white {before[0]}->{white}, blue {before[1]}->{blue}")
+            signin = shot("signin")
+            white, (blue, gaps) = white_pixels(signin, win), card_drawn(signin, win)
+            res.check("the Sign-in dialog is drawn: the window dims, the padlock shows on its card",
+                      white < before * 0.85 and blue > 200, f"white {before}->{white}, blue on the card {blue}")
+            res.check("...and its buttons are centred on the card",
+                      gaps is not None and abs(gaps[0] - gaps[1]) <= 2, f"left and right of them {gaps}")
             typ("wrong horse" if args.positive_control else srv.PASSWORD)
             dc.key("0x0d")
             m = wait_log(r"netshare open /net/media items (\d+)")
@@ -314,8 +333,12 @@ def main():
 
             print("a share that does not answer")
             dc.write_lines(f"{SHARES}/dead", ["Source=//10.0.2.2:1/nothing"])
+            # The third row is below the pane's edge: the tree scrolled to its end shows all three.
+            dc.warp_cursor(q, tree["screen"]["x"] + 60, tree["screen"]["y"] + tree["h"] // 2)
             rows = []
             for _ in range(20):
+                dc.send("gui wheel -20")
+                dc.settle()
                 rows = share_rows(shot("tree3"), tree)
                 if len(rows) >= 3:
                     break

@@ -381,7 +381,7 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
   positive control saves a wrong hash. `ondemand_sweep.py`, serial.
 - **`fm_network_test.py`** -- the File Manager's Network rows: a share
   row found by its icon's teal pixels, Sign in drawn (the window dims,
-  the padlock shows) and answered, Add network share writing
+  the padlock shows on its card, the buttons centred there) and answered, Add network share writing
   the person's `~/.config/mounts.d` and opening the share, Properties on the share's row
   (the volume page: its address, Connected, the user it signed in as --
   the `properties: row` lines), Forget this share from the row's own
