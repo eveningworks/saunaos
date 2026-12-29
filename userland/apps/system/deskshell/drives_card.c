@@ -6,7 +6,8 @@
 #include "flyout.h"
 #include "ui/uui_drive.h"
 #include "base/udrive.h"
-#include "base/uworker.h"   // the list, read off the loop
+#include "deskshell_internal.h"   // shell_app()
+#include "ui/uapp.h"        // uapp_run_then(): the list, read off the loop
 #include "query_abi.h"
 #include <errno.h>
 #include <stdlib.h>
@@ -183,28 +184,28 @@ static void read_replies(void) {
 // THE LIST IS READ ON THE WORKER: udrive_list() asks every volume its
 // usage, each under that volume's lock (QUERY_FSINFO), so a frame could
 // wait out a commit on any of them. Asked again only when the filesystem
-// generation moved (a mount, an eject, a write) or a device event came;
-// the poll takes the answer a second later.
-static struct list_job {
-    struct uworker_job job;   // first: the worker hands this pointer back
-    struct udrive *v;
-    int n;
-} g_list_job;
+// generation moved (a mount, an eject, a write).
+//
+// APPLIED WHEN IT COMES, not at the next poll: an answer waiting to be taken
+// counts as work, and where files keep changing the poll that took it asked
+// again at once -- the shell was never idle, and `gui sync` timed out.
+static struct udrive *g_read_v;   // the read's, until list_read()
 static unsigned long long g_list_gen;
-static int g_list_asked;
+static int g_list_asked, g_list_busy;
 
-static void list_run(struct uworker_job *j) {
-    struct list_job *l = (struct list_job *)j;
-    l->n = udrive_list(&l->v);
+static int list_work(void *arg) {
+    (void)arg;
+    return udrive_list(&g_read_v);
 }
 
-static void ask_list(int events) {
+static void list_read(struct uapp *a, int n, int err, void *arg);
+
+static void ask_list(void) {
     unsigned long long gen = sys_fs_generation();
-    if (uworker_busy(&g_list_job.job) || (g_list_asked && gen == g_list_gen && !events)) return;
+    if (g_list_busy || (g_list_asked && gen == g_list_gen)) return;
+    if (uapp_run_then(shell_app(), list_work, 0, list_read) != 0) return;   // asked again at the next poll
     g_list_gen = gen;
-    g_list_asked = 1;
-    g_list_job.job.run = list_run;
-    uworker_submit(&g_list_job.job);
+    g_list_asked = g_list_busy = 1;
 }
 
 // Replaces the list.
@@ -221,13 +222,13 @@ static void apply_list(struct udrive *v, int n) {
     build_rows();
 }
 
-// The worker's answer, when there is one.
-static int read_list(void) {
-    if (!uworker_take(&g_list_job.job)) return 0;
-    struct udrive *v = g_list_job.v;
-    g_list_job.v = 0;
-    apply_list(v, g_list_job.n);
-    return 1;
+static void list_read(struct uapp *a, int n, int err, void *arg) {
+    (void)a; (void)err; (void)arg;
+    struct udrive *v = g_read_v;
+    g_read_v = 0;
+    g_list_busy = 0;
+    apply_list(v, n);
+    if (drives_open) drives_damage();
 }
 
 static void drives_open_now(int itself);
@@ -242,8 +243,7 @@ void drives_replies(void) { read_replies(); }
 // when it is left alone.
 void drives_poll(void) {
     read_replies();
-    if (read_list() && drives_open) drives_damage();
-    ask_list(0);
+    ask_list();
     if (drives_open && g_auto_until && sys_monotonic_ns() >= g_auto_until && g_hover == HOVER_NONE &&
         g_list.hover_row < 0) {
         shell_cards_done();
@@ -331,8 +331,8 @@ void drives_damage(void) { wm_overlay_damage("drives"); }
 
 static void drives_open_now(int itself) {
     wm_overlay_close_others("drives");
-    read_list();             // the newest the worker has: at most a poll old
-    ask_list(1);
+    g_list_asked = 0;        // read again whatever the generation says
+    ask_list();
     drives_open = 1;
     g_hover = HOVER_NONE;
     g_list.hover_row = g_list.hover_btn = -1;

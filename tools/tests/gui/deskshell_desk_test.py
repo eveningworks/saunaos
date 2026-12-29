@@ -25,6 +25,9 @@ toolkit's half (the alpha, the partial frames), on the host.
     nothing of the desktop behind it; Esc ends it whoever has the focus; a file
     from the File Manager is dropped on it;
   * the work area changed, the surface is its size again;
+  * the shell is IDLE between its ticks while files keep changing: every
+    `gui sync` asked of it is answered (its drives list, read again each time,
+    once left it with work pending for ever);
   * the shell KILLED, the icons go, and the next shell has them up, each where
     it was put.
 
@@ -67,6 +70,7 @@ from qmp_test import QMPSession  # noqa: E402
 DESKTOP = "/home/user/Desktop"
 SRC = "/home/user/desksrc"
 CLIENT = "/tests/tbclient"
+WRITER, WRITTEN = "/home/user/desk_writer.sh", "/home/user/desk_written"
 TITLE = "Alpha"
 NONE = {"up": False, "icons": [], "size": [0, 0], "last": {"ev": ""}, "presses": -1, "others": 0, "keys": -1, "drops": -1,
         "selected": -2, "hovered": -2, "frames": 0, "partial": 0, "painted": 0, "focused": False, "drop": "",
@@ -405,6 +409,17 @@ def dropped_on(dbg, qmp, res):
     dbg.close_window(fm.TITLE)
 
 
+def idle(dbg, res):
+    dbg.write_lines(WRITER, [f"while [ -e {WRITER} ]", f"do date > {WRITTEN}", "sleep 0.2", "done"])
+    dbg.send("gui warp {} {}".format(*bare_spot(dbg)))
+    dbg.send(f"gui spawn /bin/dash {WRITER}")
+    first = dbg.send(f"sh cat {WRITTEN}")
+    res.check("a program writes a file over and over", bool(poll(lambda: dbg.send(f"sh cat {WRITTEN}") != first, 10.0)))
+    answered = [dbg.sync() for _ in range(8)]
+    dbg.send(f"sh rm {WRITER}")                      # which ends the writer
+    res.check("...and the shell still goes idle: every sync asked of it is answered", all(answered), str(answered))
+
+
 def life(dbg, res):
     a0 = desk(dbg)["area"]
     dbg.send("sh config set desktop.taskbar.position left")
@@ -439,6 +454,7 @@ def run(dbg, qmp, res, tmp):
             carry(dbg, qmp, res, tmp, ground)
             carried_off(dbg, qmp, res)
             dropped_on(dbg, qmp, res)
+            idle(dbg, res)
             life(dbg, res)
         dbg.settle()
         bugs = dbg.damage_bugs()
@@ -450,7 +466,7 @@ def run(dbg, qmp, res, tmp):
         dbg.send("sh config unset desktop.taskbar.position")
         for pid in pids:
             dbg.send(f"gui kill {pid}")
-        for p in (f"{DESKTOP}/desk_a.txt", f"{DESKTOP}/desk_box", SRC):
+        for p in (f"{DESKTOP}/desk_a.txt", f"{DESKTOP}/desk_box", SRC, WRITER, WRITTEN):
             dbg.send(f"sh rm -r {p}")
         dbg.send("gui warp 2 2")
 
