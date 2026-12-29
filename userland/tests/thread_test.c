@@ -544,7 +544,9 @@ int main(int argc, char **argv) {
     if (pthread_create(&det, NULL, detached_worker, NULL) == 0) {
         utest_check(pthread_detach(det) == 0, "a running thread can be detached");
         utest_check(pthread_join(det, NULL) != 0, "a detached thread refuses to be joined");
-        for (int spins = 0; spins < 1000 && !g_detached_ran; spins++) sys_yield();
+        // Slept, not yielded: on another core it may start after any number
+        // of yields. The 10 s only ends a hang.
+        for (int ms = 0; ms < 10000 && !g_detached_ran; ms++) sys_sleep_ms(1);
         utest_check(g_detached_ran, "the detached thread still ran");
     } else {
         utest_check(0, "a running thread can be detached");
