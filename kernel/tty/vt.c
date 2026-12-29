@@ -14,6 +14,7 @@
 #include "win_role.h"   // win_server_desktop_shown()
 #include "win_surface.h" // the compositor's scanouts, hidden behind a text VT
 #include "win_input.h"   // ...and its pointer
+#include "display.h"     // display_power_set()
 #include "splash.h"     // a text VT ends the boot splash, as Esc does
 #include "kthread.h"
 #include "scheduler.h"
@@ -48,6 +49,7 @@ static struct tty_driver g_vt_drv[VGA_VC_COUNT + 1];
 
 static volatile int g_want;     // a VT to switch to, 0 = none
 static volatile int g_scroll;   // lines of history, negative = back
+static volatile int g_light;    // the screen is wanted on
 static int g_kick;              // the thread's wait channel
 
 void vt_request_switch(int n) {
@@ -58,6 +60,11 @@ void vt_request_switch(int n) {
 
 void vt_request_scroll(int lines) {
     g_scroll += lines;
+    scheduler_wake(&g_kick, 0);
+}
+
+void vt_request_screen_on(void) {
+    g_light = 1;
     scheduler_wake(&g_kick, 0);
 }
 
@@ -157,15 +164,17 @@ static void vt_thread(void *arg) {
         // thread's), so a request between the two still wakes it.
         scheduler_wait_arm(&g_kick);
         uint64_t f = irq_save();
-        int n = g_want, lines = g_scroll;
+        int n = g_want, lines = g_scroll, light = g_light;
         g_want = 0;
         g_scroll = 0;
+        g_light = 0;
         irq_restore(f);
-        if (!n && !lines) {
+        if (!n && !lines && !light) {
             scheduler_block_kernel(&g_kick, SCHED_WAIT_EVENT);
             continue;
         }
         scheduler_wait_disarm();
+        if (light) display_power_set(1);
         if (n) vt_switch(n);
         if (lines < 0) vga_scroll_back(-lines);
         else if (lines > 0) vga_scroll_forward(lines);

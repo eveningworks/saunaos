@@ -45,6 +45,9 @@ void vga_idle(void);
 // may allocate, and the keyboard IRQ may do neither.
 void vt_request_switch(int n);
 void vt_request_scroll(int lines);   // the shown VT's history; negative = back
+// Lights an idle-dark screen, for a caller that may not sleep: a panel's
+// way back does (display_power_set()).
+void vt_request_screen_on(void);
 
 // Where a key goes: the shown VT's terminal, tty0 for VT1.
 struct tty *vt_input_tty(void);

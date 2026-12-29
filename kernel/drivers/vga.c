@@ -448,12 +448,11 @@ static int vc_has_grid(const struct vc *v);
 static void (*g_lent)(void);    // vga_lend()
 static int g_lent_lost;         // the console was painted over what it drew
 
-// Lights the screen and presents whatever VT is shown -- vga_resume()'s,
-// which must not move the screen to VT1 behind kernel/tty/vt.c's back:
-// the desktop's hidden state would be left set, with VT1 showing.
+// Presents whatever VT is shown -- vga_resume()'s, which must not move the
+// screen to VT1 behind kernel/tty/vt.c's back: the desktop's hidden state
+// would be left set, with VT1 showing. The caller lights the screen.
 static void present_forced(void) {
     g_lent_lost = 1;
-    display_power_set(1);   // ...and an idle-dark screen comes back to show it
     splash_end(1);   // a panic is the log's, splash or not
     present_now();
 }
@@ -471,6 +470,7 @@ void vga_present_force(void) {
     int shown = vc_shown(VC_KERNEL);
     g_fg = VC_KERNEL;
     if (!shown || vc_has_grid(g_fg)) vc_redraw(g_fg);
+    display_power_set(1);   // an idle-dark screen comes back to show it
     present_forced();
 }
 
@@ -1092,7 +1092,10 @@ void vga_resume(void) {
     // skippable by a future reordering. NOT vga_present_force(), whose
     // switch to VT1 is a panic's: a desktop dying behind a text VT leaves
     // that VT shown.
-    if (fb_mode) present_forced();
+    present_forced();
+    // ASKED FOR, NOT DONE: a dying desktop gets here from its exit, under
+    // the preemption guard, and lighting a panel takes a lock and sleeps.
+    vt_request_screen_on();
 }
 
 // A card with rounded corners: gfx has no rounded fill, and this is its

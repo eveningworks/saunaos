@@ -236,6 +236,13 @@ def run_ring3(dbg, desktop_pid):
           next((l for l in after.split("\n") if "sdlwin:" in l), "no sdlwin line"))
     check("...and, quitting on it, is gone", "sdlwin_test" not in slots, "sdlwin_test still in a slot")
 
+    # The role is taken from the dying desktop's EXIT, which may not sleep:
+    # a sleeping lock taken there hangs the machine the day it is held.
+    atomic = [l for l in (after + "\n" + (dbg.send("sh dmesg") or "")).split("\n")
+              if "taken from atomic context" in l]
+    check("the desktop's exit takes no sleeping lock under the guard",
+          not atomic, atomic[0] if atomic else "no such line")
+
     check("the text console is restored",
           "console restored" in after,
           next((l for l in after.split("\n") if "console restored" in l), "no line"))
