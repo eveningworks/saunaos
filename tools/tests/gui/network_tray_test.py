@@ -46,6 +46,11 @@ WHAT IT ASSERTS
    connected: before 2026-10-19 it said Connected the moment the flag
    flipped. (A cable the driver KNOWS is out cannot be faked here: the
    e1000 reports no link state. That half is checked on hardware.)
+9. A CONNECTION MADE IN MILLISECONDS SHOWS TOO. With the server answering,
+   off and on is a remembered address confirmed at once, between two of
+   the tray's once-a-second looks: the icon must still step through its
+   frames, then stand still. In Quick Settings' button, as the desktop
+   ships, where every check above has the item on its own.
 
 Usage (the VM must already be up):
 
@@ -71,7 +76,7 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 from gui_debug import DebugConsole, enter_gui, separate_tray_icons          # noqa: E402
 from qmp_test import QMPSession                        # noqa: E402
 import port_guard  # noqa: E402
-from harness import Results  # noqa: E402
+from harness import Results, poll  # noqa: E402
 
 
 
@@ -295,6 +300,7 @@ def main():
 
     connecting(qmp, dbg, dev, shot)
     switched_on(qmp, dbg, dev)
+    connected_at_once(dbg, dev)
     return report()
 
 
@@ -335,6 +341,42 @@ def switched_on(qmp, dbg, dev):
     m = wait_for(lambda m: m["connected"], 90)
     check("...and connected once netd has its answer", m["connected"] and not m["asking"],
           f"ip={m['ip']} asking={m['asking']}")
+
+
+def connected_at_once(dbg, dev):
+    # --- 11. a fast connection is seen, in the grouped button ----------
+    dbg.send("sh config set desktop.tray.quick on")
+    try:
+        grouped = poll(lambda: dbg.json("gui quick --json").get("button", [0, 0, 0])[2] > 0, 15)
+        check("the network item is in Quick Settings' button", bool(grouped))
+        dbg.timeout = 25
+        dbg.send(f"sh netctl down {dev}")
+        off = poll(lambda: net(dbg)["admin_down"], 15)
+        dbg.settle()
+        t = net(dbg)["tray"]
+        wid = dbg.watch(t["x"], t["y"], t["w"], t["h"])
+        try:
+            dbg.send(f"sh netctl up {dev}")
+            dbg.timeout = 6.0
+            # The off icon, the frames, the connected one: two changes are no animation.
+            poll(lambda: dbg.watched(wid)["changes"] >= 5, 8)
+            n = dbg.watched(wid)["changes"]
+        finally:
+            dbg.send(f"gui watch off {wid}")
+        m = poll(lambda: (lambda m: m if m["connected"] else None)(net(dbg)), 30) or net(dbg)
+        check("a connection made at once still moves the icon", bool(off) and n >= 5 and m["connected"],
+              f"{n} pictures, connected={m['connected']}")
+        poll(lambda: not net_item(dbg)["moving"], 10)
+        n = tray_pictures(dbg, 1.5)
+        check("...which then stands still", n == 1, f"{n} pictures")
+    finally:
+        dbg.timeout = 6.0
+        dbg.send(f"sh netctl up {dev}")
+        dbg.send("sh config set desktop.tray.quick off")   # as separate_tray_icons() left it: its own restore follows
+
+
+def net_item(dbg):
+    return next(i for i in dbg.json("diag start taskbar")["items"] if i["name"] == "network")
 
 
 def tray_pictures(dbg, span, want=0):

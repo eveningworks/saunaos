@@ -172,7 +172,7 @@ static void compute(struct item *it, int *mark) {
     struct unetview v;
     network_view(&v);
     set_icon(&it[T_NETWORK], unetview_icon(&v));
-    it[T_NETWORK].anim = v.connecting;
+    it[T_NETWORK].anim = v.connecting || (v.moving && wm_anim_enabled());
     it[T_NETWORK].hidden = !tray_want_shown("network", v.have_device);
 
     // Shown while somebody is on this machine, lit while one sees the desktop.

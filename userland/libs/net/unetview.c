@@ -11,6 +11,9 @@
 // A link that is down for this long after the switch went on is
 // renegotiating, not unplugged.
 #define NEGOTIATE_NS (20ull * 1000000000ull)
+// The same for a card that just appeared (the desktop starting, an adapter
+// plugged in), shorter: there, no cable at all is as likely.
+#define APPEARED_NS (6ull * 1000000000ull)
 
 // 169.254/16: udhcp's own address when no server answered -- "configured
 // itself", not "on a network".
@@ -32,10 +35,12 @@ static void phase_put(struct unetview_watch *w, const struct netctl_event *e) {
             w->cap = cap;
         }
         w->nphase++;
+        w->phases[i].asked = 0;
     }
     strlcpy(w->phases[i].dev, e->dev, sizeof w->phases[i].dev);
     w->phases[i].phase = e->phase;
     w->phases[i].since_ns = e->since_ns;
+    if (e->phase == NETCTL_PHASE_ASKING) w->phases[i].asked = 1;   // kept past a BOUND in the same drain
 }
 
 static void netd_sync(struct unetview_watch *w, uint64_t now) {
@@ -133,18 +138,24 @@ static void read_devices(struct unetview *v, struct query_netdev *out, char *pin
 
 // AN ADDRESS netd IS STILL ASKING ABOUT IS NOT A CONNECTION: after a switch-on
 // the card holds its old address while the server is asked again.
-static void fill_phase(const struct unetview_watch *w, struct unetview *v, uint64_t now) {
-    if (!v->have_device || v->admin_down) return;
-    v->negotiating = v->cable_out && w->on_ns && now - w->on_ns < NEGOTIATE_NS;
+static void fill_phase(struct unetview_watch *w, struct unetview *v, uint64_t now) {
+    if (!v->have_device || v->admin_down) { w->moving_until = 0; return; }
+    v->negotiating = v->cable_out && now < w->on_until;
     v->connecting = v->negotiating;
-    if (v->cable_out) return;
+    if (v->cable_out) { v->moving = v->connecting; return; }
     for (int i = 0; i < w->nphase; i++) {
-        if (strcmp(w->phases[i].dev, v->name) || w->phases[i].phase != NETCTL_PHASE_ASKING) continue;
+        if (strcmp(w->phases[i].dev, v->name)) continue;
+        if (w->phases[i].asked) {
+            w->phases[i].asked = 0;
+            w->moving_until = now + UNETVIEW_MOVING_MS * 1000000ull;
+        }
+        if (w->phases[i].phase != NETCTL_PHASE_ASKING) continue;
         v->asking = 1;
         v->connected = 0;
         v->asking_ms = now > w->phases[i].since_ns ? (now - w->phases[i].since_ns) / 1000000ull : 0;
         v->connecting = v->asking_ms < UNETVIEW_CONNECTING_S * 1000ull;
     }
+    v->moving = v->connecting || now < w->moving_until;
 }
 
 void unetview_read(struct unetview_watch *w, struct unetview *v, struct query_netdev *dev, char *pin,
@@ -152,7 +163,9 @@ void unetview_read(struct unetview_watch *w, struct unetview *v, struct query_ne
     read_devices(v, dev, pin, pin_cap);
     uint64_t now = sys_monotonic_ns();
     netd_sync(w, now);
-    if (w->was_down && v->have_device && !v->admin_down) w->on_ns = now;
+    if (w->was_down && v->have_device && !v->admin_down) w->on_until = now + NEGOTIATE_NS;
+    else if (!w->had_device && v->have_device) w->on_until = now + APPEARED_NS;
+    w->had_device = v->have_device;
     w->was_down = v->have_device && v->admin_down;
     fill_phase(w, v, now);
 }

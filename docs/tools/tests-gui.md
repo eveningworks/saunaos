@@ -2196,7 +2196,11 @@ from the default (a sound card, a USB mouse, `--reboot`).
   with `desktop.animations = off`, and one again past 30 s while netd
   still asks behind its 169.254 address; with the wire back it must bind
   WITHOUT a Renew. Positive controls: netd treating 169.254 as set by
-  hand, and a tray that never advances a frame.
+  hand, and a tray that never advances a frame. **A connection made in
+  milliseconds** (off and on with the server answering) must still step
+  through the frames and then stand still, in Quick Settings' button as
+  the desktop ships: before `unetview.moving` it showed 2 pictures, the
+  off icon and the connected one.
   It also pins the rule the widget exists for: `link_known` is
   THREE-valued, a driver that cannot answer is not a driver saying
   "down", and the e1000 in a default QEMU guest is exactly that case --

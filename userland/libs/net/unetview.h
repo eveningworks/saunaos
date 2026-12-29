@@ -37,24 +37,30 @@ struct unetview {
     unsigned long long rx_rate, tx_rate;   // bytes a second, the last sample (the caller's)
     int  device_count;
     int  cable_out;          // the driver KNOWS the link is down
-    int  negotiating;        // ...but the card was switched on moments ago
+    int  negotiating;        // ...but the card was switched on, or appeared, moments ago
     int  asking;             // netd is asking for a lease: any address is unconfirmed
     int  connecting;         // negotiating, or asking for under UNETVIEW_CONNECTING_S
     unsigned long long asking_ms;   // for how long
+    int  moving;             // connecting, or did within UNETVIEW_MOVING_MS: the icon's animation alone
 };
 
 // How long "Connecting..." lasts before an unanswered card says so.
 #define UNETVIEW_CONNECTING_S 30
+// How long an icon moves at least once a card began to ask. A remembered
+// address is confirmed in milliseconds, between two looks of a reader that
+// looks once a second: without it a connection made that fast shows nothing.
+#define UNETVIEW_MOVING_MS 1500
 
 // The netd watch and what it has said. Zeroed to start.
 struct unetview_watch {
     struct uchan_client netd;
     int netd_up;
     uint64_t netd_next;
-    struct unetview_phase { char dev[NET_ABI_NAME_MAX]; uint32_t phase; uint64_t since_ns; } *phases;
+    struct unetview_phase { char dev[NET_ABI_NAME_MAX]; uint32_t phase; uint64_t since_ns; int asked; } *phases;
     int nphase, cap;
-    uint64_t on_ns;          // when the card last went from down to up
-    int was_down;
+    uint64_t on_until;       // a link still down is negotiating until then
+    uint64_t moving_until;
+    int was_down, had_device;
 };
 
 // Reads the card now into *v (and its raw record into *dev, may be NULL).
