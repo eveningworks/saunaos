@@ -84,6 +84,6 @@ void uui_nameask_open(struct uui_nameask *q, struct uapp *a, const char *title,
         .title = title, .w = w, .h = h, .flags = UAPP_WIN_MODAL,
         .widgets = q->items, .widget_count = 4, .layout = &q->layout, .focus = &q->focus,
         .on_action = na_on_action, .on_key = na_on_key, .on_close = na_close,
-        .log_prefix = "nameask", .default_button = &q->ok,
+        .log_prefix = "nameask", .default_button = &q->ok, .cancel_button = &q->cancel,
     });
 }

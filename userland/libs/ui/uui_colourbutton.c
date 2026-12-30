@@ -180,7 +180,7 @@ void uui_colourask_open(struct uui_colourask *q, struct uapp *a, const char *tit
         .title = title, .w = w, .h = h, .flags = UAPP_WIN_MODAL,
         .widgets = q->items, .widget_count = n, .layout = &q->layout, .focus = &q->focus,
         .on_action = ca_on_action, .on_widget = ca_on_widget, .on_close = ca_cancel,
-        .log_prefix = "colourask", .default_button = &q->ok,
+        .log_prefix = "colourask", .default_button = &q->ok, .cancel_button = &q->cancel,
     });
     if (!q->win) { uui_colourpick_free(&q->pick); free(q->labels); q->labels = 0; g_q = 0; }
 }

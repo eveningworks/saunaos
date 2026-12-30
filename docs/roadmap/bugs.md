@@ -75,7 +75,6 @@ it has exonerated one this session and convicted another.
 
 ## Reproducible
 
-- [ ] **ESC DOES NOT CANCEL SETTINGS' DIALOGS OR THE NAME PROMPT** (2026-12-30: Add account and Hex Viewer's Go to offset, 2 of 2 tried) -- details in bugs-details.md
 - [ ] **w16: THE WINDOWS TUTORIAL'S PAGES 33-37 SHOW WRITE'S OPEN DIALOG WITH A DIMMED CAPTION; 3.11 SHOWS IT LIT** (since the review round after 215423d6, measured 2026-11-16 with `wb_walk.py`: ~10,000 pixels a page, every one the dialog's caption and frame) -- details in bugs-details.md
 - [ ] **UNDER OVMF ON i440fx, THE PIIX IDE DISK'S FIRST DMA READ NEVER COMPLETES** -- details in bugs-details.md
 - [ ] **THE RTL8156B's SUPERSPEED LINK ON THE YOGA FLAPS INTERMITTENTLY -- UNDER LINUX TOO.** -- details in bugs-details.md

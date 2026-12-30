@@ -401,7 +401,7 @@ int uui_runask_open(struct uapp *a, const char *path, const struct ulaunch_info 
         .focus = &g_focus,
         .on_widget = w_widget,
         .on_action = w_action,
-        .on_key = w_key,
+        .on_key = w_key,   // esc-ok: key(), which the card asks too, cancels
         .on_close = w_close,
         .log_prefix = "runask",
     };

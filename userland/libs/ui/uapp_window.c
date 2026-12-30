@@ -583,6 +583,15 @@ static void win_key(struct uapp_top *t, int key, unsigned mods) {
         if (!def->disabled && w->desc.on_action) w->desc.on_action(w, def->code);
         return;
     }
+    if (!t->key_taken && key == 0x1B && w->desc.cancel_button) {
+        // Looked up, not followed: see the field (ui/uapp.h).
+        int id = uui_router_id_of(&t->router, w->desc.cancel_button);
+        const struct uui_button *cancel = id ? lone_button(&t->router, id) : 0;
+        if (cancel) {
+            if (!cancel->disabled && w->desc.on_action) w->desc.on_action(w, cancel->code);
+            return;
+        }
+    }
     if (w->desc.on_key) w->desc.on_key(w, key, mods);
 }
 const struct uapp_top_ops APP_OPS = { app_tell, app_key };

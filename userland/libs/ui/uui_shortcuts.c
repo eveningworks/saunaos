@@ -395,10 +395,6 @@ static void sw_action(struct uapp_window *w, int code) {
 }
 
 static void sw_key(struct uapp_window *w, int key, unsigned mods) {
-    if (key == 0x1B) {
-        sw_finish();
-        return;
-    }
     int copy_key = key == 0x03 || (key == KEY_INSERT && (mods & KEY_MOD_CTRL));
     // The note's own selection is its Ctrl+C; else the sheet's rows -- all of it with none chosen.
     if (copy_key && g_sw.has_note && uui_edit_has_selection(&g_sw.note.ed)) uui_para_key(&g_sw.note, key, mods);
@@ -479,6 +475,7 @@ int uui_shortcuts_open(struct uapp *a, const struct uui_shortcuts_sheet *sh) {
         .on_draw = sw_draw,
         .log_prefix = "shortcuts",
         .default_button = &g_sw.close,
+        .cancel_button = &g_sw.close,
     };
     g_sw.win = uapp_window_open(a, &d);
     if (!g_sw.win) {

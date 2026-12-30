@@ -102,7 +102,6 @@ static void about_action(struct uapp_window *w, int code) {
 }
 
 static void about_key(struct uapp_window *w, int key, unsigned mods) {
-    if (key == 0x1B) { about_close(w); return; }   // Esc cancels a dialog
     if (uui_para_key(&g_about.line_p, key, mods)) uapp_window_redraw(w);
 }
 
@@ -168,7 +167,7 @@ void uapp_std_about(struct uapp *a) {
         .title = g_about.title, .w = w, .h = h,
         .widgets = g_about.top, .widget_count = 2, .layout = &g_about.root, .focus = &g_about.focus,
         .on_action = about_action, .on_key = about_key, .on_close = about_close,
-        .default_button = &g_about.close_b,
+        .default_button = &g_about.close_b, .cancel_button = &g_about.close_b,
         .log_prefix = "about",
     };
     // Logged before it opens: what a test of the toolkit reads, a window or not.
@@ -265,11 +264,6 @@ static void keys_log(struct uapp_window *w) {
     uapp_logf_layout("keys: layout keys_col %d %d %d %d\n", t->bx[2], t->y, t->bw[2], t->h);
 }
 
-static void keys_key(struct uapp_window *w, int key, unsigned mods) {
-    (void)mods;
-    if (key == 0x1B) keys_close(w);   // Esc cancels a dialog
-}
-
 void uapp_std_keys(struct uapp *a) {
     if (g_keys.win) { uapp_window_activate(g_keys.win); return; }
     const struct uapp_cmds *c = &a->cmds;
@@ -321,8 +315,8 @@ void uapp_std_keys(struct uapp *a) {
     struct uapp_window_desc d = {
         .title = g_keys.title, .w = w, .h = h, .flags = UAPP_WIN_RESIZABLE, .min_w = ch * 20, .min_h = ch * 12,
         .widgets = g_keys.items, .widget_count = 3, .layout = &g_keys.root, .focus = &g_keys.focus,
-        .on_action = keys_action, .on_widget = keys_widget, .on_key = keys_key, .on_close = keys_close,
-        .default_button = &g_keys.close_b,
+        .on_action = keys_action, .on_widget = keys_widget, .on_close = keys_close,
+        .default_button = &g_keys.close_b, .cancel_button = &g_keys.close_b,
         .log_prefix = "keys", .on_log_layout = keys_log,
     };
     ulogf("uapp: keys \"%s\": %d shortcuts\n", g_keys.title, c->nrow);

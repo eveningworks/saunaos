@@ -1806,6 +1806,8 @@ from the default (a sound card, a USB mouse, `--reboot`).
   right in Add account). Remove account, the shortcut sheet and the
   resolution countdown are measured where they already open:
   `users_page_test.py`, `dos16_window_test.py`, `screentrial_test.py`.
+  Each is then opened again and closed with Esc; in Change date and time
+  an Esc with the month's list open must close the list alone.
 - **`clock_settings_test.py`** -- System Settings' Date & time page:
   the Change... dialog, `/bin/time -s`, and the lock while network time
   is on. **The oracle is the kernel's `config get clock.utc`, never the

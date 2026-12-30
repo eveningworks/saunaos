@@ -1727,6 +1727,13 @@ def drives_keys(dbg, qmp, res, tmp):
         qmp.send_key("ret")
         res.check("Enter is Close, the sheet's default button", up and poll(lambda: dbg.window(keys) is None, 6),
                   "never opened" if not up else "still open")
+        menu_click(dbg, title, "menu.title 5")
+        poll(lambda: "menu.item 0 0" in layout(dbg), 6)
+        menu_click(dbg, title, "menu.item 0 0")
+        again = dbg.wait_window(keys, 8) and dbg.window_settled(keys)
+        qmp.send_key("esc")
+        res.check("...and so is Esc", bool(again) and poll(lambda: dbg.window(keys) is None, 6),
+                  "never opened again" if not again else "still open")
     finally:
         typed(qmp, "exit\r")
         poll(lambda: dbg.window(title) is None, 10)

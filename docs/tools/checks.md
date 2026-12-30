@@ -421,6 +421,17 @@ naming what it found; it is in the gate the moment it is saved.
   tests of those functions are the waivers. `--list` prints them;
   `--positive-control` runs each refused shape and each allowed one
   through the finder. In `preflight.sh`.
+- **`check_dialog_esc.py`** -- refuses a dialog window Esc does not
+  cancel. A dialog is a `struct uapp_window_desc` initialiser in
+  `userland/` with `UAPP_WIN_MODAL` or a `.default_button`; it names its
+  `.cancel_button`, or its `.on_key` in the same file tests for Esc
+  itself. Esc did nothing in 11 of 21 dialogs when it was written
+  (2026-12-30), each having been left to do it alone. Waive with
+  `esc-ok: <what Esc does there>` inside the initialiser. It checks that
+  an answer exists, not that it works (`dialog_buttons_test.py`).
+  `--list` shows how each answers; `--positive-control` removes the
+  cancel buttons from `set_users.c`, whose dialogs must come back
+  refused. In `preflight.sh`.
 - **`check_control_states.py`** -- refuses an app whose menu bar or
   toolbar never says when a command cannot act. Every
   `uui_toolbar_init()` / `uui_menubar_init()` given its items needs an

@@ -321,8 +321,8 @@ def main():
     dbg.settle()
     got = last(dbg, "games called ") or ""
     res.check("the description is copied, its entities read", SHORT in got, got[:120])
-    dbg.click(*at("game_cancel"))
-    dbg.wait_gone(ASK, 8)
+    dbg.key("0x1b")
+    res.check("Esc, its Cancel, closes it", dbg.wait_gone(ASK, 8), f"{[w['title'] for w in dbg.windows()]}")
 
     click_row(dbg, "Norton Commander Quest")
     res.check("a program outside Games is not taken for the game called like it", about() is None and "norton-title.png" not in srv.hits, f"{about()}")

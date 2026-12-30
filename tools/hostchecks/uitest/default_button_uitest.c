@@ -6,6 +6,11 @@
 // on_key and commit nothing; one that ignored `disabled` passes the first
 // half, so a greyed default must commit nothing; one that took Ctrl+Enter
 // too would steal a field's own binding, so that must reach on_key.
+//
+// AND ITS CANCEL BUTTON (cancel_button), Esc's: one that closed on any Esc
+// would take a control's own (key_taken), and one that followed the pointer
+// before finding it among the widgets would read whatever an older program
+// has past the end of its shorter desc.
 #include <string.h>
 #include "ui/uapp.h"
 #include "ui/uapp_internal.h"
@@ -19,7 +24,7 @@ static void on_action(struct uapp_window *w, int code) { (void)w; g_action = cod
 static void on_key(struct uapp_window *w, int key, unsigned mods) { (void)w; (void)key; (void)mods; g_keys++; }
 
 int main(void) {
-    uitest_begin("default_button", "uapp_window_desc.default_button: Enter is the dialog's answer");
+    uitest_begin("default_button", "a dialog's Enter is its default button, its Esc its cancel button");
     static struct uui_button ok = { .code = 42 };
     static struct uapp_window w;
     w.desc.on_action = on_action;
@@ -48,5 +53,31 @@ int main(void) {
     w.desc.default_button = 0;
     WIN_OPS.key(&w.top, '\n', 0);
     utest_check(g_action == -1 && g_keys == 3, "with no default, Enter reaches on_key");
+
+    static struct uui_button cancel = { .code = 7 }, stray = { .code = 9 };
+    static struct uui_item btns[1], items[1];
+    static struct uui_layout row;
+    btns[0] = (struct uui_item)UUI_ITEM(button, cancel, "cancel", .id = 5);
+    row = (struct uui_layout){ .dir = UUI_ROW, .items = btns, .count = 1 };
+    items[0] = (struct uui_item)UUI_ITEM(layout, row, 0);
+    uui_router_init(&w.top.router, items, 1);
+    WIN_OPS.key(&w.top, 0x1B, 0);
+    utest_check(g_action == -1 && g_keys == 4, "with no cancel button, Esc reaches on_key");
+    w.desc.cancel_button = &cancel;
+    WIN_OPS.key(&w.top, 0x1B, 0);
+    utest_check(g_action == 7 && g_keys == 4, "Esc commits the cancel button, and is spent");
+    g_action = -1;
+    w.top.key_taken = 1;
+    WIN_OPS.key(&w.top, 0x1B, 0);
+    utest_check(g_action == -1 && g_keys == 5, "an Esc a focused control used does not cancel");
+    w.top.key_taken = 0;
+    cancel.disabled = 1;
+    WIN_OPS.key(&w.top, 0x1B, 0);
+    utest_check(g_action == -1 && g_keys == 5, "a greyed cancel commits nothing");
+    w.desc.cancel_button = &stray;
+    WIN_OPS.key(&w.top, 0x1B, 0);
+    w.desc.cancel_button = (const struct uui_button *)8;
+    WIN_OPS.key(&w.top, 0x1B, 0);
+    utest_check(g_action == -1 && g_keys == 7, "one that is not among the widgets is never followed");
     return uitest_end();
 }

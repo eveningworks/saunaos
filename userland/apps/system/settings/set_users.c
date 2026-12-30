@@ -429,7 +429,7 @@ static void users_open_dialog(struct uapp *a, int mode) {
         .w = w, .h = h, .flags = UAPP_WIN_MODAL,
         .widgets = UD, .widget_count = n, .layout = &UD_LAYOUT, .focus = &g_ud_focus,
         .on_widget = ud_on_widget, .on_action = ud_on_action, .on_key = ud_on_key, .on_close = ud_close,
-        .log_prefix = "settings.users", .default_button = &g_ud_ok,
+        .log_prefix = "settings.users", .default_button = &g_ud_ok, .cancel_button = &g_ud_cancel,
     });
     ulogf("settings: users dialog %s %s\n", mode == U_REMOVE ? "remove" : mode == U_SET ? "set" : "change",
           g_ud_win ? "open" : "FAILED");
@@ -568,7 +568,7 @@ static void users_open_add(struct uapp *a) {
         .title = "Add account", .w = w, .h = h, .flags = UAPP_WIN_MODAL,
         .widgets = AD, .widget_count = 3, .layout = &AD_LAYOUT, .focus = &g_ad_focus,
         .on_widget = ad_on_widget, .on_action = ad_on_action, .on_key = ad_on_key, .on_close = ad_close,
-        .log_prefix = "settings.users", .default_button = &g_ad_ok,
+        .log_prefix = "settings.users", .default_button = &g_ad_ok, .cancel_button = &g_ad_cancel,
     });
     ulogf("settings: users add dialog %s\n", g_ad_win ? "open" : "FAILED");
 }
@@ -673,7 +673,7 @@ static void users_open_remove(struct uapp *a, const struct other *o) {
         .title = "Remove account", .w = w, .h = h, .flags = UAPP_WIN_MODAL,
         .widgets = RM, .widget_count = 4, .layout = &RM_LAYOUT, .focus = &g_rm_focus,
         .on_action = rm_on_action, .on_close = rm_close,
-        .log_prefix = "settings.users", .default_button = &g_rm_ok,
+        .log_prefix = "settings.users", .default_button = &g_rm_ok, .cancel_button = &g_rm_cancel,
     });
     ulogf("settings: users remove dialog %s %s\n", o->name, g_rm_win ? "open" : "FAILED");
 }

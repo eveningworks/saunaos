@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tools/tests/gui/dialog_buttons_test.py -- a dialog's row of only buttons is centred, by pixels.
+"""tools/tests/gui/dialog_buttons_test.py -- a dialog's row of only buttons is centred, by pixels, and Esc is its Cancel.
 
     python3 tools/lib/vm.py start        # or --disk a copy
     python3 tools/tests/gui/dialog_buttons_test.py
@@ -15,10 +15,15 @@ MEASURED ON THE SCREEN, not from the layout: along the row's middle, from the wi
 pixel that is not its ground, and from the last one to the right edge. The layout log only says how high the
 row is. A row that is drawn elsewhere, or not at all, fails.
 
+Then each is opened again and Esc sent to it, which is uapp_window_desc.cancel_button's
+(tools/hostchecks/uitest/default_button_uitest.c has the rule, tools/checks/check_dialog_esc.py that every
+dialog has an answer).
+
 POSITIVE CONTROL: put `UUI_FILL_W` back for `UUI_CENTER` on set_clock.c's CD_BTN_ROW: its line goes red.
+Take `.cancel_button` out of set_users.c's Add account: its "Esc closes it" does.
 """
 
-RUNNER = {"name": "dlgbuttons", "covers": "a dialog's button row is centred: Settings', the name prompt, w16's"}
+RUNNER = {"name": "dlgbuttons", "covers": "a dialog's button row is centred and Esc cancels it: Settings', the name prompt, w16's"}
 
 import argparse
 import os
@@ -47,8 +52,9 @@ def buttons(dbg, prefix, names, have):
     return [have[n] for n in names] if all(n in have for n in names) else None
 
 
-def dialog(dbg, qmp, res, tmp, title, prefix, names, cancel, opener):
-    """Open one with `opener`, measure its row, close it with its button `cancel`."""
+def dialog(dbg, qmp, res, tmp, title, prefix, names, cancel, opener, popup=None):
+    """Open one with `opener`, measure its row, close it with its button `cancel`; again, and close it with Esc --
+    after an Esc that is its drop-down `popup`'s, and closes the list alone."""
     dbg.logs(f"{prefix}: layout", clear=True)
     opener()
     have = {}
@@ -69,7 +75,21 @@ def dialog(dbg, qmp, res, tmp, title, prefix, names, cancel, opener):
     print(f"        {title}: {got} in {c['w']} px, {png}")
     x, y, w, h = have[cancel]
     dbg.click(c["x"] + x + w // 2, c["y"] + y + h // 2)
-    res.check(f"'{title}': Cancel closes it", dbg.wait_gone(title))
+    if not res.check(f"'{title}': Cancel closes it", dbg.wait_gone(title)):
+        return
+    dbg.settle()
+    opener()
+    if res.check(f"'{title}' opens again", bool(dbg.wait_window(title, 15))):
+        dbg.window_settled(title)
+        if popup:
+            c = dbg.window(title)["content"]
+            x, y, w, h = have[popup]
+            dbg.click(c["x"] + x + w // 2, c["y"] + y + h // 2)
+            dbg.key("0x1b")
+            res.check(f"'{title}': with {popup}'s list open, Esc closes only the list", dbg.window(title) is not None)
+        dbg.key("0x1b")
+        if not res.check(f"'{title}': Esc closes it", dbg.wait_gone(title)):
+            dbg.close_window(title)
 
 
 def settings(dbg, page, widget):
@@ -95,7 +115,7 @@ def dialogs(dbg, qmp, res, tmp):
         if title is None:
             title = "Set password" if got == "users_set" else "Change password"
         dialog(dbg, qmp, res, tmp, title, prefix, names, next(n for n in names if "cancel" in n),
-               lambda: dbg.click(*dbg.widget_center(got, SETTINGS)))
+               lambda: dbg.click(*dbg.widget_center(got, SETTINGS)), "clock_month" if got == "clock_change" else None)
     dbg.close_window(SETTINGS)
 
     dbg.spawn("/bin/wm/apps/hexview /bin/ls")

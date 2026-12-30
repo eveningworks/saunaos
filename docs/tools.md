@@ -176,7 +176,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `desktop_restart_test.py` -- apps outlive the desktop
 - `desktop_shell_test.py` -- the desktop's icons when the shell drawing them dies or hangs under a gesture
 - `devmgr_test.py` -- The Device Manager: its tree is drawn, its views switch, and Disable works
-- `dialog_buttons_test.py` -- a dialog's row of only buttons is centred, by pixels
+- `dialog_buttons_test.py` -- a dialog's row of only buttons is centred, by pixels, and Esc is its Cancel
 - `dialog_test.py` -- verify the compositor's confirm dialog's two buttons
 - `doom_data_test.py` -- DOOM's game data and key sheet: the downloader, the launcher, F1
 - `dos16_window_test.py` -- A DOS program in w16's window (docs/design/dos-design.md, stages 0, 1 and 1b), checked by pixel
@@ -591,6 +591,7 @@ Full entries: [`docs/tools/checks.md`](tools/checks.md).
 - `check_control_states.py` -- Refuse an app whose menu bar or toolbar never says when a command cannot act
 - `check_copy_user.py` -- a vmm_copy_*_user() result tested as if it
 - `check_deps.py` -- prove the build's header dependency tracking works
+- `check_dialog_esc.py` -- Refuses a dialog window that Esc does not cancel
 - `check_dispatch.py` -- Refuse a dispatch chain that has grown big enough to want a table
 - `check_docs.py` -- the documentation rules that rotted before
 - `check_drivers.py` -- Refuse a driver that declares itself to nothing, and a driver file

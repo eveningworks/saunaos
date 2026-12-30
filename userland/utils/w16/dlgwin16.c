@@ -555,7 +555,7 @@ void w16_dlgwin_open(struct w16 *w, struct uapp *a, uint16_t hwnd) {
         .min_w = sizable ? w16_up(2 * W16_FRAME + 3 * (W16_CAPTION + 1)) : 0,   // as small as 3.1 let one be
         .min_h = sizable ? w16_up(2 * W16_FRAME + W16_CAPTION) : 0,
         .state = (void *)(uintptr_t)hwnd,
-        .on_key = on_key,
+        .on_key = on_key,   // esc-ok: the 16-bit program hears it, and its dialog manager cancels
         .on_key_up = on_key_up,
         .on_phys_key = on_phys_key,
         .on_focus = on_focus,

@@ -191,6 +191,6 @@ void raskgame_open(struct uapp *a, const char *exe, const char *name, int dos, i
         .title = "Which game is this?", .w = w, .h = h, .flags = UAPP_WIN_MODAL, .widgets = g_items,
         .widget_count = (int)(sizeof g_items / sizeof g_items[0]), .focus = &g_focus, .on_action = on_action,
         .on_widget = on_widget, .on_key = on_key, .on_draw = on_draw, .on_close = close_window,
-        .log_prefix = "retrolauncher game", .default_button = &g_use,
+        .log_prefix = "retrolauncher game", .default_button = &g_use, .cancel_button = &g_cancel,
     });
 }

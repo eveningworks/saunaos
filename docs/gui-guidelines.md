@@ -770,7 +770,10 @@ The desktop shows a photograph, so nothing on it is a solid fill:
 **Esc is app-local and closes nothing.** It cancels a dialog, closes a
 menu, clears a selection. It used to quit six apps, which is not what
 Esc does on any desktop and which put unsaved work one stray press away
-once Esc became the menu-close key too.
+once Esc became the menu-close key too. **A dialog names its Cancel (or
+its only button, Close) in `uapp_window_desc.cancel_button`** and the
+toolkit does the rest: an open list or a control that uses Esc has it
+first. `tools/checks/check_dialog_esc.py` refuses a dialog without one.
 
 **Alt+F4 closes the focused window, and the window manager handles it**
 -- it never reaches the app, exactly as on Windows (routed through

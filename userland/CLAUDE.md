@@ -122,7 +122,8 @@ most often:
 11. **A TEXT FIELD OWES THE TEXT CURSOR, A BLINKING CARET AND ENTER,
     WHEREVER IT IS DRAWN** -- a dialog names its OK in
     `uapp_window_desc.default_button` (Enter in a field commits it, greyed
-    does nothing), never an `on_key` testing `'\n'`; a COMPOSITOR overlay
+    does nothing), never an `on_key` testing `'\n'`, and its Cancel in
+    `cancel_button`, Esc's (a check refuses a dialog with no Esc); a COMPOSITOR overlay
     with a field fills its `text_at` slot, which gives it the I-beam AND
     the blink (without it the caret sits solid). Its pictures are the
     theme's icons (`icon_get()`), not glyphs drawn from shapes

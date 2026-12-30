@@ -150,6 +150,11 @@ LIBC_OWN = ["userland/libs/libc/stat.c", "userland/libs/libc/time.c", "userland/
 # Each control: (source, before, after, cases that must go red). The edit
 # is applied to a COPY; the checked-in file is never touched.
 CONTROLS = [
+    # A dialog's Esc that a control had already used: the list closed and the dialog with it.
+    ("userland/libs/ui/uapp_window.c",
+     "    if (!t->key_taken && key == 0x1B && w->desc.cancel_button) {",
+     "    if (key == 0x1B && w->desc.cancel_button) {",
+     ["default_button"]),
     # The Options window sized by the page and the sidebar alone, the scroll
     # bar's strip forgotten: a stacked segmented row past its card's padding.
     ("userland/libs/ui/uui_prefs.c",

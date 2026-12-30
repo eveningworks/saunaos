@@ -712,8 +712,17 @@ struct uapp_window_desc {
     // READY (a pop-up's: after uapp_shell_toast(); the taskbar's: from its
     // first frame of the band's size, WIN_EV_SHELL_BAR; the desktop's the same,
     // WIN_EV_SHELL_DESK).
-    // Last, so a program built before it keeps its layout.
     int shell;
+
+    // THE CANCEL BUTTON: an Esc the focus ring did not take, nor an open
+    // popup, is a click on it, unless it is disabled -- Windows' IDCANCEL,
+    // Qt's reject(). Close, in a window with only that: the same button as
+    // `default_button`. One of `widgets`; NULL when Esc means something more
+    // particular, which is then on_key's (tools/checks/check_dialog_esc.py
+    // refuses a dialog with neither).
+    // Last, so a program built before it keeps its layout; what lies past the
+    // end of ITS desc is only ever compared with `widgets`, never followed.
+    const struct uui_button *cancel_button;
 };
 
 // Opens it. `desc` is COPIED, so it may be a compound literal; the

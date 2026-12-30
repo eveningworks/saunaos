@@ -462,7 +462,8 @@ const char *radd_open(struct uapp *a, const char *path, const char *const *cats,
     g_win = uapp_window_open(a, &(struct uapp_window_desc){
         .title = image ? "Add a CD" : "Add a game", .w = w, .h = h, .flags = UAPP_WIN_MODAL, .widgets = g_items,
         .widget_count = (int)(sizeof g_items / sizeof g_items[0]), .focus = &g_focus, .on_action = on_action,
-        .on_draw = on_draw, .on_close = close_window, .log_prefix = "retrolauncher add", .default_button = &g_add,
+        .on_draw = on_draw, .on_close = close_window, .log_prefix = "retrolauncher add",
+        .default_button = &g_add, .cancel_button = &g_cancel,
     });
     return g_win ? 0 : "The window could not be opened.";
 }

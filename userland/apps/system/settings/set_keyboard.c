@@ -359,7 +359,7 @@ static void kp_open(struct uapp *a) {
         .widgets = KP, .widget_count = 3, .layout = &g_kp_layout, .focus = &g_kp_focus,
         .on_widget = kp_on_widget, .on_action = kp_on_action, .on_key = kp_on_key,
         .on_close = kp_close,
-        .log_prefix = "settings.kblayout",
+        .log_prefix = "settings.kblayout", .cancel_button = &g_kp_cancel,
     });
     ulogf("settings: keyboard add dialog %s\n", g_kp_win ? "open" : "FAILED");
 }

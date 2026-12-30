@@ -161,7 +161,8 @@ filled one nobody can reach (`widget-ops-ok:`, `key-routing-ok:`); a
 (`dispatch-ok:`); `ugfx_set_font()` without putting the old font back
 (`font-ok:`); a BYTE of a UTF-8 string measured as a character -- step
 with `ugfx_text_decode()` (`text-loop-ok:`); a menu bar or toolbar with
-no `item_flags` (`flags-ok:`); a new `time.sleep(` in a test -- wait on
+no `item_flags` (`flags-ok:`); a dialog Esc does not cancel
+(`esc-ok:`); a new `time.sleep(` in a test -- wait on
 what you assert (`sleep-ok:`); a build stamp as a string literal or
 an array sized by its string -- `SAUNAOS_STAMP_ARRAY` (`version.h`), or
 the linker merges strings into it and a `-dirty` id moves what follows

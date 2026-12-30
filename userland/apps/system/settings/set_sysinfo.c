@@ -331,7 +331,7 @@ void sysinfo_rename_open(struct uapp *a) {
         .title = "Rename this computer", .w = w, .h = h, .flags = UAPP_WIN_MODAL,
         .widgets = RN, .widget_count = 5, .layout = &RN_LAYOUT, .focus = &g_rn_focus,
         .on_action = rn_on_action, .on_key = rn_on_key, .on_close = rn_close,
-        .log_prefix = "settings.rename", .default_button = &g_rn_ok,
+        .log_prefix = "settings.rename", .default_button = &g_rn_ok, .cancel_button = &g_rn_cancel,
     });
 }
 

@@ -304,8 +304,8 @@ def main():
         dbg.logs("retrolauncher add: layout", clear=True)
         qmp.mouse_up()
         res.check("the drop asks about it", dialog(), f"{[x['title'] for x in dbg.windows()]}")
-        dbg.click(*at("add_cancel"))
-        res.check("...and Cancel adds nothing", dbg.wait_gone(ADD, 8) and "DARKSUN3" not in sh("ls /home/user/DOS"),
+        dbg.key(K_ESC)
+        res.check("...and Esc, its Cancel, adds nothing", dbg.wait_gone(ADD, 8) and "DARKSUN3" not in sh("ls /home/user/DOS"),
                   sh("ls /home/user/DOS"))
 
     # --- closed: the disc it mounted goes, and no other -------------------------------------------------------------------
