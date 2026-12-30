@@ -704,13 +704,16 @@ int sys_munmap(struct syscall_ctx *c) {
     // must find no region, not map the page again (mmap_fault_in()).
     mm_lock(mm);
     locked = 1;
-    if (!len || (addr & 0xFFF) || (len & 0xFFF) ||
-        !uaddr_is_mmap_range(addr)) {
+    if (!len || (addr & 0xFFF) || !uaddr_is_mmap_range(addr)) {
         ret = -EINVAL; goto out;
     }
 
     // A length that wraps the end past 2^64 is no range at all.
     if (len > UADDR_MMAP_LIMIT - addr) { ret = -EINVAL; goto out; }
+    // UP TO WHOLE PAGES, as SYS_MMAP takes a length: `sizeof` mapped
+    // something, so it must unmap it. Refused, it leaked quietly -- every
+    // GUI program ran out of mappings (MMAP_MAX_REGIONS) in a long session.
+    len = (len + 4095) & ~4095ULL;
     uint64_t end = addr + len;
 
     // EVERY BYTE MAPPED, across as many ADJACENT regions as it takes --

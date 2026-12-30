@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-// WHOLE PAGES: SYS_MUNMAP refuses a length that is not.
+// Whole pages, as an object is mapped.
 #define VIEW_BYTES ((sizeof(struct notify_view) + 4095) & ~(size_t)4095)
 
 static void view_name(char *out, int cap, int pid) { snprintf(out, (size_t)cap, NOTIFY_VIEW_FMT, pid); }

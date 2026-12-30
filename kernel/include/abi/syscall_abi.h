@@ -2180,7 +2180,8 @@ struct sys_statx {
                          // -errno. The stream is also released when
                          // its owner dies, like fds and windows.
 
-#define SYS_MUNMAP 79 // RDI = addr, RSI = length (both page-aligned).
+#define SYS_MUNMAP 79 // RDI = addr (page-aligned), RSI = length, rounded
+                      // UP to whole pages as SYS_MMAP's is.
                       // Unmaps [addr, addr+len) and frees the frames
                       // behind any pages that were touched. The range
                       // may span ADJACENT mappings (mprotect splits

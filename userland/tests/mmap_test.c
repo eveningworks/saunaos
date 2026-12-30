@@ -348,7 +348,10 @@ int main(void) {
     utest_check(e == MAP_FAILED && sys_errno() == EINVAL,
           "an unaligned offset is EINVAL");
     utest_check(sys_munmap((void *)(ARENA_BASE + 1), 4096) == -1 &&
-          sys_errno() == EINVAL, "unaligned munmap is EINVAL");
+          sys_errno() == EINVAL, "munmap at an address inside a page is EINVAL");
+    char *part = sys_mmap(0, 16, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    utest_check(in_arena(part) && sys_munmap(part, 16) == 0 && region_at(part, 0) == 0,
+          "the length that mapped part of a page unmaps it");
     utest_check(sys_munmap((void *)(ARENA_BASE + 0x100000000ULL), 4096) == -1 &&
           sys_errno() == EINVAL, "munmap of a hole is EINVAL");
 

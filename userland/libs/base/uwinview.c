@@ -13,8 +13,7 @@ static void view_name(char *out, int cap, int pid, uint32_t gen) {
 }
 
 struct win_view *win_view_create(uint32_t gen, uint32_t rows) {
-    // WHOLE PAGES: SYS_MUNMAP refuses a length that is not. The rows the
-    // rounding leaves room for are the object's too.
+    // WHOLE PAGES: the rows the rounding leaves room for are the object's too.
     uint64_t bytes = (HEAD + (uint64_t)(rows ? rows : 1) * sizeof(struct win_view_row) + PAGE - 1) &
                      ~(uint64_t)(PAGE - 1);
     char nm[SHM_NAME_MAX];
