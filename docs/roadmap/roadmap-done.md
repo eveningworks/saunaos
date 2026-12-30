@@ -595,6 +595,7 @@ them by title.
 - [x] ~~Stage 3's diagnosis~~ DONE 2026-11-05 -- host deadlines behind `sh`, not app state; `sh` gets 60 s
 - [x] ~~An app-busy protocol~~ DONE 2026-11-18 -- a sync waits for the app to be idle; settle() lost its grace
 - [x] ~~The animation checks onto the WM's own frame record~~ DONE 2026-12-01 -- `gui watch`, a rect of the composed frame; `dbg.pictures()`
+- [x] Read the flakes still open in docs/roadmap/test-flakes.md, by rate (`test_history.py --flaky --clean`)
 
 ### A faster GUI suite
 

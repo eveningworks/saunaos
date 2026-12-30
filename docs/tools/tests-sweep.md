@@ -1330,7 +1330,7 @@ report is ON only after `enter_gui()`").
   own pass -- a root REPAIR of `/` (`fsck -r`, unstoppable) holds it
   first, under a QEMU I/O throttle with the disk cache dropped so it
   lasts ~2 s whatever the guest's speed, since `/` alone takes a fifth
-  of a second (the Escape check is red: `docs/roadmap/test-flakes.md`).
+  of a second.
   Positive control: without Disks' warm-up of its progress drawing, the
   Stop never lands. On the blank one a
   new GPT and partition (believed from `lsblk`), mount (from `df`, and

@@ -268,8 +268,6 @@ list below. The list is GENERATED; the text above it is hand-written.
 - Layer 7 -- The GUI -- [details/unfiled.md](details/unfiled.md)
 - Layer 8 -- Tooling, observability and docs -- [details/unfiled.md](details/unfiled.md)
 - Known issues and papercuts (unscheduled) -- [details/unfiled.md](details/unfiled.md)
-- `tools/tests/gate/ktest_run.py` reports the debug console never came up -- [details/unfiled.md](details/unfiled.md)
-- `heap-debug`'s use-after-free check fails about 1 run in 15 -- [details/unfiled.md](details/unfiled.md)
 - One `etc_config_set()` write failed on a graphical boot, and did not reproduce -- [details/unfiled.md](details/unfiled.md)
 - Idea: make heap debug reachable from boot (2026-08-17) -- [details/unfiled.md](details/unfiled.md)
 - DIAGNOSED and fixed: GP fault in the heap after repeated setting changes (2026-08-17) -- [details/unfiled.md](details/unfiled.md)
@@ -283,9 +281,5 @@ list below. The list is GENERATED; the text above it is hand-written.
 - TFS3: A STEPPED APPEND CAN ERASE THE FILE'S EXISTING PREFIX -- [details/unfiled.md](details/unfiled.md)
 - TFS3: A FAILED INDIRECT-TABLE READ IS RETURNED AS ZEROS -- [details/unfiled.md](details/unfiled.md)
 - TFS3: the five fixes, in order -- [details/unfiled.md](details/unfiled.md)
-- `vm.py exec` right after `vm.py start` returns NO OUTPUT for its first command. -- [details/unfiled.md](details/unfiled.md)
-- THE LENOVO'S RTL8156B HALTED ITS BULK OUT ENDPOINT FIVE TIMES IN 10 MS UNDER SUSTAINED TRANSMIT -- [details/unfiled.md](details/unfiled.md)
-- `tools/cost_audit.py`: syscalls and disk reads of fixed commands and an idle desktop, against a stored baseline, at every release -- [details/unfiled.md](details/unfiled.md)
-- A program that runs a shell on a pty of its own is killed by SIGHUP when it closes the master -- over telnet only -- [details/unfiled.md](details/unfiled.md)
 
 <!-- END details index -->

@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 47 | 89 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 11 |
 | [Storage](#storage) | 98 | 88 |
-| [The GUI](#the-gui) | 272 | 475 |
+| [The GUI](#the-gui) | 271 | 476 |
 | [Hardware](#hardware) | 132 | 212 |
 | [Tooling and docs](#tooling-and-docs) | 60 | 114 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **713** | **1217** |
+| **Total** | **712** | **1218** |
 <!-- END at-a-glance -->
 
 
@@ -512,13 +512,12 @@ The desktop is in ring 3 already. These are what it still lacks.
 **Needs:** `docs/design/gui-test-sync-design.md`, which measures the flakes and stages this.
 
 - [ ] `test_history.py --flaky` counts a check flaky only when it failed AND passed on the same code -- Chromium's and Mozilla's definition
-- [ ] Read the flakes still open in docs/roadmap/test-flakes.md, by rate (`test_history.py --flaky --clean`)
 - [ ] Mark the work slow checks wait on -- File Manager operations, Hex Viewer's clipboard, Device Manager's `devctl` (`uapp_work_begin()`)
 - [ ] The GUI suite runs with `desktop.animations` off, and a test about motion turns it on -- Android's rule for Espresso
 - [ ] A test clock: the frame time `uui_anim` pins, steppable from `gui`, so an animation check lands on an exact frame -- GTK's frame clock
 - [ ] Measure the suite again, by the same classification
 
-*5 done -- [roadmap-done.md](roadmap-done.md#gui-tests-that-wait-for-state-not-time)*
+*6 done -- [roadmap-done.md](roadmap-done.md#gui-tests-that-wait-for-state-not-time)*
 
 ### A faster GUI suite
 **Needs:** nothing. 173 tools, ~7,100 tool-seconds, ~920 s on 8 guests (2026-12-08) -- bounded by the total, so less work, not more guests. The maintainer took all four (2026-12-08).

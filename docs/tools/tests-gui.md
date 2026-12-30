@@ -1520,8 +1520,8 @@ from the default (a sound card, a USB mouse, `--reboot`).
   SCREEN comes up (the greeter, drawn: the field white, its arrow in the
   accent), a wrong password is refused with the field emptied, and the
   right one starts the session again as `user`. Puts the machine back
-  (no password, automatic sign-in on). Clicks in the dialog wait for a
-  settled frame: keys typed in the same moment were lost (`docs/roadmap/test-flakes.md`).
+  (no password, automatic sign-in on). It types straight after its clicks,
+  which the compositor keeps in order (1f3a50db2).
   Positive control: make privd's `pass_check()` always 1 -- the wrong
   password's two checks go red.
 - **`netheal_session_test.py`** -- netheal with a person at the machine
