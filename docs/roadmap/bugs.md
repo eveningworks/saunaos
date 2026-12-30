@@ -43,7 +43,6 @@ the symptoms is not a diagnosis.
 it has exonerated one this session and convicted another.
 
 - [ ] **`delay_test`'S DISK CHECK FAILS EVERY RUN ON THE X99** (2026-11-23, 6 of 6 at 97f76a90 and on per-core run queues) -- details in bugs-details.md
-- [ ] **THE ASUS FLASHES A RED PANIC SCREEN FOR ~200 MS WHILE REBOOTING, THEN RESTARTS -- ITS TEXT IS LOST.** -- details in bugs-details.md
 - [ ] **A TREE OF SMALL FILES COPIES TO A QUICK-REMOVAL STICK AT UNDER 1 MB/s: EACH FILE IS 5 SMALL WRITES ON FAT32 AND 10 ON TFS3, ~30 MS EACH.** -- details in bugs-details.md
 - [ ] **ON THE ASUS A CONNECT TO THE DEV HOST'S UPDATE SERVER SOMETIMES GETS NO SYN-ACK: `cannot connect ... connection reset by peer`.** -- details in bugs-details.md
 - [ ] **SUSTAINED USB-STORAGE I/O STALLS THE WHOLE MACHINE UNDER QEMU (NOT ON THE ASUS).** -- details in bugs-details.md
@@ -51,6 +50,7 @@ it has exonerated one this session and convicted another.
 - [ ] **UNDER `PROFILE=debug` THE FULL KTEST SUITE HUNG IN `[smp]` ON THE KERNEL LOCK WITH NO HOLDER RECORDED** (2026-11-22, 1 run in 1; `ktest smp` alone 7 in 7; cause NOT established) -- details in bugs-details.md
 
 ## Intermittent -- a rate, not a verdict
+- [ ] **THE ASUS FLASHED A RED PANIC SCREEN WHILE REBOOTING -- NOT SEEN SINCE 2026-10-16, AND ITS TEXT WOULD BE KEPT NOW.** (0 in 46 deliberate restarts on 2026-12-30; cause NOT established) -- details in bugs-details.md
 - [ ] **ONE BOOT IN WHICH NO DYNAMIC PROGRAM COULD START: EVERY SYMBOL LOOKUP IN LIBC AND LIBBASE FAILED FROM THE FIRST ONE.** -- details in bugs-details.md
 - [ ] **THE ASUS'S R8153 STOPS ANSWERING ITS PHY-STATUS READS WHILE STILL CARRYING TRAFFIC.** -- details in bugs-details.md
 - [ ] **ON THE ASUS A DRAGGED WINDOW'S BOTTOM PART MOVES "LIKE JELLY", NOT AT THE SAME PACE AS THE TOP.** -- details in bugs-details.md
