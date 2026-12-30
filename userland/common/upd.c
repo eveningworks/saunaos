@@ -1208,10 +1208,10 @@ static int copy_checked(const char *src, const char *dst, const struct upd_file 
     return 0;
 }
 
-// FAT32 has no atomic replace, so the kernel goes in by delete-then-rename
-// in the order that keeps a bootable kernel at every step, and a cut
-// between the two leaves no kernel.bin -- which GRUB's `set fallback`
-// turns into a boot of kernel.old with nobody at the menu.
+// The running kernel is moved to kernel.old, then the new one takes its name:
+// two renames, and a cut between them leaves no kernel.bin -- which GRUB's
+// `set fallback` turns into a boot of kernel.old with nobody at the menu.
+// (A copy would close that, for a third kernel's room on /boot.)
 //
 // WHICH KERNEL IS KEPT DEPENDS ON WHICH ONE IS RUNNING. Normally kernel.bin
 // is, and it becomes kernel.old. After a rescue boot kernel.old is the one
@@ -1226,9 +1226,8 @@ static int install_kernel_rw(struct upd_file *f, const struct upd_hooks *h, int 
         return -1;
     }
     if (previous) {
-        unlink(KERNEL_PATH);
-        if (sys_rename(tmp, KERNEL_PATH) != 0) {
-            problem(h, "kernel: could not rename %s into place -- GRUB falls back to %s", tmp, KERNEL_OLD);
+        if (rename(tmp, KERNEL_PATH) != 0) {   // replaces: one kernel.bin or the other
+            problem(h, "kernel: could not put %s in place -- GRUB falls back to %s", tmp, KERNEL_OLD);
             return -1;
         }
         say(h, "kernel: installed; this boot runs the previous kernel, so %s is kept and the "

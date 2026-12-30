@@ -971,7 +971,7 @@ run on, not by order.
 - [ ] Bigger batches: tfs3 commits carry ~2 targets, so NCQ overlaps little -- the per-command cost is still ~6x virtio
 - [ ] An asynchronous `block_device` submit/complete split, which NCQ, readahead and writeback all wait on
 - [ ] A VFS inode cache -- tfs3 caches DIRECTORY inodes itself since 2026-09-28; the VFS-level one is still not worth the refactor
-- [ ] `rename()` that replaces its destination atomically -- every backend refuses, so a publish is three steps
+- [ ] `rename()` that replaces its destination on exFAT -- the one writable disk format that still refuses
 - [ ] Path watches for any process, not just the compositor -- polled per-directory counters exist (`SYS_FS_GENERATION_OF`); events do not
 - [ ] Batch the dirty POINTER TABLES too -- blocked on `g_mcache` needing to flush a second mount's dirty entry rather than discard it
 - [ ] Remove one of the file path's two copies -- scatter/gather the PRDT over the kernel buffer instead of the driver's bounce

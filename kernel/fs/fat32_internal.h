@@ -99,6 +99,7 @@ struct fat32_state {
     uint8_t heldsec[SECTOR];
     uint32_t held_lba;
     int held;
+    int renaming;               // held on any disk: two names in one sector change in one write
 };
 
 // ---- little-endian accessors ----------------------------------------

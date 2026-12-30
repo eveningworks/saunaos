@@ -103,9 +103,10 @@ int fs_rename(const char *oldpath, const char *newpath);
 
 // fs_rename(), except that an existing FILE at `newpath` is replaced --
 // POSIX rename(2), and the write-`.new`-then-rename shape an updater
-// needs. On a backend with FS_CAP_REPLACE (TFS3) the swap is ONE
-// journal transaction: a crash leaves the old file or the new one
-// under `newpath`, never neither. Without the cap an existing
+// needs. On a backend with FS_CAP_REPLACE the swap is ONE journal
+// transaction (TFS3) or one sector write (FAT): a crash leaves the old
+// file or the new one under `newpath`, never neither. On FAT it may leave
+// `oldpath` as well, when the two names are in different sectors. Without the cap an existing
 // destination is refused, never emulated with delete-then-rename:
 // a caller that accepts that window says so by doing it itself.
 // A directory on either side of a replace is refused. With nothing at

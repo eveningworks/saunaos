@@ -245,7 +245,7 @@ int asprintf(char **out, const char *fmt, ...)
 //
 // Both return 0, or -1 with errno set. rename() REPLACES an existing
 // file, as POSIX says (ENOTSUP on a filesystem that cannot do it
-// atomically, such as FAT32); `mv` uses sys_rename(), which refuses.
+// atomically, such as exFAT); `mv` uses sys_rename(), which refuses.
 int   remove(const char *path);
 int   rename(const char *oldpath, const char *newpath);
 

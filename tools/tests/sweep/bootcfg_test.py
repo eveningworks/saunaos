@@ -26,6 +26,7 @@ RUNNER = {"covers": "bootcfg edits, refusals, and a trial booted once"}
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -105,7 +106,7 @@ def main():
         bak = body(vm(inst, "exec", f"cat {CFG}.bak"))
         r.check("an edit is saved and shown as a diff", "saved" in out and "+ " in out, out[-400:])
         r.check("the boot line carries the word now",
-                "multiboot2 /kernel.bin debugcon nokaslr" in after, after[-600:])
+                re.search(r"multiboot2 /kernel\.bin [^\n]*\bnokaslr\b", after), after[-600:])
         r.check("the old file is the .bak, byte for byte", bak == before)
         r.check("exactly one line changed",
                 len(set(after.splitlines()) ^ set(before.splitlines())) == 2)

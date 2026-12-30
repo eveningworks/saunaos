@@ -1277,6 +1277,9 @@ int w16_dos_file(struct cpu16 *c) {
         if (!e) e = w16_dos_path(to, ht, sizeof ht, 1, 0, 0);
         free(from);
         if (e) return dos_err(c, e);
+        // DOS refuses a name that is taken; the host's rename() replaces it.
+        struct stat st;
+        if (!stat(ht, &st) && strcasecmp(hf, ht)) return dos_err(c, E_ACCESS);
         if (rename(hf, ht) != 0) return dos_err(c, E_ACCESS);
         dos_ok(c);
         return 0;

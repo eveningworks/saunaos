@@ -348,6 +348,28 @@
         int 21h
         mov dx, s_slash
         jc bad
+        mov ah, 3Ch                     ; a rename onto a name that is taken: error 5
+        xor cx, cx
+        mov dx, newname
+        int 21h
+        mov dx, s_taken
+        jc bad
+        mov bx, ax
+        mov ah, 3Eh
+        int 21h
+        mov ah, 56h
+        mov dx, newname
+        mov di, subnew
+        int 21h
+        mov dx, s_taken
+        jnc bad
+        cmp ax, 5
+        jne bad
+        mov ah, 41h                     ; ...and it is still under its own
+        mov dx, newname
+        int 21h
+        mov dx, s_taken
+        jc bad
         mov ah, 41h
         mov dx, subnew
         int 21h
@@ -624,6 +646,7 @@ s_new    db "FILES: 5Bh creates a new file alone", 13, 10, "$"
 s_ext    db "FILES: 6Ch's actions", 13, 10, "$"
 s_commit db "FILES: 68h commits an open handle alone", 13, 10, "$"
 s_slash  db "FILES: a find through '/'", 13, 10, "$"
+s_taken  db "FILES: a rename onto a name that is taken is refused", 13, 10, "$"
 s_create db "FILES: create", 13, 10, "$"
 s_write  db "FILES: write", 13, 10, "$"
 s_dup    db "FILES: dup", 13, 10, "$"

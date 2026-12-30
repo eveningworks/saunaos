@@ -178,11 +178,11 @@ shape), so there is one file and no second source of truth.
 **It does not edit a boot line it cannot read whole** -- quotes, `;`, or
 a `$` other than one final `$name` in a word after the kernel path make
 that entry `edit`-only. `bootpart=$bootpart` is such a final `$name`:
-it is a plain word, listed and kept verbatim by every edit. **It does not
-replace atomically**: FAT32 cannot, so between keeping the `.bak` and
-renaming the new file in there is a moment with no `grub.cfg`; a power
-cut there leaves GRUB at its prompt, where `configfile
-/boot/grub/grub.cfg.bak` boots.
+it is a plain word, listed and kept verbatim by every edit. 
+
+**A power cut during a save leaves the old menu or the new one**, whole:
+the old file is copied to `.bak`, then the new one takes its name in one
+write. `undo` works the same way.
 
 ## See also
 

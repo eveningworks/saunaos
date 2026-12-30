@@ -175,10 +175,9 @@ int ubootcfg_check(const struct ubootcfg *c, const struct ubootcfg *before,
 int ubootcfg_has(const struct ubootcfg_problem *p, int n, int level);
 
 // --- saving --------------------------------------------------------------
-// Write `path`.new, read it back, keep the old file as `path`.bak and
-// rename the new one in. FAT32 cannot replace a file, so there is a
-// moment with no `path` between the two renames (each synced); the .bak
-// is what a GRUB prompt then loads. /boot is remounted read-write around
+// Write `path`.new, read it back, copy the old file to `path`.bak and
+// rename the new one over `path` -- which is the old menu or the new one,
+// whole, wherever the power goes. /boot is remounted read-write around
 // it. 0, or -1 with `*why`.
 int ubootcfg_save(const struct ubootcfg *c, const char *path, const char **why);
 // Swap `path` and `path`.bak -- so a second undo redoes.

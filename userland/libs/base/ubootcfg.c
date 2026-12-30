@@ -898,19 +898,39 @@ static int write_all(const char *path, const char *buf, int len) {
     return rc;
 }
 
+// The whole file into `buf` (UBOOTCFG_MAX + 1 bytes): its length, or -1 for
+// one that cannot be read or is longer than any boot menu.
+static int read_all(const char *path, char *buf) {
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return -1;
+    int n = 0;
+    long r = 0;
+    while (n <= UBOOTCFG_MAX && (r = read(fd, buf + n, (size_t)(UBOOTCFG_MAX + 1 - n))) > 0) n += (int)r;
+    close(fd);
+    return r < 0 || n > UBOOTCFG_MAX ? -1 : n;
+}
+
 static int same_as(const char *path, const char *buf, int len) {
     static char back[UBOOTCFG_MAX + 1];
-    int fd = open(path, O_RDONLY);
-    if (fd < 0) return 0;
-    int n = 0;
-    for (;;) {
-        long r = read(fd, back + n, (size_t)(UBOOTCFG_MAX + 1 - n));
-        if (r <= 0) break;
-        n += (int)r;
-        if (n > UBOOTCFG_MAX) break;
-    }
-    close(fd);
-    return n == len && !memcmp(back, buf, (size_t)len);
+    return read_all(path, back) == len && !memcmp(back, buf, (size_t)len);
+}
+
+// A copy of `from` at `to`, read back. A COPY, not a rename: `from` is the
+// menu GRUB reads, and it must not be gone for a moment.
+static int copy_of(const char *from, const char *to) {
+    static char text[UBOOTCFG_MAX + 1];
+    int n = read_all(from, text);
+    if (n >= 0 && write_all(to, text, n) == 0 && same_as(to, text, n)) return 0;
+    unlink(to);
+    return -1;
+}
+
+// `from` takes the name `to`, over what is there: in one step on /boot. A
+// file edited on a disk that cannot (exFAT) goes the two-step way.
+static int put_over(const char *from, const char *to) {
+    if (rename(from, to) == 0) return 0;
+    if (errno != ENOTSUP || unlink(to) < 0) return -1;
+    return sys_rename(from, to) < 0 ? -1 : 0;
 }
 
 int ubootcfg_save(const struct ubootcfg *c, const char *path, const char **why) {
@@ -924,9 +944,10 @@ int ubootcfg_save(const struct ubootcfg *c, const char *path, const char **why) 
         *why = errno == ECANCELED ? "not allowed" : "changing the boot menu needs an administrator";
         return -1;
     }
-    char nw[160], bak[160], dev[64] = "";
+    char nw[160], bak[160], swap[160], dev[64] = "";
     snprintf(nw, sizeof nw, "%s.new", path);
     snprintf(bak, sizeof bak, "%s.bak", path);
+    snprintf(swap, sizeof swap, "%s.swp", path);
     if (under_boot(path) && uboot_writable(dev, sizeof dev) < 0) {
         *why = "cannot remount /boot read-write";
         return -1;
@@ -937,15 +958,14 @@ int ubootcfg_save(const struct ubootcfg *c, const char *path, const char **why) 
         unlink(nw);
         goto out;
     }
-    unlink(bak);
-    if (sys_rename(path, bak) < 0) {
+    // Beside the .bak, then over it: never a half-written one.
+    if (copy_of(path, swap) < 0 || put_over(swap, bak) < 0) {
         *why = "could not keep the old file as .bak";
         unlink(nw);
         goto out;
     }
-    if (sys_rename(nw, path) < 0) {
-        sys_rename(bak, path);
-        *why = "could not rename the new file in -- the old one is back";
+    if (put_over(nw, path) < 0) {
+        *why = "could not put the new file in place -- the old one is in .bak too";
         goto out;
     }
     rc = 0;
@@ -965,14 +985,12 @@ int ubootcfg_undo(const char *path, const char **why) {
         return -1;
     }
     int rc = -1;
-    unlink(swap);
-    if (sys_rename(path, swap) < 0) { *why = "could not move the current file aside"; goto out; }
-    if (sys_rename(bak, path) < 0) {
-        sys_rename(swap, path);
-        *why = "could not rename the .bak in -- nothing changed";
+    if (copy_of(path, swap) < 0) { *why = "could not copy the current file aside"; goto out; }
+    if (put_over(bak, path) < 0) {
+        *why = "could not put the .bak in place -- the current file is in .swp too";
         goto out;
     }
-    sys_rename(swap, bak);
+    put_over(swap, bak);
     rc = 0;
 out:
     if (under_boot(path)) uboot_restore(dev);

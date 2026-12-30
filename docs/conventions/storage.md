@@ -146,7 +146,7 @@
 - [**A PATH BUFFER IS NOT A KERNEL LOCAL -- `kpath_get()`/`kpath_put()` -- AND `kpath.c` CANNOT ALLOCATE ONE FOR YOU**](#a-path-buffer-is-not-a-kernel-local----kpath_getkpath_put----and-kpathc-cannot-allocate-one-for-you)
 - [**A CONSTANT BORROWED TO MEAN SOMETHING IT DOES NOT NAME BREAKS THE FIRST TIME THE THING IT NAMES MOVES**](#a-constant-borrowed-to-mean-something-it-does-not-name-breaks-the-first-time-the-thing-it-names-moves)
 - [A FILE OTHER PROCESSES READ IS PUBLISHED, NEVER REWRITTEN IN PLACE](#a-file-other-processes-read-is-published-never-rewritten-in-place)
-- [`rename()` REPLACES; `sys_rename()` REFUSES; ONLY TFS3 AND RAMFS CAN SWAP](#rename-replaces-sys_rename-refuses-only-tfs3-and-ramfs-can-swap)
+- [`rename()` REPLACES; `sys_rename()` REFUSES; EXFAT CANNOT SWAP](#rename-replaces-sys_rename-refuses-exfat-cannot-swap)
 - [A LIBRARY IS NEVER REPLACED UNDER A RUNNING SYSTEM](#a-library-is-never-replaced-under-a-running-system)
 - [A FILESYSTEM SERVED BY A PROCESS (userfs) NEVER WAITS HOLDING THE MOUNT LOCK, BOUNDS EVERY WAIT, AND REFUSES ITS OWN SERVER](#a-filesystem-served-by-a-process-userfs-never-waits-holding-the-mount-lock-bounds-every-wait-and-refuses-its-own-server)
 - [AN INODE NUMBER NAMES A FILE ON ONE DISK ONLY, AND `st_dev` IS ALWAYS 0](#an-inode-number-names-a-file-on-one-disk-only-and-st_dev-is-always-0)
@@ -1723,12 +1723,28 @@ name's entry carries its cluster, size and dates from its FIRST write:
 and a cut between them left the new name on an empty file, or a moved
 folder with nothing in it. A new folder's cluster is marked used, and
 holds its `.` and `..`, before the entry that leads to it -- the other way
-round the next file is given the folder's cluster. Two KTESTs cut the
-power after every write a rename and a mkdir make (`g_cut`,
-`kernel/fs/fat32_test.c`); a new operation on names gets the same.
+round the next file is given the folder's cluster.
+
+**Clusters are freed only after the name that let go of them is ON THE
+DISK** -- `names_out()` before `chain_free()`. On a stick a directory
+sector is HELD to the settle (`dir_put()`), so writing the entry first was
+not enough: the freed clusters went out ahead of it, and a cut left a
+deleted file's name on clusters the next file was given.
+
+**A rename that FAILS leaves the names as they were**: its caller deletes
+the temporary file next, and with the new name already on that file's
+clusters the delete would free them (`replace_entry()` puts the old entry
+back). Two names already on one chain -- a cut in an earlier rename -- are
+one file, so a replace of one by the other frees nothing.
+
+KTESTs cut the power after every write each operation makes, on a fixed
+disk and a stick (`cut_everywhere()`, `kernel/fs/fat32_test.c`), and
+refuse each write once; a new operation on names gets a case there.
 
 **A cut can still leave a renamed file with BOTH names** on one chain, and
-deleting one frees the other's clusters; Linux's vfat has the same moment.
+deleting one frees the other's clusters -- when the names are in different
+directory sectors; in one sector they change in one write
+(`sbi->renaming`). Linux's vfat has the same moment.
 
 ## FAT32 IS A GENERIC DRIVER, AND NOTHING IN IT KNOWS IT HOLDS A BOOTLOADER
 
@@ -2339,7 +2355,7 @@ destination, which is why `tftpd.c` and `init_control.c`'s `write_status()` move
 `x` aside to `x.old` first; that still works, with an instant of "none"
 a reader already retries.)
 
-## `rename()` REPLACES; `sys_rename()` REFUSES; ONLY TFS3 AND RAMFS CAN SWAP
+## `rename()` REPLACES; `sys_rename()` REFUSES; EXFAT CANNOT SWAP
 
 Two calls, on purpose. libc's `rename()` is POSIX -- an existing FILE at
 the destination is replaced -- through `SYS_RENAME2(RENAME2_REPLACE)` and
@@ -2350,11 +2366,13 @@ destroyed a file the user forgot about is the failure the refusal
 exists for. The reverse of Linux, where `rename(2)` replaces and
 `renameat2(RENAME_NOREPLACE)` opts out.
 
-A replace is ATOMIC or it is REFUSED: TFS3 does it as one transaction
-(`FS_CAP_REPLACE`), ramfs under the mount lock, and FAT32 returns
-`-ENOTSUP` rather than emulating it with delete-then-rename -- a caller
-that accepts that window (`/bin/update` rotating `/boot`'s kernel) does
-the two steps itself and says so. A directory on either side is
+A replace is ATOMIC or it is REFUSED (`FS_CAP_REPLACE`): TFS3 does it as
+one transaction, ramfs under the mount lock, FAT12/16/32 by pointing the
+destination's entry at the new file in one sector write (Linux's
+`vfat_rename()`; `replace_entry()`), and exFAT returns `-ENOTSUP` rather
+than emulating it with delete-then-rename. **To keep the old file as
+well, COPY it to its `.bak` first and replace after** (`ubootcfg_save()`):
+renaming it aside is a moment with no file under the name. A directory on either side is
 refused (`-EISDIR`).
 
 ## A LIBRARY IS NEVER REPLACED UNDER A RUNNING SYSTEM

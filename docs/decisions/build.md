@@ -2243,10 +2243,12 @@ three cannot check or save differently.
 - **The word list is generated from `docs/reference/boot-flags.md`**
   (`tools/gen/gen_bootwords.py`), the only list there is -- a second
   hand-kept table would drift on the first new flag.
-- **The save is write-new, read back, keep `.bak`, rename in.** FAT32
-  has no atomic replace (`RENAME2_REPLACE` is `-ENOTSUP`), so there is a
-  moment with no grub.cfg between two synced renames -- the same window
-  `upd.c` accepts for the kernel. The `.bak` is what a GRUB prompt loads.
+- **The save is write-new, read back, copy the old one to `.bak`, rename
+  over.** FAT32 replaces in one sector write (2026-12-30), so `grub.cfg`
+  is never missing. The `.bak` is a COPY for that reason: renaming the old
+  file aside is a moment with no menu. `upd.c` still moves the kernel
+  aside -- a copy is a third kernel's room on `/boot`, and `set fallback`
+  covers the gap.
 - **A trial carries the word `bootcfg.trial`.** "Which entry did this
   boot come from" first matched the running command line
   (`QUERY_CMDLINE`, new for this) against the entries' words -- and

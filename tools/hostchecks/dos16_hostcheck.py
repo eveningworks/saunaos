@@ -539,6 +539,8 @@ CONTROLS = [
      "    if (0) {                                           // a device: an entry", "filetest"),
     ("the ROM's 8x8 font is not at F000:FA6E", "bios16.c", "    memcpy(bios + CGA_FONT_OFF, vga16_font8, 128 * 8);\n", "",
      "romfont"),
+    ("56h replaces a file that has the name", "dosfs16.c",
+     "if (!stat(ht, &st) && strcasecmp(hf, ht)) return dos_err(c, E_ACCESS);", "(void)st;", "filetest"),
     ("a find reads '/' as part of a name", "dosfs16.c", "for (char *p = s; p && *p; p++) if (*p == '/') *p = '\\\\';",
      "(void)0;", "filetest"),
     ("a segment is sel << 3", "cpu16.c", "((uint32_t)seg << 4)", "((uint32_t)seg << 3)", "real"),

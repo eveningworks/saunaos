@@ -148,9 +148,9 @@ static int held_out(struct fat32_state *sbi) {
 
 // A DIRECTORY sector's write. On a removable disk it is held, so the
 // entry a create writes and the size its write patches in are one write
-// at the settle; elsewhere it goes straight out, as every write did.
+// at the settle; elsewhere it goes straight out, except inside a rename.
 static int dir_put(struct fat32_state *sbi, uint32_t lba, const void *buf) {
-    if (!sbi->v.dev->removable) return vol_write(sbi, lba, 1, buf);
+    if (!sbi->v.dev->removable && !sbi->renaming) return vol_write(sbi, lba, 1, buf);
     if ((uint64_t)lba >= (uint64_t)sbi->v.total_sectors) return 0;
     if (sbi->held && sbi->held_lba != lba && !held_out(sbi)) return 0;
     k_memcpy(sbi->heldsec, buf, SECTOR);
@@ -377,6 +377,14 @@ static void fsinfo_store(struct fat32_state *sbi) {
     sbi->fsinfo_known = vol_write(sbi, sbi->v.fsinfo_sector, 1, sbi->tmpsec) ? 1 : 0;
     sbi->fsinfo_free = sbi->v.free_count;
     sbi->fsinfo_hint = sbi->v.free_hint;
+}
+
+// BEFORE ANY CLUSTER IS FREED: the name that let go of it is on the disk,
+// not held. The other way round a crash leaves a name on clusters the next
+// file is given.
+static int names_out(struct fat32_state *sbi) {
+    int ok = fat_flush(sbi);
+    return held_out(sbi) && ok;
 }
 
 // The FAT cache written back and FSInfo refreshed, then the DEVICE
@@ -2036,7 +2044,7 @@ static int fat32_write(void *st, const char *path, const char *data, int append)
         // change and the tail survives".
         uint16_t date, time;
         now_fat(&date, &time);
-        if (!ent_patch(sbi, &e.loc, 0, 0, &date, &time)) return 0;
+        if (!ent_patch(sbi, &e.loc, 0, 0, &date, &time) || !names_out(sbi)) return 0;
         if (!chain_free(sbi, e.cluster)) return 0;
         if (!fat_flush(sbi)) return 0;
         if (!lookup(sbi, path, &e)) return 0;
@@ -2104,7 +2112,7 @@ static int fat32_truncate(void *st, const char *path, uint64_t size) {
     now_fat(&date, &time);
     uint32_t new_start = keep ? e.cluster : 0;
     if (!ent_patch(sbi, &e.loc, new_start, (uint32_t)size, &date, &time)) return 0;
-    if (!fat_flush(sbi)) return 0;
+    if (!names_out(sbi)) return 0;
 
     if (!keep) {
         if (!chain_free(sbi, e.cluster)) return 0;
@@ -2138,7 +2146,7 @@ static int fat32_del(void *st, const char *path) {
 
     // The entry goes first, then the data -- the shrink rule again.
     if (!ent_erase(sbi, &e.loc)) return 0;
-    if (!fat_flush(sbi)) return 0;
+    if (!names_out(sbi)) return 0;
     if (cluster_valid(sbi, e.cluster) && !chain_free(sbi, e.cluster)) return 0;
     return fat_sync(sbi);
 }
@@ -2162,42 +2170,102 @@ static int fat32_set_mtime(void *st, const char *path, uint64_t epoch, uint32_t 
     return fat_sync(sbi) ? 0 : -EIO;
 }
 
-static int fat32_rename(void *st, const char *oldpath, const char *newpath) {
-    struct fat32_state *sbi = st;
-    if (!sbi->v.mounted) return 0;
-    struct dirent_info src;
-    if (!lookup(sbi, oldpath, &src)) return 0;
+// The entry `leaf` in `dir` that is NOT the one at `but`.
+static int lookup_other(struct fat32_state *sbi, uint32_t dir, const char *leaf, const struct dirloc *but,
+                        struct dirent_info *out) {
+    return dir_find(sbi, dir, leaf, out) && (out->loc.sector != but->sector || out->loc.offset != but->offset);
+}
 
-    uint32_t newdir;
-    const char *newleaf;
-    if (!resolve_parent(sbi, newpath, &newdir, &newleaf) || !newleaf[0]) return 0;
-    struct dirent_info clash;
-    if (dir_find(sbi, newdir, newleaf, &clash)) return 0; // destination taken
-
+// `src` gets the name `leaf` in `dir`, where nothing else has it.
+static int move_entry(struct fat32_state *sbi, const struct dirent_info *src, uint32_t dir, const char *leaf) {
     // CREATE THE NEW NAME FIRST, then remove the old one: a failure
     // halfway leaves the file with two names, never with none. Two names
     // are one chain, so deleting either then frees the other's clusters --
-    // FAT has no journal to close that.
-    if (!dir_create(sbi, newdir, newleaf, src.attr, &src)) return 0;
+    // no such moment when both are in one sector (sbi->renaming), and
+    // FAT has no journal to close it when they are not.
+    if (!dir_create(sbi, dir, leaf, src->attr, src)) return 0;
     // The folder's new cluster, if the name needed one, is linked before
     // the old name goes.
-    if (!fat_flush(sbi)) return 0;
-
-    if (!ent_erase(sbi, &src.loc)) return 0;
+    int ok = fat_flush(sbi) && ent_erase(sbi, &src->loc) && names_out(sbi);
+    if (!ok) {   // the old name stayed: the caller may delete either
+        struct dirent_info made;
+        sbi->held = 0;
+        if (lookup_other(sbi, dir, leaf, &src->loc, &made)) ent_erase(sbi, &made.loc);
+        return 0;
+    }
 
     // A MOVED DIRECTORY'S `..` MUST FOLLOW IT. Without this the tree
     // has a child whose parent link points somewhere it no longer
     // lives, which every other FAT driver will believe.
-    if ((src.attr & ATTR_DIRECTORY) && cluster_valid(sbi, src.cluster)) {
-        if (vol_read(sbi, cluster_first_sector(sbi, src.cluster), 1, sbi->tmpsec)) {
+    if ((src->attr & ATTR_DIRECTORY) && cluster_valid(sbi, src->cluster)) {
+        if (vol_read(sbi, cluster_first_sector(sbi, src->cluster), 1, sbi->tmpsec)) {
             uint8_t *dd = sbi->tmpsec + DIRENT_SIZE;
             if (dd[0] == '.' && dd[1] == '.') {
-                ent_set_cluster(sbi, dd, newdir == sbi->v.root_cluster ? 0 : newdir);
-                dir_put(sbi, cluster_first_sector(sbi, src.cluster), sbi->tmpsec);
+                ent_set_cluster(sbi, dd, dir == sbi->v.root_cluster ? 0 : dir);
+                dir_put(sbi, cluster_first_sector(sbi, src->cluster), sbi->tmpsec);
             }
         }
     }
-    return fat_sync(sbi);
+    return 1;
+}
+
+// `dst`'s entry, its name kept, becomes `src`'s in ONE sector write; then
+// src's name goes, then dst's old clusters. Linux's vfat_rename() does the
+// same. Every byte but the name and its case flags (12) is src's.
+//
+// A WRITE THAT FAILS PUTS `dst` BACK: the caller, told the replace failed,
+// deletes its temporary file -- whose clusters `dst` would be on.
+static int replace_entry(struct fat32_state *sbi, const struct dirent_info *src, const struct dirent_info *dst) {
+    uint8_t raw[DIRENT_SIZE], was[DIRENT_SIZE];
+    if (!vol_read(sbi, src->loc.sector, 1, sbi->tmpsec)) return 0;
+    k_memcpy(raw, sbi->tmpsec + src->loc.offset, DIRENT_SIZE);
+    if (!vol_read(sbi, dst->loc.sector, 1, sbi->tmpsec)) return 0;
+    uint8_t *e = sbi->tmpsec + dst->loc.offset;
+    k_memcpy(was, e, DIRENT_SIZE);
+    e[11] = raw[11];
+    k_memcpy(e + 13, raw + 13, DIRENT_SIZE - 13);
+    if (!dir_put(sbi, dst->loc.sector, sbi->tmpsec) || !ent_erase(sbi, &src->loc) || !names_out(sbi)) {
+        sbi->held = 0;
+        if (vol_read(sbi, dst->loc.sector, 1, sbi->tmpsec)) {
+            k_memcpy(sbi->tmpsec + dst->loc.offset, was, DIRENT_SIZE);
+            dir_put(sbi, dst->loc.sector, sbi->tmpsec);
+        }
+        return 0;
+    }
+    // ONE CHAIN UNDER BOTH NAMES is what a power cut in an earlier rename
+    // leaves: it is the file, and nothing is free.
+    if (dst->cluster == src->cluster) return 1;
+    return !cluster_valid(sbi, dst->cluster) || chain_free(sbi, dst->cluster);
+}
+
+static int rename_common(struct fat32_state *sbi, const char *oldpath, const char *newpath, int replace) {
+    if (!sbi->v.mounted) return 0;
+    struct dirent_info src, dst;
+    if (!lookup(sbi, oldpath, &src)) return 0;
+    uint32_t newdir;
+    const char *newleaf;
+    if (!resolve_parent(sbi, newpath, &newdir, &newleaf) || !newleaf[0]) return 0;
+
+    int taken = dir_find(sbi, newdir, newleaf, &dst);
+    // The same file by another spelling (`readme` over `README`): a move.
+    int same = taken && dst.loc.sector == src.loc.sector && dst.loc.offset == src.loc.offset;
+    if (taken && !replace) return 0;
+    if (taken && !same && ((src.attr | dst.attr) & ATTR_DIRECTORY)) return 0;
+
+    sbi->renaming = 1;
+    int ok = taken && !same ? replace_entry(sbi, &src, &dst) : move_entry(sbi, &src, newdir, newleaf);
+    sbi->renaming = 0;
+    // A failure too: what was held must not wait for some later call.
+    if (!held_out(sbi)) ok = 0;
+    return ok && fat_sync(sbi);
+}
+
+static int fat32_rename(void *st, const char *oldpath, const char *newpath) {
+    return rename_common(st, oldpath, newpath, 0);
+}
+
+static int fat32_rename_replace(void *st, const char *oldpath, const char *newpath) {
+    return rename_common(st, oldpath, newpath, 1);
 }
 
 // ---- fs_ops: steppable I/O -----------------------------------------------
@@ -2384,7 +2452,7 @@ const struct fs_ops fat32_ops = {
     // empty file), no link counts, no symlinks, and its timestamps are
     // local wall-clock in a packed 16-bit format converted at stat time
     // -- which is exactly what NOT declaring FS_CAP_EPOCH_TIME means.
-    .caps = FS_CAP_RESIZE,
+    .caps = FS_CAP_RESIZE | FS_CAP_REPLACE,
     .volume_relative = 1, // every access goes through blkdev_* on the device it was handed
     // MORE THAN ONCE: the volume, the FAT sector cache and the read
     // buffer are per mount (struct fat32_state). An installer needs two
@@ -2411,6 +2479,7 @@ const struct fs_ops fat32_ops = {
     .read_range_begin = fat32_read_range_begin,
     .read_range_step = fat32_read_range_step,
     .rename = fat32_rename,
+    .rename_replace = fat32_rename_replace,   // FS_CAP_REPLACE
     .set_mtime = fat32_set_mtime,
     .truncate = fat32_truncate,
     .is_dir = fat32_is_dir,
@@ -2427,7 +2496,7 @@ const struct fs_ops fat32_ops = {
 const struct fs_ops fat_ops = {
     .name = "fat",
     .attrs_local = 0,   // names fold case: one folder, several cached paths (kernel/dirattr.h)
-    .caps = 0,
+    .caps = FS_CAP_REPLACE,
     .volume_relative = 1, // every access goes through blkdev_* on the device it was handed
     .max_mounts = FS_MOUNTS_ANY,
     .state_alloc = fat32_state_alloc,
@@ -2451,6 +2520,7 @@ const struct fs_ops fat_ops = {
     .read_range_begin = fat32_read_range_begin,
     .read_range_step = fat32_read_range_step,
     .rename = fat32_rename,
+    .rename_replace = fat32_rename_replace,   // FS_CAP_REPLACE
     .set_mtime = fat32_set_mtime,
     .truncate = fat32_truncate,
     .is_dir = fat32_is_dir,
