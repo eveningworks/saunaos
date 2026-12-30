@@ -480,7 +480,12 @@ struct win_event {
 // transport, with no new kernel entry point and nothing for a future
 // userspace server to re-plumb.
 
-#define WIN_REQ_CREATE  1 // a: width, b: height, c: x, d: y (screen);
+#define WIN_REQ_CREATE  1 // a: width, b: height; c: WIN_HINT_NO_DECOR or 0;
+                           // d: 0. The frame is said HERE as well as in
+                           // WIN_REQ_HINTS, because a remembered size is
+                           // proposed at the create: a client-framed
+                           // window learned of later was asked for one
+                           // the title bar's height too small first.
                            // `text`: this window's APP ID, or "" for
                            // none (see WIN_REQ_ACTIVATE).
                            // `window` IN is the SLOT the client

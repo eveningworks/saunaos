@@ -402,7 +402,7 @@ static const char *identity_path(int identity);   // below, with the identity ta
 static int identity_for_pid(int pid);
 
 static int on_window_created(int pid, uint32_t id,
-                              int w, int h, int x, int y,
+                              int w, int h, unsigned hints,
                               const char *app_id, int app_identity) {
     // Grow the table instead of refusing at a fixed count. A refusal is
     // still a legal protocol outcome (the client sees the create fail),
@@ -424,14 +424,19 @@ static int on_window_created(int pid, uint32_t id,
     struct window *win = windows[window_count];
     k_memset(win, 0, sizeof(*win));
 
-    // A client asking for (0,0) gets the same cascade an app window
-    // would, rather than every client stacking exactly on the origin.
+    // The same cascade an app window gets.
     // Start's surface is always there and never seen: not a window to step past.
     int seen = 0;
     for (int i = 0; i < window_count; i++) seen += !windows[i]->shell;
     int cascade = (seen % 5) * 24;
-    win->x = (x > 0) ? x : 60 + cascade;
-    win->y = (y > 0) ? y : 40 + cascade;
+    win->x = 60 + cascade;
+    win->y = 40 + cascade;
+    if (hints & WIN_HINT_NO_DECOR) {   // its content where a framed window's would be
+        int cx = window_content_x(win), cy = window_content_y(win);
+        win->no_decor = 1;
+        win->x = cx;
+        win->y = cy;
+    }
     adopt_content_size(win, w, h);
     win->state = WIN_NORMAL;
     win->open = 1;
@@ -1908,7 +1913,7 @@ static void req_create(int from, struct wmchan_msg *m) {
         return;
     }
     if (find_client_window(from, m->window) < 0 &&
-        on_window_created(from, m->window, m->a, m->b, 0, 0,
+        on_window_created(from, m->window, m->a, m->b, (unsigned)m->c,
                           m->text, identity_for_pid(from))) {
         r.a = (int)m->window;
         // A SAVER IS A SAVER WHOEVER STARTED IT (wm_idle.h), so

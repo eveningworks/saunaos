@@ -201,9 +201,9 @@ int wm_geometry_restore(int idx) {
     // this had not touched.
     //
     // AND AGAINST WHAT WAS LAST ASKED, not only what the client has: a
-    // client that draws its own frame is restored twice before its first
-    // frame -- at create, its chrome subtracted, then again when its
-    // NO_DECOR hint says there is none (wm_client.c) -- and the second
+    // window whose chrome its HINTS change (a theme's thinner border on a
+    // fixed size; a NO_DECOR the create did not say) is restored twice
+    // before its first frame (wm_client.c's on_window_hints()), and the second
     // answer equals the size it was created at, so comparing with that
     // alone never sent it, and the first, smaller proposal stood: w16's
     // Control Panel lost the chrome's size at every launch.

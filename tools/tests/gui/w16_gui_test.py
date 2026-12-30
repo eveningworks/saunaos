@@ -1876,7 +1876,13 @@ def menuwrap(dbg, qmp, res, tmp):
     res.check("a click on Delta drops its menu under row 2", pop is not None and abs(pop["y"] - (by + 2 * MENU_ROW)) <= 2,
               f"popup {pop and (pop['x'], pop['y'])}, row 2's bottom {by + 2 * MENU_ROW}; windows {titles}")
     qmp.send_key("down")
-    dbg.settle(0.3)
+
+    def navy():
+        im = shot(qmp, f"{tmp}/w16_menuwrap_lit.png")
+        return pop and sum(1 for x in range(pop["x"] + 4, pop["x"] + pop["w"] - 4)
+                           for y in range(pop["y"] + 3, pop["y"] + 3 + MENU_ROW) if im.getpixel((x, y)) == NAVY)
+    lit = poll(lambda: (navy() or 0) > 100, 10)
+    res.check("...and Down lights its first row", lit, f"{navy()} navy pixels in {pop}")
     qmp.send_key("ret")
     ini = read("Chosen=4")                                  # written last, after DrawMenuBar's WM_SIZE wrote Height=
     res.check(f"Delta > Shorten deletes two titles and DrawMenuBar gives one row back (Chosen=4, Height={one:03d})",
@@ -2712,7 +2718,16 @@ def combo_notify(dbg, res):
         res.check(f"cbnotify.exe: {what} tells its dialog what 3.11's did, in its order", not bad, "; ".join(bad[:6]))
     res.check("a main window of the default size is 3.11's 636 x 408", got.get(("Size", "Plain")) == "027C0198",
               str(got.get(("Size", "Plain"))))
+    # OPENED AGAIN, at the size the desktop remembers: that size at once. Its own frame was told of too
+    # late, so it was asked for one a title bar and two borders smaller first, and read that when slow.
+    dbg.logs("wm: anim end: window", clear=True)
+    got = run("")
+    small = [ln for ln in dbg.logs("wm: anim end: window", clear=False) if " 634x374 " in ln]
+    res.check("...and again when the desktop restores it, with no smaller size on the way",
+              got.get(("Size", "Plain")) == "027C0198" and not small, f"{got.get(('Size', 'Plain'))} {small}")
+    dbg.send("sh config set desktop.windows.remember off")   # the next one's own default size, not the last one's
     got = run(" aligned")
+    dbg.send("sh config set desktop.windows.remember on")
     res.check("...and 632 wide when its class is CS_BYTEALIGNCLIENT", got.get(("Size", "Aligned")) == "02780198",
               str(got.get(("Size", "Aligned"))))
 
@@ -3051,7 +3066,8 @@ def missing_dll(dbg, qmp, res):
             dbg.click(*centre(ca))
         gone = poll(lambda: dbg.window(NEEDS_TITLE) is None and "w16" not in sh(dbg, "ps"), 10, 0.3)
         res.check("Cancel ends w16, the window gone and no w16 running", gone,
-                  f"windows {[x['title'] for x in dbg.windows()]}")
+                  f"windows {[x['title'] for x in dbg.windows()]}, ps "
+                  f"{[ln.strip() for ln in sh(dbg, 'ps').splitlines() if 'w16' in ln]}")
 
     # --- Choose file...: a file that is no DLL is refused, rtstub.dll is copied and the program starts ---
     dbg.logs("w16:", clear=True)

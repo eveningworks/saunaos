@@ -41,7 +41,8 @@ static int toplevel_again(struct uapp *a) {
         a->surface = TOPLEVEL->surface;
     }
     if (!surf_again(TOPLEVEL)) return 0;
-    if (wmchan_call_ms(WIN_REQ_CREATE, a->window, a->w, a->h, 0, a->desc->app_id, -1, BACK_CALL_MS) < 0)
+    if (wmchan_call_ms(WIN_REQ_CREATE, a->window, a->w, a->h, (int)(a->desc->flags & UAPP_NO_DECOR),
+                       a->desc->app_id, -1, BACK_CALL_MS) < 0)
         return 0;
     uapp_declare(a);
     if (a->fullscreen) wmchan_send(WIN_REQ_FULLSCREEN, a->window, 1, 0, 0, 0);

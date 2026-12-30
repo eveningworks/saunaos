@@ -1584,7 +1584,7 @@ static int open_toplevel(struct uapp *a, int first) {
     // The x/y an app used to ask for are GONE from this message: the
     // compositor has always placed windows itself (a cascade), and a
     // field nobody reads is a field that eventually gets believed.
-    int slot = wmchan_call(WIN_REQ_CREATE, 0, a->w, a->h, 0, desc->app_id, -1);
+    int slot = wmchan_call(WIN_REQ_CREATE, 0, a->w, a->h, (int)(desc->flags & UAPP_NO_DECOR), desc->app_id, -1);
     if (slot < 0) { bufs_release(TOPLEVEL); return no_window(desc->title, "the desktop refused it"); }
     a->window = (uint32_t)slot;
     a->top.slot = a->window;
