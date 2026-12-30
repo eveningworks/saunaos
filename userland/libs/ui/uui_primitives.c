@@ -17,6 +17,7 @@
 #define UUI_HOVER_ALPHA    22
 #define UUI_PRESSED_ALPHA  46
 #define UUI_DISABLED_ALPHA 110
+#define UUI_ICON_OFF_ALPHA 186
 
 // Which way to shift, read from the control's own brightness rather
 // than assumed. A light control has to go DARKER to register; only a
@@ -27,6 +28,8 @@ static uint32_t shift_from(uint32_t base, uint8_t alpha) {
                                                     : ugfx_rgb(255, 255, 255);
     return ugfx_blend(base, toward, alpha);
 }
+
+uint32_t uui_icon_off(uint32_t ink) { return ugfx_blend(ink, UTHEME_PANEL_BG, UUI_ICON_OFF_ALPHA); }
 
 uint32_t uui_state_bg(uint32_t base, enum uui_state state) {
     switch (state) {

@@ -336,8 +336,8 @@ int uui_toolbar_tick(struct uui_toolbar *t) {
 // The item's icon: its own ink, or its tint as a symbolic icon -- in the
 // accent's text colour when latched in the accent, where a coloured
 // glyph on the accent fill would lose its contrast.
-// A DISABLED ICON IS GREYED ITSELF, in the colour a disabled label takes
-// -- its action tint dropped -- as Windows and Breeze grey theirs: the
+// A DISABLED ICON IS GREYED ITSELF, its action tint dropped -- faint when
+// it stands alone (uui_icon_off()), in its label's colour beside one: the
 // wash under the item alone barely shows on this chrome, and a coloured
 // icon read as live.
 static void draw_icon(struct ugfx_surface *s, const struct uui_toolbar *t,
@@ -345,7 +345,7 @@ static void draw_icon(struct ugfx_surface *s, const struct uui_toolbar *t,
                       const struct uimg *ico, int x, int y, int accent, int disabled) {
     if (disabled) {
         ugfx_blit_tinted(s, x, y, ico->w, ico->h, ico->px, ico->w,
-                         uui_state_bg(c_fg(t), UUI_STATE_DISABLED));
+                         it->label ? uui_state_bg(c_fg(t), UUI_STATE_DISABLED) : uui_icon_off(c_fg(t)));
         return;
     }
     if (it->tint) {

@@ -819,12 +819,29 @@ static void pixel_font(void) {
     free(sc);
 }
 
+// AN INACTIVE ICON IS TOLD FROM A LIVE ONE BY BRIGHTNESS, in every theme: on a thin
+// arrow the hue alone was not enough. And it can still be seen on the bar.
+static void icon_off(void) {
+    static const char *const THEMES[] = { "light", "dark", "paper", "high-contrast", "classic-95" };
+    for (size_t i = 0; i < sizeof THEMES / sizeof THEMES[0]; i++) {
+        struct utheme t;
+        load(THEMES[i], &t);
+        utheme_set(&t);
+        int ground = ugfx_luminance(UTHEME_PANEL_BG), off = ugfx_luminance(uui_icon_off(UTHEME_TEXT));
+        int nav = ugfx_luminance(utheme_action(UTHEME_ACT_NAV));
+        int seen = off > ground ? off - ground : ground - off, live = nav > ground ? nav - ground : ground - nav;
+        utest_checkf(seen >= 25 && live >= seen + 40, "%s: an inactive icon is fainter than Back's blue, and there (%d and %d from the bar)",
+                     THEMES[i], seen, live);
+    }
+}
+
 int main(int argc, char **argv) {
     (void)argc; (void)argv;
     uitest_begin("ustyle", "how a theme draws the parts");
     classic95();
     classic95_lists();
     classic95_controls();
+    icon_off();
     classic95_strip();
     classic95_rows();
     following();

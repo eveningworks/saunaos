@@ -63,6 +63,11 @@ enum uui_state {
 // rather than assumed. See the header comment for why that matters.
 uint32_t uui_state_bg(uint32_t base, enum uui_state state);
 
+// AN ICON THAT CANNOT ACT, standing alone: fainter than a disabled word,
+// which has to stay readable. A disabled word's grey is as dark as the
+// action tints, so on thin lines only the hue told live from dead.
+uint32_t uui_icon_off(uint32_t ink);
+
 // THE INK FOR A MONOCHROME GLYPH ICON -- the "tb-*" set, drawn in one
 // dark ink for light chrome (tools/gen/gen_icons.py's TB_INK) -- that has no
 // tint of its own, on a DARK ground: the text colour a step toward the
