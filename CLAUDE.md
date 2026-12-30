@@ -280,7 +280,9 @@ look fine.
   `tools/lib/snapshot.py`; `--in-place` for the old way), so this one is
   free meanwhile: edit, `make`, and put a TEST BUILD on the ASUS with
   `tools/t testbuild` (`--back` undoes it; nothing is committed, pushed
-  or published). A tool run by hand still locks it. A NEW
+  or published). **Gate with `preflight.sh --head`** once anything is
+  being edited again: the copy is made when the gate STARTS, and a queued
+  one took a half-made change along. A tool run by hand still locks it. A NEW
   tool that boots QEMU without `iso_guard` or `harness.Results` calls
   `tree_lock.hold()` itself.
 - **A new tool that seeds a bootable image passes `seed_disk.py

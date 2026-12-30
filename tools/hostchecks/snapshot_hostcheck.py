@@ -9,8 +9,7 @@ command runs in the copy and holds the COPY's test lock; an edit made
 meanwhile does not reach it; its exit code comes back and the copy goes; a
 second run is refused; a killed run's copy is swept, one still in use is not;
 SIGTERM reaches the command; a gate that passed leaves its copy, which is
-offered for publishing for that commit alone -- not after another commit, nor
-beside an uncommitted edit; a linked worktree runs in place.
+offered for publishing for that commit alone -- not after another commit; a linked worktree runs in place.
 
 `--positive-control` makes every commit look the same, so the copy of an
 older one is offered and the run must fail.
@@ -171,7 +170,13 @@ def main():
         check("...older than any build here, which is not the one tested", os.path.exists(stamp) and os.stat(stamp).st_mtime < 2)
         check("that copy is offered for the commit it passed on", snapshot.gated_for(repo) == snapshot.gated())
         write(f, "two")
-        check("...not beside an uncommitted edit", snapshot.gated_for(repo) is None)
+        check("...beside an uncommitted edit too, which it has none of", snapshot.gated_for(repo) == snapshot.gated())
+        seen = os.path.join(tmp, "seen")
+        write(os.path.join(repo, "stray"), "untracked")
+        snapshot.run("gui", ["sh", "-c", f"cat file > {seen}; ls >> {seen}; echo \"args:$0\" >> {seen}", "--head"], repo=repo)
+        os.remove(os.path.join(repo, "stray"))
+        check("--head is the commit alone, not the edit nor a new file", read(seen).startswith("one") and "stray" not in read(seen) and "args:sh" in read(seen)
+              and read(f) == "two", read(seen))
         git(repo, "commit", "-qam", "two")
         check("...and not for another commit", snapshot.gated_for(repo) is None)
         out = os.path.join(tmp, "h")

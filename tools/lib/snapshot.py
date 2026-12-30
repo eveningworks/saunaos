@@ -209,6 +209,12 @@ def run(kind, argv, repo=REPO, own_slots=False):
         return None
     if built:
         freshen(path, built, repo)
+    if "--head" in argv:
+        # THE COMMIT ALONE, whatever is being edited here by now: a gate queued behind another run copied a
+        # half-made change along and passed on that (2026-12-30).
+        for cmd in (["reset", "-q", "--hard", "HEAD"], ["clean", "-qfd"]):
+            subprocess.run(["git", *cmd], cwd=path, check=True)
+        argv = [a for a in argv if a != "--head"]     # done here: the commit's own script may not know the word
     print(f"snapshot: running in a copy, {path} -- this checkout stays free", flush=True)
     child, asked = None, []
 
@@ -263,12 +269,11 @@ def head(repo):
 
 
 def gated_for(repo=REPO):
-    """The gated copy when it is of the commit `repo` is on, with nothing uncommitted here; else None."""
+    """The gated copy when it is of the commit `repo` is on, else None. What is uncommitted HERE does not matter,
+    the copy has none of it; what was uncommitted THERE does, and its own --publish refuses that."""
     if why_in_place(repo) or not os.path.exists(os.path.join(gated(), STAMP)):
         return None
-    changed = subprocess.run(["git", "status", "--porcelain", "--", ".", ":!.claude", ":!.mcp.json"], cwd=repo,
-                             capture_output=True, text=True).stdout.strip()
-    return gated() if not changed and head(repo) and head(repo) == head(gated()) else None
+    return gated() if head(repo) and head(repo) == head(gated()) else None
 
 
 def main():

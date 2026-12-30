@@ -63,6 +63,7 @@
 #   tools/runners/preflight.sh --skip-clean # skip `make clean` (faster re-check
 #                                    # after preflight already passed
 #                                    # once and only docs changed since)
+#   tools/runners/preflight.sh --head       # the commit alone, without what is uncommitted here
 #   tools/runners/preflight.sh --in-place   # here, locking this checkout, not in a copy of it
 #
 # Exit code 0 = safe to deliver. Exit code 1 = stop, something's wrong
@@ -83,6 +84,7 @@ for arg in "$@"; do
   case "$arg" in
     --skip-clean) skip_clean=1 ;;
     --in-place) in_place=1 ;;
+    --head) ;;   # the copy's business: tools/lib/snapshot.py
     *) echo "preflight: unknown argument '$arg'" >&2; exit 1 ;;
   esac
 done
@@ -92,6 +94,7 @@ done
 # which hands it on. Run here instead, it comes back with SAUNAOS_IN_PLACE set and the suite's lock held.
 if [ -z "${SAUNAOS_SNAPSHOT:-}" ] && [ -z "${SAUNAOS_PREFLIGHT_HERE:-}" ]; then
   [ "$in_place" -eq 1 ] && export SAUNAOS_IN_PLACE=1
+  case " $* " in *" --head "*"--in-place"*|*"--in-place"*" --head "*) echo "preflight: --head needs a copy" >&2; exit 1 ;; esac
   SAUNAOS_PREFLIGHT_HERE=1 exec python3 tools/lib/snapshot.py run --kind gate -- bash tools/runners/preflight.sh "$@"
 fi
 
@@ -174,6 +177,8 @@ trap 'exit 143' TERM
 # Each step's time, said when the next begins and as a table at the end: where the gate's minutes go.
 pf_t0=$SECONDS; pf_step=""; pf_times=""
 step() {
+  # A step that runs ALONE wants the machine quiet too: tools/dev/test_build.py waits while this is there.
+  case "$1" in *alone*|"ktest again"*) touch "$repo_root/.test-lock.d/quiet" ;; *) rm -f "$repo_root/.test-lock.d/quiet" ;; esac
   if [ -n "$pf_step" ]; then pf_times+="$(printf '%5ds  %s' $((SECONDS - pf_t)) "$pf_step")"$'\n'; fi
   pf_step="$1"; pf_t=$SECONDS
   echo "== $1 =="

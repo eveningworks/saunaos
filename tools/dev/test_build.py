@@ -12,7 +12,8 @@ what was last published, and the Updates page there would go back to it.
 
 It works WHILE THE GUI TESTS OR THE GATE RUN, which use a copy of the
 checkout (tools/lib/snapshot.py): the build then takes half the cores at a
-low priority, so the tests' timing is left alone.
+low priority, so the tests' timing is left alone, and waits while the gate
+is in a step that runs alone (about three minutes at its end).
 """
 import argparse
 import os
@@ -57,10 +58,23 @@ def tests_running():
     return os.path.isdir(home) and any(tree_lock.holders(os.path.join(home, n)) for n in os.listdir(home))
 
 
+def quiet_step():
+    """Whether a gate is in a step that must have the machine to itself (preflight.sh's step()): two registered
+    flakes of the kernel suite failed in one gate beside three builds (2026-12-30)."""
+    home = snapshot.home()
+    return os.path.isdir(home) and any(
+        os.path.exists(os.path.join(home, n, ".test-lock.d", "quiet")) and tree_lock.holders(os.path.join(home, n))
+        for n in os.listdir(home))
+
+
 def build():
     held = tree_lock.holders()
     if held:
         sys.exit(f"test_build: {tree_lock.describe(held)} is using this checkout itself -- wait for it, or stop it")
+    if quiet_step():
+        print("test_build: the gate is in a step that needs a quiet machine -- waiting for it to end", flush=True)
+        while quiet_step():
+            time.sleep(1)
     busy = tests_running()
     cores = os.cpu_count() or 4
     argv = (["nice", "-n", "15"] if busy else []) + ["make", f"-j{max(1, cores // 2) if busy else cores}", "all", "iso"]

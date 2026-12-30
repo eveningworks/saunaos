@@ -405,7 +405,8 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   `--back` puts the published build back, `--build-only` touches no
   machine. It works while the GUI suite or the gate runs, which use a copy
   of the checkout (`snapshot.py`), and then builds on half the cores at a low
-  priority. 40 s beside seven GUI tools, build to restarted ASUS (2026-12-30).
+  priority; it waits out the gate's steps that run alone, the kernel suite
+  among them. 40 s beside seven GUI tools, build to restarted ASUS (2026-12-30).
 - **`app_push.py`** -- the edit-and-look loop: build ONE program, send
   what differs to a running machine, start it again. `tools/t app_push
   calculator` (the `vm.py` guest in slot 0; `--instance N` for another),

@@ -911,7 +911,9 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   that passed leaves its copy as `gated`, which `update_server.py
   --publish` publishes from when it is of the commit checked out here, and
   its stamp comes back for `--restamp`; one that failed leaves `failed`,
-  whose clean build `preflight.sh --skip-clean` goes on from. Other copies
+  whose clean build `preflight.sh --skip-clean` goes on from. `preflight.sh
+  --head` tests the commit alone, without what is uncommitted here by the
+  time the copy is made. Other copies
   are deleted, a killed run's at the next start. In place instead, as before:
   `--in-place`, `SAUNAOS_IN_PLACE=1`, a linked worktree (the nightly's), a
   filesystem that cannot share blocks. Run by itself it lists the copies.
