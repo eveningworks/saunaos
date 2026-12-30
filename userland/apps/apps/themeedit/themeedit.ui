@@ -105,7 +105,7 @@ window #main app-id=themeedit resizable focus="themes page states given layers a
                         }
                         column #parts_page {
                             checkbox #given "This theme draws it"
-                            orderlist #layers fill-w rows=5
+                            orderlist #layers fill-w rows=4
                             row {
                                 button #addlayer "Add layer"
                                 button #removelayer "Remove layer"

@@ -112,7 +112,7 @@ static const struct { const char *name; uint16_t min, max; } METRIC[USTYLE_METRI
     [USTYLE_M_PROGRESS_FRAME] = { "progress_frame", 1, 8 },
     [USTYLE_M_SLIDER_W] = { "slider_width", 5, 48 }, [USTYLE_M_SLIDER_H] = { "slider_height", 8, 64 },
     [USTYLE_M_TASKBAR_FRAME] = { "taskbar_frame", 0, 8 }, [USTYLE_M_TASK_BUTTON_W] = { "taskbar_button_width", 60, 400 },
-    [USTYLE_M_START_SIDE] = { "start_side", 12, 48 },
+    [USTYLE_M_START_SIDE] = { "start_side", 12, 48 }, [USTYLE_M_CONTROL] = { "control_height", 16, 64 },
 };
 
 // --- reading a line ----------------------------------------------------

@@ -31,7 +31,7 @@ void uui_button_natural_size(const struct uui_button *b, int *out_w, int *out_h)
     const struct ugfx_font *was = ugfx_font_current();
     if (b->font) ugfx_set_font(b->font);
     if (out_w) *out_w = (b->icon ? icon_px() : ugfx_text_width(b->label)) + 2 * UUI_PAD_X;
-    if (out_h) *out_h = ugfx_char_h() + 2 * UUI_PAD_Y;
+    if (out_h) *out_h = utheme_control_h();
     ugfx_set_font(was);
 }
 
@@ -196,6 +196,7 @@ static void button_bounds_op(const void *w, int *x, int *y, int *ow, int *oh) {
 const struct uui_widget_ops uui_button_ops = {
     .bounds = button_bounds_op,
     .natural_size = btn_natural,
+    .one_line     = 1,
     .set_geometry = btn_geometry,
     .draw         = btn_draw,
     .hit          = btn_hit,

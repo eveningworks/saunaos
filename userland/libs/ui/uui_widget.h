@@ -251,6 +251,13 @@ struct uui_widget_ops {
     // whole line where "Move to <drop_name>" is not what a drop does ("Open
     // with Paint"), or why it is refused ("Notepad can't open .png files").
     const char *(*drop_says)(const void *w);
+
+    // A ONE-LINE CONTROL -- a button, a field, a list's closed box: 1 says
+    // its natural height is utheme_control_h(), and that it stands level
+    // with the others beside it (the layout log reports a row where one
+    // does not, uapp_log.c). Last, so a table built before it keeps its
+    // layout.
+    int one_line;
 };
 
 // One thing in a container. `widget` is whatever `ops` expects, not
@@ -328,9 +335,8 @@ struct uui_item {
 #define UUI_CENTER 0x08
 
 // ONE CONTROL HIGH -- utheme_control_h() -- whatever the widget's own
-// natural height: a button and a text field in one row, both the height
-// a one-line control is (a style's metric, as Qt's). A .ui file's
-// `height=control`.
+// natural height. A one-line control is that already (ops->one_line); this
+// is for anything else in a row with them. A .ui file's `height=control`.
 #define UUI_CONTROL_H 0x10
 
 // FLOATING OVER WHAT COMES BEFORE IT -- a selection bar over a listing. Where
@@ -338,6 +344,10 @@ struct uui_item {
 // the row under the card does not light; a press is the card's already
 // (the router hits back to front). For an item drawn over its siblings.
 #define UUI_FLOATING 0x20
+
+// TALLER OR SHORTER THAN ITS ROW ON PURPOSE: a page's one big Run button. The
+// layout log's uneven-row report passes it by. Say why beside it.
+#define UUI_UNEVEN_OK 0x40
 
 // --- a custom item ----------------------------------------------------
 //

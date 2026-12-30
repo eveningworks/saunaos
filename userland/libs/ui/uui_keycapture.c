@@ -79,7 +79,7 @@ static void kc_natural_size(const void *w, int *out_w, int *out_h) {
     int prompt = ugfx_text_width(PROMPT);
     int widest = ugfx_text_width(WIDEST);
     if (out_w) *out_w = (widest > prompt ? widest : prompt) + 2 * UUI_PAD_X;
-    if (out_h) *out_h = ugfx_char_h() + 2 * UUI_PAD_Y;
+    if (out_h) *out_h = utheme_control_h();
 }
 
 static void kc_set_geometry(void *w, int x, int y, int width, int height) {

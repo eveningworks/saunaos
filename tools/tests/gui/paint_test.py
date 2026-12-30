@@ -836,7 +836,8 @@ def check_shapes(dbg, qmp, res, tmp):
     if fill:
         dbg.click(scr.cx + fill[0] + fill[2] // 2, scr.cy + fill[1] + fill[3] // 2)
         dbg.settle()
-        dbg.click(scr.cx + fill[0] + fill[2] // 2, scr.cy + fill[1] + 2 * fill[3] + fill[3] // 2)   # row 1
+        dbg.key("0xf781")                       # row 1, Down and Enter: a row's height is the list's own
+        dbg.key("0x0a")
         dbg.settle()
     st = shape_style(dbg)
     res.check("the bar sets smoothing off and Fill: Colour 2", st.get("smooth") == 0 and st.get("fill") == 1

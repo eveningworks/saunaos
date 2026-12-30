@@ -284,7 +284,33 @@ static int log_seen(const void *w) {
     return 0;
 }
 
+// CONTROLS SIDE BY SIDE ARE ONE HEIGHT (docs/gui-guidelines.md): two of the
+// same list that share a top, a bottom or a middle, and not both edges, are
+// said by name, and gui_regress.py fails the tool that saw it. One a list.
+static const struct uui_item *one_line_at(const struct uui_item *it, int *y, int *h) {
+    int x, w;
+    if (it->hidden || (it->flags & UUI_UNEVEN_OK) || !it->ops || !it->ops->one_line || !it->ops->bounds) return 0;
+    it->ops->bounds(it->widget, &x, y, &w, h);
+    return w > 0 && *h > 0 ? it : 0;
+}
+
+static void uneven_row(const char *prefix, const struct uui_item *items, int count) {
+    int ay, ah, by, bh;
+    for (int i = 0; i < count; i++) {
+        const struct uui_item *a = one_line_at(&items[i], &ay, &ah), *b;
+        for (int k = i + 1; a && k < count; k++) {
+            if (!(b = one_line_at(&items[k], &by, &bh)) || ah == bh) continue;
+            int mid = (2 * ay + ah) - (2 * by + bh);
+            if (ay != by && ay + ah != by + bh && (mid < -2 || mid > 2)) continue;
+            uapp_logf_layout("uapp: uneven row in %s: %s (id %d) %d px, %s (id %d) %d px\n", prefix,
+                             a->name ? a->name : "?", a->id, ah, b->name ? b->name : "?", b->id, bh);
+            return;
+        }
+    }
+}
+
 void log_items(const char *prefix, struct uui_item *items, int count) {
+    uneven_row(prefix, items, count);
     for (int i = 0; i < count; i++) {
         struct uui_item *it = &items[i];
         if (it->hidden || !it->ops) continue;

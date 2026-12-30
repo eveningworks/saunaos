@@ -129,10 +129,10 @@ most often:
     theme's icons (`icon_get()`), not glyphs drawn from shapes
     (`docs/conventions/gui-toolkit.md`).
 
-12. **CONTROLS IN ONE ROW ARE ONE HEIGHT, their labels level with them** --
-    the widgets' natural heights differ, so every control in the row gets
-    `UUI_FILL_H` and every text beside one `UUI_CENTER`
-    (`docs/gui-guidelines.md`, "Layout and text").
+12. **CONTROLS IN ONE ROW ARE ONE HEIGHT, `utheme_control_h()`, their
+    labels level with them** (`UUI_CENTER`) -- the widgets ask for it
+    themselves, so never a height of your own; an uneven row fails the
+    GUI test that sees it (`docs/gui-guidelines.md`, "Layout and text").
 
 **Interaction states come from `enum uui_state` / `uui_state_bg()`**,
 which derives hover/pressed from the control's own colour: don't

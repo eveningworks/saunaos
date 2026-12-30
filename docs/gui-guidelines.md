@@ -1043,18 +1043,22 @@ the parts a script can see; the rest is the person writing the app.
   (`tools/lib/pixel_probe.py`) measure it; `dialog_buttons_test.py` opens
   the shared ones, and a new dialog is added there.
 - **CONTROLS SIDE BY SIDE ARE ONE HEIGHT, and a text beside one is level
-  with it** (2026-12-30, the maintainer's rule) -- a number box, a text
-  field, a drop-down and a button in one row share their top AND bottom
-  edge, and rows of fields under each other are the same height too. The
-  widgets' own natural heights differ, so a plain `UUI_ROW` comes out
-  uneven: Change date and time shipped a 32 px month list between two
-  26 px number boxes. In a row, give every control `UUI_FILL_H`, and the
-  row the height of its tallest (`uui_dropdown_natural_size()`; a second
-  row takes the same number as its `main_size`); a label, a colon or a
-  unit gets `UUI_CENTER`, or it stands at the row's top. Never a
-  `ugfx_char_h() + N` of the app's own. **Check it by the numbers**: the
-  layout log's y and h of every control in the row are equal
-  (`clock_settings_test.py` has the check to copy).
+  with it** (2026-12-30, the maintainer's rule). Every one-line widget --
+  a button, a text field, a number box, a list's closed box, a segmented
+  choice -- asks for `utheme_control_h()`, so a plain `UUI_ROW` is even by
+  itself; a control placed by hand takes the same number, never a
+  `ugfx_char_h() + N` of its own. A label, a colon or a unit in the row
+  gets `UUI_CENTER`, or it stands at the row's top. A new one-line widget
+  sets `ops->one_line`. **The toolkit reports a row that is not even**
+  (`uapp: uneven row in ...` in the layout log) and `gui_regress.py` fails
+  the tool that saw it; one uneven on purpose carries `UUI_UNEVEN_OK` and
+  says why.
+- **A LOOK IS CHANGED IN ONE PLACE** (2026-12-30, the maintainer's rule):
+  a height, a gap, a radius, a duration or a colour more than one widget
+  uses is one named thing in `utheme.c`, and what a theme or a person may
+  want different is a theme metric or a setting on top of it, as
+  `control_height` is. Before typing a number into a widget, look for its
+  name; when there is none and a second place needs it, give it one.
 - **Budget both axes.** A row sized to exactly `gfx_char_h()` has the
   glyph's own background painting over its border.
 - **One hit-test per control, shared by drawing and input.** The

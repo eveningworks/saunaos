@@ -193,7 +193,7 @@ void uui_dropdown_natural_size(const struct uui_dropdown *d, int *out_w, int *ou
         }
         *out_w = widest + pad * 2 + arrow_room;
     }
-    if (out_h) *out_h = ugfx_char_h() + 2 * UUI_PAD_Y;
+    if (out_h) *out_h = utheme_control_h();
 }
 
 int uui_dropdown_hit(const struct uui_dropdown *d, int cx, int cy) {
@@ -410,6 +410,7 @@ static void dropdown_bounds_op(const void *w, int *x, int *y, int *ow, int *oh) 
 const struct uui_widget_ops uui_dropdown_ops = {
     .bounds = dropdown_bounds_op,
     .natural_size   = dd_ops_natural_size,
+    .one_line       = 1,
     .set_geometry   = dd_ops_set_geometry,
     .draw           = dd_ops_draw,
     .draw_overlay   = dd_ops_draw_overlay,

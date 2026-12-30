@@ -486,7 +486,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing; the toolkit pieces are built (`uui_section`, `uui_changebar`, `uui_expander`, the sidebar's `navview`).
 
-**Status (2026-12-30; `settings:`):** last shipped: Change date and time's fields one height; before it the Shortcuts page's keycaps (`ui/uui_keylist.h`). Next: picked 2026-12-30, one height for every one-line control in the toolkit, mockups first. Offered, not chosen: the compositor's own keys as editable actions. The redesign is done.
+**Status (2026-12-30; `settings:`):** last shipped: Change date and time's fields one height; before it the Shortcuts page's keycaps (`ui/uui_keylist.h`). Next: nothing picked. Offered, not chosen: the compositor's own keys as editable actions. The redesign is done.
 
 *3 done -- [roadmap-done.md](roadmap-done.md#system-settings-redesign)*
 

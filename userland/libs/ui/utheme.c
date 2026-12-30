@@ -203,7 +203,16 @@ int utheme_step(int step) {
     }
     return 0;
 }
-int utheme_control_h(void) { return ch() + utheme_pad(); }
+
+// THE HEIGHT OF EVERY ONE-LINE CONTROL, and the one place to change it: px
+// at the standard 16 px line, in proportion at any other. A theme may give
+// its own (`control_height` in `[metrics]`); neither is ever too low for
+// the text and a border.
+#define CONTROL_H 28
+int utheme_control_h(void) {
+    int h = ustyle_metric(USTYLE_M_CONTROL, (ch() * CONTROL_H + 8) / 16), least = ch() + 4;
+    return h > least ? h : least;
+}
 int utheme_focus_w(void)   { return ugfx_px(2); }   // a stroke stays 1 px; the ring scales
 
 // --- corners and the scrollbar's look (utheme.h) ---------------------------

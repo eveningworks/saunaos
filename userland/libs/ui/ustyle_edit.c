@@ -339,6 +339,7 @@ const struct ustyle_metric_info ustyle_metrics[USTYLE_METRIC_COUNT] = {
     [USTYLE_M_CAPTION_GAP] = { "Gap before Close", USTYLE_CAPTION_CLOSE, 0 },
     [USTYLE_M_CHECKBOX] = { "Check box", USTYLE_CHECKBOX, 16 },
     [USTYLE_M_RADIO] = { "Radio button", USTYLE_RADIO, 16 },
+    [USTYLE_M_CONTROL] = { "Control height", USTYLE_BUTTON, 28 },
     [USTYLE_M_FIELD_FRAME] = { "Field border", USTYLE_FIELD, 1 },
     [USTYLE_M_ARROW] = { "Field's button width", USTYLE_DROPDOWN_ARROW, 16 },
     [USTYLE_M_FOCUS_IN] = { "Focus mark inset", USTYLE_FOCUS, 2 },

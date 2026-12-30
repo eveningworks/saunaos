@@ -461,7 +461,6 @@ static void op_natural(const void *w, int *out_w, int *out_h) {
     const struct uui_pathbar *p = w;
     int h;
     uui_textbox_natural_size(&p->edit, 0, &h);
-    if (h < ugfx_char_h() + 8) h = ugfx_char_h() + 8;
     if (out_w) *out_w = 0;    // no preference: it stretches
     if (out_h) *out_h = h;
 }

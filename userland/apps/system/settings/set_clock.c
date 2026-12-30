@@ -380,27 +380,24 @@ void clock_open_dialog(struct uapp *a) {
     int cap_w = ugfx_text_width("Date") > ugfx_text_width("Time")
                 ? ugfx_text_width("Date") : ugfx_text_width("Time");
 
-    // ONE HEIGHT FOR EVERY FIELD, the list's and the buttons': a number box
-    // alone asks for less. The texts stand level with what they are beside.
-    int row_h = 0;
-    uui_dropdown_natural_size(&g_cd_month, 0, &row_h);
+    // The texts stand level with the fields they are beside.
     CD_DATE[0] = (struct uui_item)UUI_ITEM(label, g_cd_date_l, 0, .main_size = cap_w + pad(), .flags = UUI_CENTER);
-    CD_DATE[1] = (struct uui_item)UUI_ITEM(spinbox, g_cd_day, "clock_day", .id = CD_DAY, .flags = UUI_FILL_H);
-    CD_DATE[2] = (struct uui_item)UUI_ITEM(dropdown, g_cd_month, "clock_month", .id = CD_MONTH, .flags = UUI_FILL_H);
-    CD_DATE[3] = (struct uui_item)UUI_ITEM(spinbox, g_cd_year, "clock_year", .id = CD_YEAR, .flags = UUI_FILL_H);
+    CD_DATE[1] = (struct uui_item)UUI_ITEM(spinbox, g_cd_day, "clock_day", .id = CD_DAY);
+    CD_DATE[2] = (struct uui_item)UUI_ITEM(dropdown, g_cd_month, "clock_month", .id = CD_MONTH);
+    CD_DATE[3] = (struct uui_item)UUI_ITEM(spinbox, g_cd_year, "clock_year", .id = CD_YEAR);
     CD_TIME[0] = (struct uui_item)UUI_ITEM(label, g_cd_time_l, 0, .main_size = cap_w + pad(), .flags = UUI_CENTER);
-    CD_TIME[1] = (struct uui_item)UUI_ITEM(spinbox, g_cd_hour, "clock_hour", .id = CD_HOUR, .flags = UUI_FILL_H);
+    CD_TIME[1] = (struct uui_item)UUI_ITEM(spinbox, g_cd_hour, "clock_hour", .id = CD_HOUR);
     CD_TIME[2] = (struct uui_item)UUI_ITEM(label, g_cd_sep1, 0, .flags = UUI_CENTER);
-    CD_TIME[3] = (struct uui_item)UUI_ITEM(spinbox, g_cd_min, "clock_minute", .id = CD_MIN, .flags = UUI_FILL_H);
+    CD_TIME[3] = (struct uui_item)UUI_ITEM(spinbox, g_cd_min, "clock_minute", .id = CD_MIN);
     CD_TIME[4] = (struct uui_item)UUI_ITEM(label, g_cd_sep2, 0, .flags = UUI_CENTER);
-    CD_TIME[5] = (struct uui_item)UUI_ITEM(spinbox, g_cd_sec, "clock_second", .id = CD_SEC, .flags = UUI_FILL_H);
+    CD_TIME[5] = (struct uui_item)UUI_ITEM(spinbox, g_cd_sec, "clock_second", .id = CD_SEC);
     CD_BTNS[0] = (struct uui_item)UUI_ITEM(button, g_cd_cancel, "clock_cancel", .id = CD_CANCEL);
     CD_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_cd_set, "clock_set", .id = CD_SET);
     CD_DATE_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = CD_DATE, .count = 4 };
     CD_TIME_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = CD_TIME, .count = 6 };
     CD_BTN_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = CD_BTNS, .count = 2 };
-    CD[0] = (struct uui_item)UUI_ITEM(layout, CD_DATE_ROW, 0, .main_size = row_h);
-    CD[1] = (struct uui_item)UUI_ITEM(layout, CD_TIME_ROW, 0, .main_size = row_h);
+    CD[0] = (struct uui_item)UUI_ITEM(layout, CD_DATE_ROW, 0);
+    CD[1] = (struct uui_item)UUI_ITEM(layout, CD_TIME_ROW, 0);
     CD[2] = (struct uui_item)UUI_ITEM(label, g_cd_note, 0, .flags = UUI_FILL_W);
     CD[3] = (struct uui_item)UUI_ITEM(layout, CD_BTN_ROW, 0, .flags = UUI_CENTER);
     CD_LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = CD, .count = 4 };

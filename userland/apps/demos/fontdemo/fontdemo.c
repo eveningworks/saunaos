@@ -247,7 +247,7 @@ static void log_preview(struct uapp *a) {
 // live surface width -- FONT-DERIVED, never a pixel constant
 // (docs/gui-guidelines.md), so it reflows if the desktop font changes.
 static void layout(int surface_w) {
-    int rh = ugfx_char_h() + 10;
+    int rh = utheme_control_h();
     int y = PAD;
     int x = PAD;
 
@@ -373,7 +373,7 @@ static void on_size(int *w, int *h) {
     *w = ugfx_char_w() * 56;
     if (*w < 620) *w = 620;
     int ladder = FD_SIZE_MAX + (FD_SIZE_MAX + FD_SIZE_MAX / 2) + FD_SIZE_MAX * 2; // ~4.5x
-    *h = (ugfx_char_h() + 10) * 2 + GAP * 2 + ladder + PREVIEW_ROWS * 8 + PAD * 3;
+    *h = utheme_control_h() * 2 + GAP * 2 + ladder + PREVIEW_ROWS * 8 + PAD * 3;
 }
 
 int main(void) {

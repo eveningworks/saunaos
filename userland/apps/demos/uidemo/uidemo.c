@@ -194,9 +194,9 @@ static int row_checks(void)   { return row_buttons() + btn_h() + ROW_GAP; }
 static int row_radio(void)    { return row_checks() + ugfx_char_h() + 6 + ROW_GAP; }
 static int radio_row_h(void)  { return ugfx_char_h() + 8; }
 static int row_textbox(void)  { return row_radio() + 2 * radio_row_h() + ROW_GAP; }
-static int tbx_h(void)        { return ugfx_char_h() + 10; }
+static int tbx_h(void)        { return utheme_control_h(); }
 static int row_dropdown(void) { return row_textbox() + tbx_h() + ROW_GAP; }
-static int dd_h(void)         { return ugfx_char_h() + 10; }
+static int dd_h(void)         { return utheme_control_h(); }
 static int row_list(void)     { return row_dropdown() + dd_h() + ROW_GAP; }
 // Row height comes from the widget, not a local constant -- asking it is
 // the only way the box height and its rows cannot disagree.

@@ -121,7 +121,7 @@ void uui_spinbox_natural_size(const struct uui_spinbox *s, int *out_w, int *out_
     if (wh > w) w = wh;
     if (s->unit && s->unit[0]) w += ugfx_text_width(s->unit) + ugfx_char_w() / 2;
     if (out_w) *out_w = w + ugfx_char_w() * 2 + STEP_W;
-    if (out_h) *out_h = ugfx_char_h() + 10;
+    if (out_h) *out_h = utheme_control_h();
 }
 
 void uui_spinbox_set_geometry(struct uui_spinbox *s, int x, int y, int w, int h) {
@@ -382,6 +382,7 @@ const struct uui_widget_ops uui_spinbox_ops = {
     .wheel = wheel_op,
     .key = key_op,
     .natural_size = natural_op,
+    .one_line     = 1,
     .set_geometry = set_geometry_op,
     .edit_target = spinbox_edit_target,
 };

@@ -31,7 +31,7 @@ static int action_w(const struct uui_toast *t) {
 
 static int card(const struct uui_toast *t) { return t->style == UUI_TOAST_CARD; }
 static int icon_w(const struct uui_toast *t) { return card(t) && t->icon ? ugfx_char_h() + 6 : 0; }
-static int close_w(const struct uui_toast *t) { return card(t) && t->closable ? ugfx_char_h() + 8 : 0; }
+static int close_w(const struct uui_toast *t) { return card(t) && t->closable ? utheme_control_h() + 4 : 0; }
 
 int uui_toast_rect(const struct uui_toast *t, int x, int y, int w, int h,
                    int *rx, int *ry, int *rw, int *rh) {
@@ -39,7 +39,7 @@ int uui_toast_rect(const struct uui_toast *t, int x, int y, int w, int h,
     int ch = ugfx_char_h();
     int aw = action_w(t);
     int pw = ugfx_text_width(t->text) + 2 * ch + (aw ? aw + ch / 2 : 0) + icon_w(t) + close_w(t);
-    int ph = card(t) ? ch * 2 + 8 : ch + ch / 2 + 6 + (aw ? 6 : 0);
+    int ph = card(t) ? utheme_control_h() + ugfx_px(12) : ch + ch / 2 + 6 + (aw ? 6 : 0);
     if (pw > w - 8) pw = w - 8;
     *rw = pw;
     *rh = ph;
@@ -65,7 +65,7 @@ int uui_toast_action_rect(const struct uui_toast *t, int x, int y, int w, int h,
     int px, py, pw, ph;
     if (!t->action[0] || !uui_toast_rect(t, x, y, w, h, &px, &py, &pw, &ph)) return 0;
     *rw = action_w(t);
-    *rh = card(t) ? ugfx_char_h() + 10 : ph - 8;
+    *rh = card(t) ? utheme_control_h() : ph - 8;
     *rx = px + pw - *rw - (card(t) ? close_w(t) + 2 : 4);
     *ry = py + (ph - *rh) / 2;
     return 1;

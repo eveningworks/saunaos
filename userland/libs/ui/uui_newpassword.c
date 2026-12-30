@@ -4,7 +4,7 @@
 #include <string.h>
 
 static int gap(void)   { return ugfx_char_w(); }
-static int row_h(void) { return ugfx_char_h() + ugfx_px(10); }
+static int row_h(void) { return utheme_control_h(); }
 static int msg_h(void) { return ugfx_char_h() + ugfx_px(4); }
 
 static const char *lab(const struct uui_newpassword *p, int i) {

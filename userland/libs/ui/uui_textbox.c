@@ -16,9 +16,7 @@
 // characters rather than covering one.
 #define CARET_W 2
 
-// Inset around the text inside the box. Shared by the draw and by
-// uui_textbox_natural_size(), so the height reported and the height drawn
-// cannot disagree.
+// Inset around the text inside the box.
 #define UUI_TEXTBOX_PAD 4
 
 // ---------------------------------------------------------------------
@@ -196,7 +194,7 @@ void uui_textbox_set_active(struct uui_textbox *f, int active) { f->active = act
 void uui_textbox_natural_size(const struct uui_textbox *f, int *out_w, int *out_h) {
     (void)f;
     if (out_w) *out_w = 0;                             // no preference
-    if (out_h) *out_h = ugfx_char_h() + 2 * UUI_TEXTBOX_PAD; // and this one is real
+    if (out_h) *out_h = utheme_control_h();            // and this one is real
 }
 
 // Where the text starts: past the inset, and the icon where there is one.
@@ -644,6 +642,7 @@ static int tb_ops_cursor(const void *w, int cx, int cy) {
 const struct uui_widget_ops uui_textbox_ops = {
     .bounds = textbox_bounds_op,
     .natural_size = te_ops_natural_size,
+    .one_line     = 1,
     .set_geometry = te_ops_set_geometry,
     .release = te_ops_release,
     .draw          = tb_ops_draw,

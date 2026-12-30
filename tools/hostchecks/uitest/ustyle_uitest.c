@@ -23,6 +23,7 @@
 #include "ui/utheme.h"
 #include "ui/utheme_file.h"
 #include "ui/uui_caption.h"
+#include "ui/uui_button.h"
 #include "ui/uui_checkbox.h"
 #include "ui/uui_primitives.h"
 #include "ui/uui_scrollbar.h"
@@ -259,6 +260,18 @@ static void classic95_strip(void) {
     utest_check(theme("wide", "[metrics]\ntaskbar_button_width=400\nstart_side=49\n[parts]\ntaskbar.button=fill FFFFFF\n"
                       "start.button=fill FFFFFF\n", &t) == 1 && ustyle_metric(USTYLE_M_TASK_BUTTON_W, 0) == 400,
                 "a button may be 400 wide, and a band no wider than 48");
+    int plain = utheme_control_h();
+    utest_check(theme("tall", "[metrics]\ncontrol_height=40\n", &t) == 0, "a theme says how high a control is");
+    utheme_set(&t);
+    struct uui_button tall;
+    int w = 0, h = 0;
+    uui_button_set(&tall, "OK", 1);
+    uui_button_natural_size(&tall, &w, &h);
+    utest_checkf(plain != 40 && utheme_control_h() == 40 && h == 40, "...and every control follows it (%d without, %d, a button %d)",
+                 plain, utheme_control_h(), h);
+    theme("wide", "[metrics]\ntaskbar_button_width=400\nstart_side=49\n[parts]\ntaskbar.button=fill FFFFFF\n"
+          "start.button=fill FFFFFF\n", &t);
+    utheme_set(&t);
     utest_check(!ustyle_face(USTYLE_TASK_BUTTON, USTYLE_CHECKED) && !ustyle_face(USTYLE_START_BUTTON, USTYLE_CHECKED),
                 "a theme that draws no front window's button leaves that to the taskbar");
 }

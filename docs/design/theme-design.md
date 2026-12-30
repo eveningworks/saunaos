@@ -122,7 +122,9 @@ the list of what can be themed.
   `caption_gap`, `field_frame`, `focus_inset`, `titlebar_height`,
   `menu_frame`, `tab_raise`, `progress_frame`, `slider_width`,
   `slider_height`, `taskbar_frame` (its lines along the desktop),
-  `taskbar_button_width` and `start_side`, in pixels
+  `taskbar_button_width`, `start_side` and `control_height` (every
+  one-line control's: `utheme_control_h()`, 28 at a 16 px line without
+  it), in pixels
   at 100 %. `name@125=` is the size at that scale: between two given it is
   in proportion, past the last it grows from it. A border whose lines are to
   stay a pixel says so with `@200=` the same number; a size with no line at

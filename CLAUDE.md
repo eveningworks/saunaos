@@ -107,7 +107,15 @@ ring 3, `docs/reference/toolkit.md`, then a grep of `userland/libs/`
 for the JOB (corner, clock, shrink, atomic), private `static` functions
 too: one of those is made public, not copied. Ask it again of every new
 function in the diff before the commit. A ring-3 module goes in the
-LOWEST of base < net < media < ui its needs allow. The rest -- what each
+LOWEST of base < net < media < ui its needs allow.
+**What several places share is changed in ONE place** (standing
+instruction, 2026-12-30): a size, a limit, a timing, a colour, a format or
+a policy two callers must agree on is one named constant or function in
+the layer below them, never a copy in each; where a person or a theme may
+want it different, a setting or a theme metric stands on top of that one
+default. Make it so when the second user appears, and when changing such
+a value means editing several files, unify it first and change it after.
+The model: `utheme_control_h()`. The rest -- what each
 `kernel/lib/` header hides, `k_strlcpy`, allocate and grow, shared from
 the start -- is `.claude/rules/toolkit.md`, loaded with `kernel/` and
 `userland/` files.

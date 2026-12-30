@@ -69,7 +69,7 @@ void uui_segmented_init(struct uui_segmented *sg, const char *const *options,
 
 void uui_segmented_natural_size(const struct uui_segmented *sg, int *out_w, int *out_h) {
     *out_w = seg_x(sg, count_of(sg));
-    *out_h = ugfx_char_h() + 8;
+    *out_h = utheme_control_h();
 }
 
 void uui_segmented_set_geometry(struct uui_segmented *sg, int x, int y) {
@@ -231,6 +231,7 @@ static void op_describe(const void *w, const struct uui_describe *d) {
 
 const struct uui_widget_ops uui_segmented_ops = {
     .natural_size = op_natural,
+    .one_line     = 1,
     .set_geometry = op_geometry,
     .bounds       = op_bounds,
     .draw         = op_draw,

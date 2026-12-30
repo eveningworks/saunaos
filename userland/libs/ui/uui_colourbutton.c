@@ -69,6 +69,7 @@ static void cb_describe(const void *w, const struct uui_describe *d) {
 
 const struct uui_widget_ops uui_colourbutton_ops = {
     .natural_size  = cb_natural,
+    .one_line      = 1,
     .set_geometry  = cb_geometry,
     .bounds        = cb_bounds,
     .draw          = cb_draw,

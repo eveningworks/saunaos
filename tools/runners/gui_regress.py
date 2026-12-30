@@ -73,6 +73,7 @@ import collections
 import contextlib
 import os
 import queue
+import re
 import shutil
 import threading
 import subprocess
@@ -387,6 +388,7 @@ def run_tool(name, script, disk_src, timeout, keep_logs, slot, kvm=False, where=
         if deps_dir:
             shutil.rmtree(deps_dir, ignore_errors=True)
         crashes = guest_crashes.from_log(klog, CRASHERS.get(name, CRASHERS.get(name.rsplit(".", 1)[0], ())))
+        uneven = uneven_rows(klog)
         # A log with a crash in it is kept for the history row (run_one); one
         # without is not wanted.
         if not keep_logs and not crashes:
@@ -394,6 +396,12 @@ def run_tool(name, script, disk_src, timeout, keep_logs, slot, kvm=False, where=
                 os.unlink(klog)
             except OSError:
                 pass
+
+    if rc != 0:
+        uneven = []           # its own failure is the news
+    if uneven:
+        rc = 1
+        out += "".join(f"  FAIL  {ln}\n" for ln in uneven)
 
     if keep_logs:
         # The slot goes in the LOG, not only on the console. An
@@ -420,8 +428,20 @@ def run_tool(name, script, disk_src, timeout, keep_logs, slot, kvm=False, where=
 
     if rc == EXIT_SKIP:
         summary = "nothing judged -- " + summary
+    if uneven:
+        summary = f"{uneven[0]} ({len(uneven)} uneven rows; every check passed)"
     return {"rc": rc, "secs": time.time() - started, "summary": summary, "out": out,
             "deps": deps, "crashes": crashes, "klog": None if keep_logs else klog}
+
+
+def uneven_rows(klog):
+    """The rows whose controls differ in height, each once, as the toolkit's layout log named them
+    (userland/libs/ui/uapp_log.c). docs/gui-guidelines.md: controls side by side are one height."""
+    try:
+        with open(klog, encoding="utf-8", errors="replace") as f:
+            return sorted({m.group(1) for m in map(re.compile(r"uapp: (uneven row in .*\S)").search, f) if m})
+    except OSError:
+        return []
 
 
 def _guest_inputs(vm, inst, deps_dir):

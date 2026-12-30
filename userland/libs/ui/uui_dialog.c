@@ -14,7 +14,7 @@
 // and KDE's: rounded, shadowed, generous padding, the question in bold,
 // the buttons centred (docs/gui-guidelines.md) with the answer that matters coloured.
 static int line_h(void) { return ugfx_char_h() + utheme_gap(); }
-static int btn_h(void) { return utheme_control_h() + 4; }
+static int btn_h(void) { return utheme_control_h(); }
 static int pad(void)   { return utheme_pad() * 2; }
 static int pic_px(void) { return ugfx_char_h() * 4; }   // the picture's box
 

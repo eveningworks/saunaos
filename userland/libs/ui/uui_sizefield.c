@@ -229,6 +229,7 @@ static void op_describe(const void *w, const struct uui_describe *d) {
 
 const struct uui_widget_ops uui_sizefield_ops = {
     .natural_size  = op_natural,
+    .one_line      = 1,
     .set_geometry  = op_geometry,
     .bounds        = op_bounds,
     .draw          = op_draw,

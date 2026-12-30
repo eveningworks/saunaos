@@ -117,6 +117,7 @@ enum ustyle_metric {
     USTYLE_M_TASKBAR_FRAME,  // the taskbar's lines along the desktop: its buttons start inside them
     USTYLE_M_TASK_BUTTON_W,  // a window's button with room to spare
     USTYLE_M_START_SIDE,     // the Start menu's band
+    USTYLE_M_CONTROL,        // every one-line control: a button, a field, a list (utheme_control_h())
     USTYLE_METRIC_COUNT
 };
 

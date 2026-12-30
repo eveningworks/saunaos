@@ -11,7 +11,7 @@ static const char *const TYPES[] = { "Standard", "Administrator" };
 static const char *const LABEL[] = { "Full name", "Account name", "Account type" };
 
 static int gap(void)   { return ugfx_char_w(); }
-static int row_h(void) { return ugfx_char_h() + ugfx_px(10); }
+static int row_h(void) { return utheme_control_h(); }
 static int note_h(void) { return ugfx_char_h() + ugfx_px(6); }
 
 void uui_newaccount_init(struct uui_newaccount *a) {
