@@ -275,7 +275,12 @@ look fine.
   exits, `make` refuses while it is held, and a PreToolUse hook
   (`.claude/settings.json`, tracked) denies a source edit (the Edit
   tool or a shell write: `sed -i`, `>`, `tee`), a `make` or a
-  tree-moving `git`. Docs, `tools/` and `.claude/` stay editable. A NEW
+  tree-moving `git`. Docs, `tools/` and `.claude/` stay editable. **The
+  GUI suite and the gate run in a COPY of the checkout** (2026-12-30,
+  `tools/lib/snapshot.py`; `--in-place` for the old way), so this one is
+  free meanwhile: edit, `make`, and put a TEST BUILD on the ASUS with
+  `tools/t testbuild` (`--back` undoes it; nothing is committed, pushed
+  or published). A tool run by hand still locks it. A NEW
   tool that boots QEMU without `iso_guard` or `harness.Results` calls
   `tree_lock.hold()` itself.
 - **A new tool that seeds a bootable image passes `seed_disk.py
@@ -360,9 +365,9 @@ variables and what each hides (`VIRTIO=1`, a derived `BOOT`,
 - **Test against a COPY of `disk.img` if the user might have QEMU open**
   (`cp --reflink=auto --sparse=always`), and **a copy goes stale the
   moment you rebuild** -- it then boots an earlier build. **A copy is not
-  enough for `make iso`/`make verify`/`preflight.sh`**, which re-seed
+  enough for `make iso`** (`tools/t testbuild` too), which re-seeds
   the real image: check `ps aux | grep qemu-system` and ASK the user to
-  close theirs first (standing request).
+  close theirs first (standing request). The gate seeds its own copy's.
 - **Before believing any GUI test failure, re-run it on a fresh image**
   -- `gui_regress.py` builds one by default now (`fresh_disk.py`); a tool
   run by hand, or `predates.py`, still boots `disk.img` (`make clean-disk
@@ -492,7 +497,8 @@ two copies drift and the untracked one silently wins.
 The files are already on the real checkout: commit with plain `git`,
 and push verified work. **Commit locally, then gate, then push and
 PUBLISH** (2026-12-03): preflight on the commit builds with its id, so
-`update_server.py --publish` takes it as it is; a red gate is an
+`update_server.py --publish` takes it as it is (from the copy the gate
+ran in); a red gate is an
 `--amend` before anything is pushed, **and the gate after it is
 `preflight.sh --skip-clean`** (standing instruction, 2026-12-19): the
 first run's clean build stands and the fix rebuilds what it touched --
@@ -501,6 +507,13 @@ flags, which are not dependency-tracked. A pass from before the commit --
 or before a docs-only commit after it -- is published with `--publish
 --restamp`, not a second preflight.
 
+- **THE MAINTAINER TRIES IT ON THE ASUS FIRST** (standing instruction,
+  2026-12-30): a change a person can SEE or DO goes there as a test build
+  (`tools/t testbuild`, ~40 s) as soon as it works, BEFORE the review, the
+  GUI tools and the gate -- say what to look at, send a screenshot of it
+  there, and wait for their word. Each round of "a bit bigger" is another
+  test build; the gate runs once, on what they approved. Nothing is
+  pushed or published until then. The ASUS off: say so, and go on.
 - **End every delivery with a short "try it yourself" guide** (standing
   instruction) whenever a change alters something a person can SEE or DO:
   the `make run` flags, the app or command, what to TYPE and what to

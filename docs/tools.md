@@ -535,6 +535,7 @@ Full entries: [`docs/tools/hostchecks.md`](tools/hostchecks.md).
 - `scripttools_hostcheck.py` -- sed, expr, od, grep, tput, diff, cmp and patch against GNU's, on the HOST: the same scripts, the same output
 - `settings_harness_hostcheck.py` -- settings_test.py's own wait and geometry logic, on the host, no guest
 - `smb_hostcheck.py` -- Check the SMB client (/lib/libsmb.so's protocol) against a real Samba, on the HOST
+- `snapshot_hostcheck.py` -- A long run happens in a copy: the checkout stays free, and a gate's pass is of its own commit
 - `teapot_hostcheck.py` -- Check Shapes' teapot mesh (userland/apps/demos/gfxdemo/teapot.c) and the depth-
 - `term_scheme_hostcheck.py` -- Check the shipped Terminal colour schemes against what the loader does
 - `tosh_hostcheck.py` -- tosh against dash, on the HOST: the same scripts, the same output, the same status
@@ -653,6 +654,7 @@ Full entries: [`docs/tools/lib.md`](tools/lib.md).
 - `settings_decl.py` -- The settings declarations as the tree ships them, for the tools
 - `shell_flow.py` -- a named, composable QMP flow for the PHYSICAL
 - `sleep_profile.py` -- where a GUI suite run spent its time asleep
+- `snapshot.py` -- A long test run in a COPY of this checkout, so the checkout stays free to edit and build
 - `test_history.py` -- A local record of every test run: when did this check last fail, or pass?
 - `toolpath.py` -- Where everything in tools/ lives, for scripts that live in its folders
 - `tree_lock.py` -- The TEST LOCK: nothing rebuilds or edits the tree while a test is using it
@@ -682,6 +684,7 @@ Full entries: [`docs/tools/dev.md`](tools/dev.md).
 - `samba_server.py` -- A throwaway Samba server in Docker, for testing the SMB client
 - `serial_capture.py` -- read a running VM's serial console RAW
 - `setup_machine.sh` -- setup_machine.sh -- make another machine a SaunaOS development box like
+- `test_build.py` -- A TEST BUILD of the working tree as it is now, on a real machine -- never committed, pushed or published
 - `trace_view.py` -- A kernel event trace dump (`trace dump FILE`) as Chrome Trace Event JSON
 - `tree_move.py` -- Move source paths and rewrite every reference to them, from a mapping table
 - `ui_snapshot.py` -- Every rect and every pixel of a window, to compare two builds of it

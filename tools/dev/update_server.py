@@ -138,6 +138,7 @@ update server. Bind to a LAN you trust.
 """
 import argparse
 import datetime
+import fcntl
 import http.server
 import json
 import re
@@ -155,6 +156,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 import iso_guard          # noqa: E402
 import preflight_stamp    # noqa: E402
+import snapshot  # noqa: E402
 import disk_guest         # noqa: E402
 from remote import USERLAND_TREES   # noqa: E402
 import fetch_toolchain    # noqa: E402
@@ -1121,6 +1123,17 @@ def main():
     if args.restamp and not args.publish:
         ap.error("--restamp goes with --publish")
     if args.publish:
+        # THE BUILD THE GATE TESTED is in the copy it ran in (tools/lib/snapshot.py), when that was of
+        # this commit: published from there, by its own publisher, under the same refusals.
+        passed = None if args.force else snapshot.gated_for(REPO)
+        if passed:
+            print(f"update_server: publishing the build the gate passed, {passed}", flush=True)
+            argv = [sys.executable, os.path.join(passed, "tools", "dev", "update_server.py"), "--publish",
+                    "--store", os.path.abspath(args.store), "--keep", str(args.keep)]
+            with snapshot.gated_lock(fcntl.LOCK_SH):      # a gate that passes now waits to replace it
+                if snapshot.gated_for(REPO) != passed:
+                    sys.exit("update_server: the gated copy was replaced just now -- run this again")
+                return subprocess.run(argv, cwd=passed, env=dict(os.environ, **{snapshot.IN_COPY: passed})).returncode
         return publish(args.staging, args.store, args.keep, args.force, args.restamp)
 
     sources = {

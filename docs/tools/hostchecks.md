@@ -824,6 +824,12 @@ the rest in the sweep. Each stays a standalone script with its own
   one line and between two passes. `--positive-control` hashes gzip
   without decompressing, keeps a stamp array's padding, records every
   listing and stores with the run's own Hasher: five checks red.
+- **`snapshot_hostcheck.py`** (gate) -- a suite or gate runs in a copy of the
+  checkout (`tools/lib/snapshot.py`), on a small git repository of its own:
+  an edit made meanwhile does not reach it, its exit code and SIGTERM
+  travel, a second run is refused, a killed run's copy is swept, and a
+  gate's copy is offered for publishing for the commit it passed on alone.
+  `--positive-control` makes every commit look the same, and must fail.
 - **`tree_lock_hostcheck.py`** -- the test lock's PreToolUse hook refuses
   every way a source file changes while a test reads the tree, and
   nothing else. Holds the lock, feeds `tree_lock.py hook` 19 tool calls

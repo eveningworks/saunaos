@@ -142,10 +142,17 @@ def symbolize(c):
         first = got[0] if got else ""
         m = re.match(r"(\S+) at (.+):(\d+)", first)
         if m:
-            where = f"{m.group(1)} ({os.path.relpath(m.group(2), REPO)}:{m.group(3)})"
+            where = f"{m.group(1)} ({_in_tree(m.group(2))}:{m.group(3)})"
         else:
             where = first or "addr2line found nothing"
     return dict(c, where=where)
+
+
+def _in_tree(path):
+    """A source path from the root of the checkout it was BUILT in, which for a run in a copy
+    (snapshot.py) is not this one: the signature is the same either way."""
+    m = re.search(r"/((?:kernel|userland)/.*)", path)
+    return m.group(1) if m else os.path.relpath(path, REPO)
 
 
 def signature(c):

@@ -63,6 +63,7 @@
 #   tools/runners/preflight.sh --skip-clean # skip `make clean` (faster re-check
 #                                    # after preflight already passed
 #                                    # once and only docs changed since)
+#   tools/runners/preflight.sh --in-place   # here, locking this checkout, not in a copy of it
 #
 # Exit code 0 = safe to deliver. Exit code 1 = stop, something's wrong
 # -- read the last command's output above the FAIL line.
@@ -76,19 +77,29 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # included -- in whatever directory the caller happened to be in.
 cd "$repo_root" || { echo "preflight: cannot cd to $repo_root" >&2; exit 1; }
 
+skip_clean=0
+in_place=0
+for arg in "$@"; do
+  case "$arg" in
+    --skip-clean) skip_clean=1 ;;
+    --in-place) in_place=1 ;;
+    *) echo "preflight: unknown argument '$arg'" >&2; exit 1 ;;
+  esac
+done
+
+# IN A COPY of the checkout (tools/lib/snapshot.py), which so stays free to edit and build. A pass
+# leaves that copy for `update_server.py --publish`. `exec`: a signal for this process is that one's,
+# which hands it on. Run here instead, it comes back with SAUNAOS_IN_PLACE set and the suite's lock held.
+if [ -z "${SAUNAOS_SNAPSHOT:-}" ] && [ -z "${SAUNAOS_PREFLIGHT_HERE:-}" ]; then
+  [ "$in_place" -eq 1 ] && export SAUNAOS_IN_PLACE=1
+  SAUNAOS_PREFLIGHT_HERE=1 exec python3 tools/lib/snapshot.py run --kind gate -- bash tools/runners/preflight.sh "$@"
+fi
+
 # THE TREE THE GATE STARTS ON is what its pass covers: tools/ and docs/
 # stay editable under a running test (tree_lock.py), so the tree at the
 # end may hold edits nothing here ran (tools/lib/preflight_stamp.py).
 tree_at_start="$(python3 tools/lib/preflight_stamp.py --tree)" ||
   echo "preflight: could not hash the tree at the start -- a PASS will record no stamp" >&2
-
-skip_clean=0
-for arg in "$@"; do
-  case "$arg" in
-    --skip-clean) skip_clean=1 ;;
-    *) echo "preflight: unknown argument '$arg'" >&2; exit 1 ;;
-  esac
-done
 
 # THE TEST LOCK (tools/lib/tree_lock.py): refuse to start under another
 # test -- `make clean` would pull its build away -- then hold it for the
@@ -234,7 +245,8 @@ fi
 if [ "$skip_clean" -eq 0 ]; then
   step "make clean && make all"
   make clean >/tmp/preflight_clean.log 2>&1 || fail "make clean (see /tmp/preflight_clean.log)"
-  make all >/tmp/preflight_build.log 2>&1 || fail "make all (see /tmp/preflight_build.log)"
+  make -j"$(nproc)" all >/tmp/preflight_build.log 2>&1 || fail "make all (see /tmp/preflight_build.log)"
+  touch build/.clean-built   # what --skip-clean may go on from (tools/lib/snapshot.py)
 else
   step "make all (--skip-clean: no full rebuild)"
   make all >/tmp/preflight_build.log 2>&1 || fail "make all (see /tmp/preflight_build.log)"

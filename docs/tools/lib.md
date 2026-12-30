@@ -902,6 +902,20 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   conservative fallback -- so this can only ever make the guard quieter
   about a file the compiler positively placed elsewhere, never about a
   new one.
+- **`snapshot.py`** -- **A LONG RUN HAPPENS IN A COPY OF THE CHECKOUT**, so
+  the checkout stays free to edit and build. `gui_regress.py` and
+  `preflight.sh` start by copying it to `~/.cache/saunaos-snap/` (its
+  blocks shared, `cp --reflink`: 1.2 s and no space for 4.5 GB on
+  2026-12-30) and run there; `tree_lock.py`'s lock is then the copy's. One
+  suite or gate at a time on the machine, since they share VM slots. A gate
+  that passed leaves its copy as `gated`, which `update_server.py
+  --publish` publishes from when it is of the commit checked out here, and
+  its stamp comes back for `--restamp`; one that failed leaves `failed`,
+  whose clean build `preflight.sh --skip-clean` goes on from. Other copies
+  are deleted, a killed run's at the next start. In place instead, as before:
+  `--in-place`, `SAUNAOS_IN_PLACE=1`, a linked worktree (the nightly's), a
+  filesystem that cannot share blocks. Run by itself it lists the copies.
+  Its check is `hostchecks/snapshot_hostcheck.py`.
 - **`tree_lock.py`** -- **THE TEST LOCK: nothing rebuilds or edits the
   tree while a test reads it.** A shared `flock` on `.test-lock` at the
   repo root (`make clean` deletes `build/`), held until the holder

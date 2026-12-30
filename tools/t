@@ -11,6 +11,7 @@
                                   the way its own runner runs it
     tools/t list [PATTERN]        every tool: folder, name, what it is
     tools/t which NAME            a tool's path (`vm`, `vm.py`, `tools/vm.py` all work)
+    tools/t testbuild [--back]    this tree as it is, on the ASUS (dev/test_build.py)
     tools/t lastfail [PATTERN]    when did this check last fail or pass (test_history.py)
     tools/t docs WORDS...         is there already a doc about it? every headline (docsearch.py)
     tools/t NAME [ARGS...]        run any tool by name: `tools/t vm start`, `tools/t remote ...`
@@ -32,6 +33,7 @@ RUNNERS = {
     "sweep": "ondemand_sweep.py",
     "host": "hostchecks.py",
     "static": "checks.py",
+    "testbuild": "test_build.py",
 }
 
 

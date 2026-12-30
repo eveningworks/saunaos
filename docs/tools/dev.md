@@ -397,6 +397,15 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   at. Getting the file out of a VM: `vm.py get /tmp/k.ktrace` (`lib.md`).
   Its check is `hostchecks/trace_view_hostcheck.py`, against a dump the
   tree's own C writes.
+- **`test_build.py`** -- `tools/t testbuild`: **this tree as it is, on a real
+  machine, never committed, pushed or published.** Builds `make all iso`,
+  installs it over the update server's `dev` channel (which serves this
+  checkout's staging live), restarts the machine and says which build it
+  runs. The machine is the ASUS (`local_info.txt`) unless `--host IP`;
+  `--back` puts the published build back, `--build-only` touches no
+  machine. It works while the GUI suite or the gate runs, which use a copy
+  of the checkout (`snapshot.py`), and then builds on half the cores at a low
+  priority. 40 s beside seven GUI tools, build to restarted ASUS (2026-12-30).
 - **`app_push.py`** -- the edit-and-look loop: build ONE program, send
   what differs to a running machine, start it again. `tools/t app_push
   calculator` (the `vm.py` guest in slot 0; `--instance N` for another),

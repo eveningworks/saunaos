@@ -49,7 +49,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   run is reported as `HUNG`, its container killed BY NAME -- a timeout
   on the `docker run` client alone leaves the container and its QEMU
   running -- and each run's output and serial log are kept in `.qemu_matrix/`.
-- **`preflight.sh`** -- one command running `make clean && make all &&
+- **`preflight.sh`** -- in a COPY of the checkout (`lib/snapshot.py`; `--in-place` for here), one command running `make clean && make all &&
   make iso` + a NOGPL build + `runners/checks.py` (every static rule in
   `tools/checks/`, `check_deps.py` and `check_layout.py` among them) +
   `genttf.py --check` + `runners/hostchecks.py --gate` + every

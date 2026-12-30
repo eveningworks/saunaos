@@ -87,7 +87,9 @@ reader pays for them). Each long one opens with its list of sections
    commit that as `docs:`. Full text: `delivery-checklist.md`, "Steps 5
    and 6 in full".
 
-6. **Ship.** **Review first** (`/code-review` on the uncommitted change,
+6. **Ship.** **A visible change goes on the ASUS first** (2026-12-30):
+   `tools/t testbuild`, a screenshot, and the maintainer's word, before
+   anything below; each tweak is another test build. **Then review** (`/code-review` on the uncommitted change,
    standing instruction 2026-11-24): check each finding against the code,
    fix the real ones ONCE, and do not review the fixes again. Under ~150
    changed lines of code, review inline instead (one read of the diff;

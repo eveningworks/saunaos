@@ -92,6 +92,7 @@ import hostdeps  # noqa: E402
 import gui_remote  # noqa: E402
 import install_grub  # noqa: E402
 import iso_guard  # noqa: E402
+import snapshot  # noqa: E402
 from harness import copy_disk  # noqa: E402
 from private_tmp import private_tmp  # noqa: E402
 import test_history  # noqa: E402
@@ -808,6 +809,9 @@ def run():
     ap.add_argument("--disk", default=None,
                     help="image to copy for each run (default: a FRESH image of this "
                          "build, made by tools/lib/fresh_disk.py -- not disk.img)")
+    ap.add_argument("--in-place", action="store_true",
+                    help="run in this checkout, locking it until the run ends, instead of in a copy "
+                         "(tools/lib/snapshot.py)")
     ap.add_argument("--no-fresh", action="store_true",
                     help="copy disk.img as it is instead of a fresh image: what a "
                          "test or `make run` left on it reaches every tool")
@@ -868,6 +872,11 @@ def run():
                          "beside another checkout's tests, whose slots start at 0 "
                          "(the run lock is per checkout, the ports are not)")
     args = ap.parse_args()
+    if not (args.list or args.host):
+        # IN A COPY of the checkout, which so stays free to edit and build (tools/lib/snapshot.py).
+        if args.in_place:
+            os.environ[snapshot.IN_PLACE] = "1"
+        snapshot.run_self("gui", ("--disk", "--logs", "--sleep-profile"), own_slots=args.first_slot > 0)
 
     if args.list:
         for name, script, what in TOOLS:
