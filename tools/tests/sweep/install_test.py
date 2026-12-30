@@ -390,6 +390,9 @@ def run_media(args, c, media):
                     " ".join(tests)[-200:])
                 state = vm(args, media, "exec", "cat /mnt/var/lib/update/components")
                 add("...and its update state says `removed demos`", "removed demos" in state, state[-200:])
+                record = vm(args, media, "exec", "cat /mnt/var/lib/update/installed")
+                add("...and it knows what it shipped in /etc, for its first update to tell an edit by",
+                    "/etc/shells new-only" in record, record[-200:])
                 apps = vm(args, media, "exec", "ls /mnt/bin/wm/apps")
                 add("...while the rest is there (the Browser, DOOM, the Retro Launcher)",
                     all(a in apps for a in ("browser", "doom", "retrolauncher")), apps[-300:])

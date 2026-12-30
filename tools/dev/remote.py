@@ -1206,7 +1206,7 @@ def _remote_mismatches(sess, host, tftp_port, remote_dir, want, timeout,
             # DIFFERENT. `sum` is the only thing that tells those apart
             # cheaply, and for /etc they mean opposite things -- see
             # do_sync()'s missing_only.
-            if missing_only and not verdict.startswith("FAILED open"):
+            if is_conffile(path, missing_only) and not verdict.startswith("FAILED open"):
                 continue
             bad.append(rel)
         if seen >= set(want):
@@ -1482,6 +1482,16 @@ USERLAND_TREES = (("bin", "/bin", False), ("tests", "/tests", False),
                   ("etc", "/etc", True),
                   ("home", "/home", True), ("lib", "/lib", False),
                   ("install", "/install", False))
+
+# ...but for these, the BUILD's own wherever they sit: they say which build
+# is installed, so one kept as "the machine's" names a build it no longer runs.
+BUILD_OWNED = frozenset({"/etc/os-release"})
+
+
+def is_conffile(path, new_only):
+    """Is `path`, from a USERLAND_TREES row, the machine's own once there?"""
+    return new_only and path not in BUILD_OWNED
+
 
 # What `flash --prune` may delete from: trees that are wholly the
 # build's. Not /usr (downloaded WADs), /etc or /home (the machine's own),

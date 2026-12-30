@@ -247,6 +247,11 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   `Built=if-present` component with none of its paths staged (the
   compiler without `toolchain/native`) is left out, as is every GPL one
   under `--nogpl` (`NOGPL=1`).
+- **`stage_update_record.py`** -- writes `/var/lib/update/installed` into
+  the staged tree: the manifest lines of the `/etc` and `/home` files this
+  build ships, so the FIRST update of a machine installed from the image can
+  tell an edited file from an untouched one. The Makefile's `seed` runs it
+  just before the disk is written.
 - **`strip_staged.py`** -- `objcopy --strip-debug` over every program
   and shared library in `seed/sync`, run by the Makefile's `seed` unless
   `STRIP=0`. The copies under `build/` keep their DWARF for gdb and

@@ -148,16 +148,16 @@ One edited here is **kept**, the run says
 `<path>: changed on this machine -- kept`, and the shipped version is
 fetched to `/var/lib/update/new<path>` to compare by hand. Not beside
 it, as rpm's `.rpmnew` is: init loads every file in `/etc/services.d`,
-so a second copy there would start the service twice. With no record
-of an earlier update there is nothing to tell an edit by, so every
-changed `/etc` file is treated as edited.
+so a second copy there would start the service twice. A machine that has
+never been updated tells an edit by the record its image came with.
+`/etc/os-release` is the exception: it names the build that is installed,
+so every update replaces it.
 
 **A file REMOVED here stays removed** -- dpkg's rule for a deleted
 conffile. An `/etc` file the last applied update listed and this machine
 no longer has was taken away on purpose (a `service disable` is a delete
 of `/etc/services.d/<name>`), so it is not reinstalled: the run says
-`<path>: removed on this machine -- not reinstalled`. With no record of
-an earlier update a missing file is new and installed.
+`<path>: removed on this machine -- not reinstalled`.
 
 **A file a release stops shipping is removed** -- dpkg's rule. Each
 successful run keeps the manifest it applied in
@@ -166,9 +166,9 @@ that `component add` goes back to; the next run removes what that listed and
 the new one does not, from the managed trees only (`/bin`, `/lib`,
 `/usr`, `/tests`, `/install`), and only while the
 file still has the crc it was shipped with. A file edited here is kept
-and the log says so; a file no manifest listed is never touched. With
-no record yet (the first run after this existed) nothing is removed and
-the record is written. A stale library waits for the restart like a
+and the log says so; a file no manifest listed is never touched. The record
+a fresh image carries lists its `/etc` and `/home` files alone, so a first
+update removes nothing. A stale library waits for the restart like a
 changed one.
 
 **An optional component removed here stays removed.** Each manifest

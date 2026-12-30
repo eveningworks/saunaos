@@ -194,6 +194,3 @@ This also explains what the earlier theories did not: why a replug always works 
 
 One ring-3 write is one run of characters against a preemption on its own core (`klog_write_n()`, `kernel/lib/klog.c`), but nothing serializes it with a line written on ANOTHER core: the ring has no cross-core lock. Seen as `uterm_test` dying on `ValueError: invalid literal for int() with base 10: 'syscall:'`, a `syscall: ... rejected` line read where `uterm: layout menu.title` should end, in 4 of 371 runs from 2026-11-24 to 2026-12-08 and in none of 101 since. A lock must not be taken where a panic or an NMI writes, which is why it is not a one-line fix.
 
-### THE i7-6700 PC NAMES AN OLD BUILD: `/etc/os-release` IS "CHANGED ON THIS MACHINE" TO `update`, SO IT IS KEPT
-
-2026-12-30: with 847ce2ff8 installed, and test builds after it, `tools/t testbuild` reported "the machine runs 5126e4964", the ISO it was installed from on 2026-12-25. The kernel is the new one (its build id changes at each restart); only the file is old. `update` prints `/etc/os-release: changed on this machine -- kept`, as it does for `/etc/login.conf`, which a person did change. Whether the installer writes the file, or the first update's record of it was wrong, has not been looked at. The harm: a person, a crash report or a tool asking which build runs is told the wrong one.

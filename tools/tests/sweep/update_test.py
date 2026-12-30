@@ -37,6 +37,10 @@ WHAT IT PROVES, each against an INDEPENDENT reader (`sum`, `cat`,
      in /var/lib/update/new/<path> instead. One REMOVED here -- a service
      `service disable`d -- is not reinstalled, and `service enable` can
      still bring it back (every descriptor ships in /usr/share/services).
+  0. THE FIRST UPDATE of a machine fresh from its image, which has applied
+     no manifest but carries a record of its /etc files: one nobody edited
+     is replaced, an edited one kept, a service disabled stays so, and
+     /etc/os-release is always the build's.
   12. A SERVER THAT GOES SILENT after promising a body fails the run in
      under a minute instead of hanging it.
   11. A HOSTILE PATH: a manifest line whose path holds an encoded newline
@@ -340,6 +344,36 @@ def kernel_checks(c, sh, pidfile, disk, tmp, srv, url):
     return sh, pidfile
 
 
+def first_update_checks(c, disk_src, tmp, srv, url):
+    """THE FIRST UPDATE OF A MACHINE FRESH FROM ITS IMAGE, which has applied
+    no manifest: a guest of its own, since any later update -- a check that
+    finds nothing to do included -- writes the record this is about."""
+    disk = os.path.join(tmp, "first.img")
+    copy_disk(disk_src, disk)
+    sh, pidfile = launch(disk, tmp, "upd0", "e1000")
+    try:
+        shells, edited, osr = "/etc/shells", "/etc/environment", "/etc/os-release"
+        body = {p: sh.run(f"cat {p}").replace("\r", "").strip().encode() + b"\n# release two\n"
+                for p in (shells, edited, osr)}
+        sh.run(f"truncate -s 7 {edited}")
+        sh.run(f"truncate -s 9 {osr}")
+        sh.run("service disable automountd")
+        srv.replace = body
+        out = sh.run(f"update -y -vv --from {url}", timeout=600)
+        got = {p: summed(sh, p) for p in body}
+        c.ok("the FIRST update replaces an /etc file nobody edited",
+             got[shells] and got[shells][0] == zlib.crc32(body[shells]), f"{got} {out[-300:]}")
+        c.ok("...keeps one edited before it", got[edited] and got[edited][1] == 7
+             and f"{edited}: changed on this machine -- kept" in out, f"{got} {out[-300:]}")
+        c.ok("...leaves a service disabled before it disabled",
+             summed(sh, "/etc/services.d/automountd") is None, out[-300:])
+        c.ok("...and replaces /etc/os-release whatever it held: it is the build's name",
+             got[osr] and got[osr][0] == zlib.crc32(body[osr]), f"{got} {out[-300:]}")
+    finally:
+        srv.replace = {}
+        kill(pidfile)
+
+
 def summed(sh, path):
     """(crc, size) as the guest's own /bin/sum reads it, or None."""
     for line in sh.run(f"sum {path}").splitlines():
@@ -373,6 +407,7 @@ def main():
     srv = Server()
     url = f"http://{GATEWAY}:{srv.port}"
     try:
+        first_update_checks(c, disk_src, tmp, srv, url)
         disk = os.path.join(tmp, "update.img")
         copy_disk(disk_src, disk)
         print("update_test: booting")

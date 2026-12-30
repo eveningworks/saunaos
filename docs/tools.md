@@ -736,6 +736,7 @@ Full entries: [`docs/tools/build.md`](tools/build.md).
 - `set_version.sh` -- Sets VERSION (repo root, plain text, one line) to a new value. This
 - `stage_components.py` -- Stage the optional components into /usr/share/components, checked, with their sizes
 - `stage_sdk.py` -- Stage the SDK -- the headers and libraries a program for SaunaOS is built against
+- `stage_update_record.py` -- Stage /var/lib/update/installed, so a new machine knows which of its /etc files are untouched
 - `strip_staged.py` -- Strip the DWARF from every program and shared library staged for an image
 - `tfs3_writer.py` -- host-side TFS3 v1 read/write tool
 - `todisk.py` -- Lay the files in todisk/ over a disk image's TFS3 volume

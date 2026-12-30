@@ -3038,7 +3038,7 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	# WHICH BUILD THIS IS: the OS's commit and date (gen_version.sh) and the
 	# kernel it shipped with -- /etc/os-release. Not systemd's /usr/lib copy:
 	# the disk's /usr/lib is the SDK's sysroot, mirrored exactly. An update
-	# replaces it like any /etc file nobody edited (the conffile rule).
+	# always replaces it (remote.py's BUILD_OWNED).
 	{ cat build/gen/os-release; \
 	  sed -n 's/^#define SAUNAOS_KERNEL_ID "\(.*\)"/SAUNAOS_KERNEL_ID=\1/p' $(KERNEL_ID_H); } \
 	    > $(SEED_DIR)/sync/etc/os-release
@@ -3095,6 +3095,9 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	# definition carries the size of what is staged; checked, and a
 	# problem fails the build (data/components/README.md).
 	python3 tools/build/stage_components.py $(SEED_DIR)/sync $(if $(filter 1,$(NOGPL)),--nogpl)
+	# What this build ships in /etc, for the first update of a machine
+	# installed from it to tell an edited file by.
+	python3 tools/build/stage_update_record.py $(SEED_DIR)/sync
 	python3 tools/build/seed_disk.py $(DISK_IMG) $(SEED_DIR) --fbs-done
 	$(if $(TODISK),python3 tools/build/todisk.py --disk $(DISK_IMG) --dir $(TODISK_DIR),@:)
 	# THE KERNEL GOES ON THE DISK TOO. GRUB cannot read TFS3, so

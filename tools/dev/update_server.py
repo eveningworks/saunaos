@@ -158,7 +158,7 @@ import iso_guard          # noqa: E402
 import preflight_stamp    # noqa: E402
 import snapshot  # noqa: E402
 import disk_guest         # noqa: E402
-from remote import USERLAND_TREES   # noqa: E402
+from remote import USERLAND_TREES, is_conffile   # noqa: E402
 import fetch_toolchain    # noqa: E402
 import fetch_scummvm      # noqa: E402
 import components         # noqa: E402
@@ -263,6 +263,31 @@ class Manifest:
             self._crc[key] = crc
         return crc, st.st_size, st.st_mtime
 
+    def _staged(self, trees):
+        """(path on the machine, local file, is it a conffile) for every
+        staged file of `trees`, USERLAND_TREES rows."""
+        for sub, remote, new_only in trees:
+            local_dir = os.path.join(self.staging, sub)
+            for root, _dirs, names in os.walk(local_dir):
+                for name in sorted(names):
+                    full = os.path.join(root, name)
+                    if os.path.islink(full):
+                        continue
+                    rel = os.path.relpath(full, local_dir).replace(os.sep, "/")
+                    target = f"{remote}/{rel}"
+                    yield target, full, is_conffile(target, new_only)
+
+    def conffiles(self):
+        """The conffile lines alone, as the record a fresh image carries
+        (tools/build/stage_update_record.py): no commit, no date, so it
+        changes only when one of the files does."""
+        lines = []
+        for target, full, conf in self._staged(t for t in USERLAND_TREES if t[2]):
+            if conf:
+                crc, size, _ = self._crc32(full)
+                lines.append(f"{crc} {size} {_quote(target)} new-only")
+        return "".join(ln + "\n" for ln in sorted(lines, key=_line_path))
+
     def build(self):
         """(text, {served path: local file}, newest mtime)"""
         with self._lock:
@@ -272,27 +297,19 @@ class Manifest:
             # so a published snapshot tags by the build it is.
             owner = components.owner_map(components.load(
                 os.path.join(self.staging, components.STAGED_DIR)))
-            for sub, remote, new_only in USERLAND_TREES:
-                local_dir = os.path.join(self.staging, sub)
-                for root, _dirs, names in os.walk(local_dir):
-                    for name in sorted(names):
-                        full = os.path.join(root, name)
-                        if os.path.islink(full):
-                            continue
-                        rel = os.path.relpath(full, local_dir).replace(os.sep, "/")
-                        target = f"{remote}/{rel}"
-                        if target in seen:          # a path two rows reach: the first wins
-                            continue
-                        seen.add(target)
-                        crc, size, mtime = self._crc32(full)
-                        newest = max(newest, mtime)
-                        opts = ["new-only"] if new_only else []
-                        cid = None if new_only else owner(target)
-                        if cid:
-                            opts.append(f"component={cid}")
-                        opts = (" " + ",".join(opts)) if opts else ""
-                        lines.append(f"{crc} {size} {_quote(target)}{opts}")
-                        files[target] = full
+            for target, full, new_only in self._staged(USERLAND_TREES):
+                if target in seen:          # a path two rows reach: the first wins
+                    continue
+                seen.add(target)
+                crc, size, mtime = self._crc32(full)
+                newest = max(newest, mtime)
+                opts = ["new-only"] if new_only else []
+                cid = None if new_only else owner(target)
+                if cid:
+                    opts.append(f"component={cid}")
+                opts = (" " + ",".join(opts)) if opts else ""
+                lines.append(f"{crc} {size} {_quote(target)}{opts}")
+                files[target] = full
             if self.kernel:
                 self._add_kernel(lines, files)
             self._add_fbs_marker(lines, files)
