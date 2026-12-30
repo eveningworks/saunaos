@@ -1300,7 +1300,7 @@ def check_select(dbg, qmp, res, tmp):
               all(b is not None and b < 20 and a > 40 for b, a in tips.values()), f"cream before/after {tips}")
     dbg.warp_cursor(qmp, 1270, 700)
     click("selectkind.button 3")                 # the magic wand
-    dbg.click(*scr.at(100, 50))
+    dbg.click(*scr.at(500, 200))                 # clear of the options, which float over the picture's top left
     dbg.settle()
     on, box = selection(dbg)
     res.check("the wand picks the sky above the band, and no more", on == 1 and box and box[:3] == [0, 0, 800]

@@ -1048,7 +1048,9 @@ the parts a script can see; the rest is the person writing the app.
   choice -- asks for `utheme_control_h()`, so a plain `UUI_ROW` is even by
   itself; a control placed by hand takes the same number, never a
   `ugfx_char_h() + N` of its own. A label, a colon or a unit in the row
-  gets `UUI_CENTER`, or it stands at the row's top. A new one-line widget
+  gets `UUI_CENTER`, or it stands at the row's top. A window's ONE BAR is
+  the thinner exception: its buttons, its path and its search are all
+  `utheme_bar_h()`. A new one-line widget
   sets `ops->one_line`. **The toolkit reports a row that is not even**
   (`uapp: uneven row in ...` in the layout log) and `gui_regress.py` fails
   the tool that saw it; one uneven on purpose carries `UUI_UNEVEN_OK` and

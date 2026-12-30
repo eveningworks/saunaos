@@ -103,7 +103,7 @@ window #main app-id=themeedit resizable focus="themes page states given layers a
                                 }
                             }
                         }
-                        column #parts_page {
+                        column #parts_page gap=0.4lh {
                             checkbox #given "This theme draws it"
                             orderlist #layers fill-w rows=4
                             row {

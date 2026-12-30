@@ -458,11 +458,9 @@ static int op_cursor(const void *w, int cx, int cy) {
 }
 
 static void op_natural(const void *w, int *out_w, int *out_h) {
-    const struct uui_pathbar *p = w;
-    int h;
-    uui_textbox_natural_size(&p->edit, 0, &h);
+    (void)w;
     if (out_w) *out_w = 0;    // no preference: it stretches
-    if (out_h) *out_h = h;
+    if (out_h) *out_h = utheme_bar_h();
 }
 
 static void op_geometry(void *w, int x, int y, int width, int height) {

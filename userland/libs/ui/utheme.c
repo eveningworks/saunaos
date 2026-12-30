@@ -208,11 +208,14 @@ int utheme_step(int step) {
 // at the standard 16 px line, in proportion at any other. A theme may give
 // its own (`control_height` in `[metrics]`); neither is ever too low for
 // the text and a border.
-#define CONTROL_H 28
+#define CONTROL_H 32
 int utheme_control_h(void) {
     int h = ustyle_metric(USTYLE_M_CONTROL, (ch() * CONTROL_H + 8) / 16), least = ch() + 4;
     return h > least ? h : least;
 }
+// ...and of what stands in a window's one bar: its buttons, and the path
+// or the search between them. Lower than a control: a bar is thin.
+int utheme_bar_h(void) { return ch() + 12; }
 int utheme_focus_w(void)   { return ugfx_px(2); }   // a stroke stays 1 px; the ring scales
 
 // --- corners and the scrollbar's look (utheme.h) ---------------------------

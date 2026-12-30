@@ -16,7 +16,7 @@
 // text's own height; the ordinary one a little larger.
 static int icon_px(const struct uui_toolbar *t) { return ugfx_char_h() + (t->compact ? -2 : 4); }
 static int btn_w(const struct uui_toolbar *t)   { return icon_px(t) + (t->compact ? 8 : 10); }
-static int btn_h(const struct uui_toolbar *t)   { return icon_px(t) + (t->compact ? 2 : 8); }
+static int btn_h(const struct uui_toolbar *t)   { return t->compact ? icon_px(t) + 2 : utheme_bar_h(); }
 static int inset(const struct uui_toolbar *t) { return 4 + t->pad; }   // at the strip's two ends
 static int sep_w(void)    { return 7; }
 static int chev_w(void)   { return 10; }

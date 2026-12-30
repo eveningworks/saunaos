@@ -22,7 +22,7 @@
 #include "ui/uui_switch.h"
 
 #define W 640
-#define H 420
+#define H 500
 
 static int dist(uint32_t a, uint32_t b) {
     int d = 0;

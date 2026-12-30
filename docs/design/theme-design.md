@@ -123,7 +123,7 @@ the list of what can be themed.
   `menu_frame`, `tab_raise`, `progress_frame`, `slider_width`,
   `slider_height`, `taskbar_frame` (its lines along the desktop),
   `taskbar_button_width`, `start_side` and `control_height` (every
-  one-line control's: `utheme_control_h()`, 28 at a 16 px line without
+  one-line control's: `utheme_control_h()`, 32 at a 16 px line without
   it), in pixels
   at 100 %. `name@125=` is the size at that scale: between two given it is
   in proportion, past the last it grows from it. A border whose lines are to

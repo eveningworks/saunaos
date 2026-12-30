@@ -716,7 +716,6 @@ static void layout(struct uui_filedialog *fd, int cw, int ch) {
     natural(fd, W_NAV, &nw, &nth);
     natural(fd, W_TOOLS, &tw, &tth);
     natural(fd, W_PATH, 0, &ph);
-    ph += ugfx_px(4);
     int bh = (nth > ph ? nth : ph) + 2 * pad;
     fd->bar_h = bh;
     place(fd, W_NAV, pad, (bh - nth) / 2, nw, nth);

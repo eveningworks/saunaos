@@ -249,6 +249,7 @@ int utheme_gap(void);        // spacing between sibling controls
 int utheme_border_w(void);   // border stroke width
 int utheme_indicator(void);  // checkbox / radio box edge
 int utheme_control_h(void);  // a one-line control's height: every widget's, never `char_h + N`
+int utheme_bar_h(void);      // a button's or the path's in a window's one bar
 int utheme_focus_w(void);    // focus-ring inset / width
 
 // NAMED SPACING STEPS, a short ladder of the pad above (Fluent's spacing

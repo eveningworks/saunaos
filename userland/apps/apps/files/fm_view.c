@@ -78,7 +78,7 @@ static int pad8(void) { return ugfx_px(8); }
 static int path_h(void) {
     int ph;
     uui_pathbar_ops.natural_size(&g_path, 0, &ph);
-    return ph + ugfx_px(4);
+    return ph;
 }
 static int navrow_h(void) {
     int nh = uui_toolbar_height(&g_nav), ph = path_h() + 2 * pad8();
@@ -117,9 +117,7 @@ static int search_icon_x(void) { return g_scap_x + g_scap_h / 3; }
 static int addr_air(void) { return ugfx_px(3); }
 static int panehdr_h(void) {
     if (g_single) return 0;
-    int h;
-    uui_textbox_natural_size(&g_addr[0], 0, &h);
-    return h + 2 * addr_air();
+    return path_h() + 2 * addr_air();
 }
 
 // THE ACTIVE PANE IS ITS PATH STRIP, an accent capsule -- the inactive

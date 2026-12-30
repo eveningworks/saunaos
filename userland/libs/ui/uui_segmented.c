@@ -167,8 +167,10 @@ void uui_segmented_draw(struct ugfx_surface *s, const struct uui_segmented *sg) 
 
 static void op_natural(const void *w, int *ow, int *oh) { uui_segmented_natural_size(w, ow, oh); }
 static void op_geometry(void *w, int x, int y, int width, int height) {
-    (void)width; (void)height;   // its size is its own
-    uui_segmented_set_geometry(w, x, y);
+    (void)width;                 // its width is its own
+    struct uui_segmented *sg = w;
+    uui_segmented_set_geometry(sg, x, y);
+    if (height > 0) sg->h = height;   // a bar's is lower than a control's (utheme_bar_h())
 }
 static void op_bounds(const void *w, int *x, int *y, int *ow, int *oh) {
     const struct uui_segmented *sg = w;

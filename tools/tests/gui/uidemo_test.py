@@ -443,9 +443,13 @@ def check_buttons(d):
     win = d.dbg.window("UI Demo")
     cx, cy = win["content"]["x"], win["content"]["y"]
     want = {1: "left", 2: "right", 3: "middle", 4: "side", 5: "extra"}
+    # The gap between the dropdown and the list: a click that opened the one would leave it open for
+    # every check after this.
+    _, dy, _, dh = d.layout["dropdown"]
+    gap = (dy + dh + d.layout["listbox"][1]) // 2
     for btn, name in want.items():
         d.dbg.logs("")
-        d.dbg.send(f"gui click {cx + 200} {cy + 200} {btn}")
+        d.dbg.send(f"gui click {cx + 200} {cy + gap} {btn}")
         d.dbg.settle()
         got = [l for l in d.dbg.logs("") if "uidemo: press" in l]
         d.check_is(f"button {btn} arrives as {name}",
