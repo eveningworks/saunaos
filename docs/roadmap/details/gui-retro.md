@@ -245,11 +245,10 @@ refresh rate asked for.
 Read on the card (`nvidia_readout.c`, 2026-12-30): head 0 drives SOR 1 as
 DisplayPort, two lanes at 1.62 Gb/s, into a VGA adapter on AUX 1. That link
 carries about 108 MHz of 24-bit pixels, more than the monitor takes, so a mode
-change may leave the link alone and set only the head's timing and clock. Not
-proven. What it needs: the core channel (a push buffer in memory), its
-supervisor interrupts, the pixel clock's PLL, and the video BIOS's output
-scripts. The AUX pins are powered down by the firmware and have to be switched
-on around a request.
+change leaves the link alone and sets only the head's timing and clock: proven
+2026-12-30, when 640x400 at 70 Hz was set by hand and the CRT showed it. Left:
+the display driver. The AUX pins are powered down by the firmware and have to be
+switched on around a request.
 
 ### CRT: the standard VGA and VESA timings at 70-75 Hz, offered only inside the limits the monitor reports
 

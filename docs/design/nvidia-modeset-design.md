@@ -2,7 +2,8 @@
 
 **Status: Partly built**
 
-Steps 1 and 2 (what the card is doing, read) are built; the rest is planned.
+Steps 1 to 4 are built: the card shows 640x400 at 70 Hz when asked by hand. The
+display driver (step 5) is planned.
 
 For the roadmap's "A retro games PC on a CRT": DOS games in their own video
 modes on the i7-6700 PC, whose CRT hangs off the GTX 970 through a DisplayPort
@@ -51,12 +52,29 @@ fallback is the Intel graphics.
    (`kernel.nvidia_read bios`; the findings are below). The image is worked on
    on the development host, never committed (it is NVIDIA's).
 3. **The same mode again.** Take the channel over and set 800x600 at 85 Hz
-   anew, all three stops answered. Done when the readout says the same before
-   and after, and the picture is steady.
-4. **640x400 at 70 Hz**, a test picture, back to the first mode after some
-   seconds.
+   anew. BUILT 2026-12-30 (`nvidia_mode.c`, `kernel.nvidia_mode same`): 34
+   commands taken, the readout the same before and after. Nothing in the timing
+   changed, so the card made no stops.
+4. **640x400 at 70 Hz**. BUILT 2026-12-30 (`kernel.nvidia_mode 640x400`): all
+   three stops answered, 70.09 Hz by the registers and 69.9 measured, and the
+   CRT showed the top left of the 800x600 desktop, whose framebuffer it still
+   reads. The DisplayPort link was left alone and stayed up.
 5. **A display driver**: `set_mode` behind `display.h`, only modes inside the
    monitor's limits, and `vesafb` when anything is not as expected.
+
+## What steps 3 and 4 found
+
+- **The firmware's channel is not stopped first.** It never reports that it has
+  (state 5 in `0x610490` bits 16-19); ours is started over it, as nouveau's first
+  driver for the family did (Linux 3.5, `nvd0_display.c`). Today's nouveau
+  resets the whole display engine and trains the link anew, which this avoids.
+- **`plan` and `plan400` are the dry run**: every command and register write
+  beside what the card holds now, and nothing sent. It showed the dither
+  command's other number on this class (`0x4a0`, not `0x490`) before the card
+  could refuse it.
+- **A trial arms its restart first**, from a shell on the machine
+  (`sleep 22; reboot` in the background), then sets the mode, then reads
+  `dmesg` over the network, which a black screen does not stop.
 
 ## What step 2 found
 
@@ -88,9 +106,8 @@ On the i7-6700 PC's card (an ASUS Turbo GTX 970), started by UEFI:
 - **Never outside the monitor's limits** (`display_edid.max_hkhz` and its
   neighbours): checked in the function that sends the commands, not by its
   callers. A CRT can be harmed.
-- **A failed step 3 or 4 leaves no way back to the firmware's mode but a
-  restart**, so the machine restarts by itself after a trial nobody confirmed,
-  and no trial is ever remembered across a boot.
+- **A trial leaves no way back to the firmware's mode but a restart**, so one is
+  armed before it, and no trial is ever remembered across a boot.
 - **On demand, never at boot**, until step 5 has run on the machine for days.
 - **Every wait is bounded**, and the log says which stop was reached.
 

@@ -649,12 +649,14 @@ calculations are adapted from it: an HDMI clock's PLL dividers
   FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
   DEALINGS IN THE SOFTWARE.
 
-The NVIDIA display readout, kernel/drivers/display/nvidia_readout.c, is
-SaunaOS's own under the MIT License above, written against Linux's nouveau
-driver, whose files used are under the MIT License too. The order of a
-DisplayPort AUX transaction is adapted from its auxgm200.c. Their notice:
+The NVIDIA display code, kernel/drivers/display/nvidia_*.c, is SaunaOS's own
+under the MIT License above, written against Linux's nouveau driver, whose
+files used are under the MIT License too. Adapted from it are the order of a
+DisplayPort AUX transaction (auxgm200.c) and of a mode change (gf119.c, nv50.c,
+head907d.c), the pixel clock's PLL numbers (pllgt215.c) and the display's hash
+table (ramht.c). Their notice:
 
-  Copyright 2012, 2015 Red Hat Inc.
+  Copyright 2010, 2012, 2015, 2018 Red Hat Inc.
 
   Permission is hereby granted, free of charge, to any person obtaining a
   copy of this software and associated documentation files (the "Software"),

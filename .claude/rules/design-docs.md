@@ -39,7 +39,7 @@ this list says only when to read which.
 - `lockdep-design.md` -- before a new lock, a lock inside a struct, or nesting two of one kind.
 - `modules-design.md` -- before a loadable driver module.
 - `netstack-design.md` -- before socket or `kernel/net/` work.
-- `nvidia-modeset-design.md` -- before `nvidia_readout.c` or setting a mode on an NVIDIA card.
+- `nvidia-modeset-design.md` -- before `nvidia_readout.c`, `nvidia_mode.c` or setting a mode on an NVIDIA card.
 - `pagecache-design.md` -- before the page cache, write-back or `fsync()`.
 - `procmon-design.md` -- before `pmon.c`, `SYS_PMON`, `base/upmon.h`, Process Monitor or a new syscall-boundary hook.
 - `query-design.md` -- before the query registry or kernel state read without a filesystem.

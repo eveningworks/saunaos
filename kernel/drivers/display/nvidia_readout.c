@@ -20,6 +20,7 @@
 // that answers all ones (a card off the bus) ends the readout.
 #include "display.h"
 #include "nvidia_readout.h"
+#include "nvidia_internal.h"
 #include "edid.h"
 #include "pci.h"
 #include "pci_internal.h" // pci_bar_mem_addr, pci_bar_mem_size
@@ -61,8 +62,10 @@
 
 static volatile uint8_t *g_regs;
 
-static uint32_t rd(uint32_t off) { return *(volatile uint32_t *)(g_regs + off); }
-static void wr(uint32_t off, uint32_t v) { *(volatile uint32_t *)(g_regs + off) = v; }
+uint32_t nv_rd(uint32_t off) { return *(volatile uint32_t *)(g_regs + off); }
+void nv_wr(uint32_t off, uint32_t v) { *(volatile uint32_t *)(g_regs + off) = v; }
+#define rd nv_rd
+#define wr nv_wr
 static void mask(uint32_t off, uint32_t clear, uint32_t set) { wr(off, (rd(off) & ~clear) | set); }
 
 int nvidia_readout_is_gm20x(uint32_t boot0) {
@@ -79,7 +82,7 @@ static const struct pci_device *card(void) {
 }
 
 // The register file mapped and a chip these offsets are for; 0 if not.
-static int attach(void) {
+int nv_attach(void) {
     if (g_regs) return 1;
     const struct pci_device *p = card();
     if (!p || pci_bar_is_io(p->bar[0]) || pci_bar_mem_size(p, 0) < 0x1000000) return 0;
@@ -134,7 +137,7 @@ static void log_head(int h) {
 }
 
 int nvidia_readout_state(void) {
-    if (!attach()) return 0;
+    if (!nv_attach()) return 0;
     uint32_t units = rd(NV_DISP_UNITS);
     klog_printf("nvidia: chip %#x, display units %#x\n", rd(NV_PMC_BOOT_0), units);
     if (units == 0xFFFFFFFFu) return 0;
@@ -224,8 +227,14 @@ static int read_edid(int ch, uint8_t *out) {
     return pos;
 }
 
+static struct display_edid g_monitor;
+static int g_have_monitor;
+
+const struct display_edid *nv_monitor(void) { return g_have_monitor ? &g_monitor : 0; }
+
 int nvidia_readout_monitor(void) {
-    if (!attach() || rd(NV_DISP_UNITS) == 0xFFFFFFFFu) return 0;
+    g_have_monitor = 0;
+    if (!nv_attach() || rd(NV_DISP_UNITS) == 0xFFFFFFFFu) return 0;
     int found = 0;
     for (int ch = 0; ch < AUX_CHANNELS; ch++) {
         if (!nvidia_readout_aux_sink(rd(AUX(AUX_STAT, ch)))) continue;
@@ -248,6 +257,8 @@ int nvidia_readout_monitor(void) {
         struct display_edid ed;
         if (edid_parse(raw, e, &ed)) {
             display_log_edid(&ed);
+            k_memcpy(&g_monitor, &ed, sizeof ed);   // a struct assignment would call memcpy()
+            g_have_monitor = 1;
             found++;
         } else {
             klog_printf("nvidia: AUX %d: no usable EDID (%d bytes, header %02x %02x)\n", ch, e, raw[0], raw[1]);
@@ -279,7 +290,7 @@ static int save_vbios(void) {
 }
 
 int nvidia_readout_bios(void) {
-    if (!attach() || rd(NV_DISP_UNITS) == 0xFFFFFFFFu) return 0;
+    if (!nv_attach() || rd(NV_DISP_UNITS) == 0xFFFFFFFFu) return 0;
     // What a mode change reads or writes for head 0 and SOR 1 (nouveau).
     static const struct { uint32_t reg; const char *what; } REGS[] = {
         { 0x610490, "core channel" }, { 0x610494, "core push" }, { 0x640000, "core put" }, { 0x640004, "core get" },

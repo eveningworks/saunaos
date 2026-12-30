@@ -42,6 +42,7 @@
 #include "usb.h"          // usb_diag_reset_port() -- kernel.usb.reset
 #include "intel_display.h" // intel_display_pipe_cycle()/_link_retrain() -- kernel.intel_cycle
 #include "nvidia_readout.h" // kernel.nvidia_read
+#include "nvidia_mode.h"    // kernel.nvidia_mode
 #include "crashtest.h"     // crash_trigger() -- kernel.crash
 #include "panic_store.h"   // panic_store_clear() -- kernel.panic_record
 #include "block_cache.h"   // bcache_drop() -- kernel.drop_caches
@@ -1005,6 +1006,36 @@ static const struct setting nvidia_read_setting = {
     .unavailable = nvidia_read_unavailable,
 };
 
+// ---- kernel.nvidia_mode -----------------------------------------------
+//
+// Write-only: sets a mode on an NVIDIA card (nvidia_mode.h), or logs what
+// setting it would send (`plan`, `plan400`). A restart is the way back.
+
+static int nvidia_mode_choice(int index, char *out, uint32_t cap) {
+    static const char *const names[] = { "off", "plan", "plan400", "same", "640x400" };
+    if (index < 0 || index > 4) return 0;
+    k_strlcpy(out, names[index], cap);
+    return 1;
+}
+
+static int nvidia_mode_apply(const char *value) {
+    if (k_strcmp(value, "off") == 0) return SETTING_SAVED;
+    return nvidia_mode_run(value) ? SETTING_SAVED : SETTING_INVALID;
+}
+
+static const struct setting nvidia_mode_setting = {
+    .name = "nvidia_mode",
+    .label = "NVIDIA display mode (diagnostic)",
+    .type = SETTING_TYPE_ENUM,
+    .file = CONFIG_PATH_RUNTIME,
+    .category = TUNABLE_CATEGORY,
+    .group = "Display",
+    .choice = nvidia_mode_choice,
+    .get = nvidia_read_get,
+    .apply = nvidia_mode_apply,
+    .unavailable = nvidia_read_unavailable,
+};
+
 // ---- kernel.crash ----------------------------------------------------
 //
 // Write-only: panics the machine the named way -- Linux's sysrq `c`,
@@ -1119,6 +1150,7 @@ void tunables_register(void) {
     setting_register(&panic_record_setting);
     setting_register(&intel_cycle_setting);
     setting_register(&nvidia_read_setting);
+    setting_register(&nvidia_mode_setting);
     setting_register(&heap_debug_setting);
     setting_register(&oom_alloc_setting);
     setting_register(&dma32_reserve_setting);
