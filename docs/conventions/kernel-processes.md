@@ -588,7 +588,16 @@ lived only in the exit path leaked every kill for months. So the
 notification lives in exactly one function that both call, which is the
 only arrangement where a third kind of death cannot silently skip it.
 Linux funnels the same way, through `exit_notify()` ->
-`do_notify_parent()`.
+`do_notify_parent()`. **`announce_death()` beside it is the same rule for
+everyone else who holds something in the process's name** -- its remote
+session, its terminal, a remote desktop's held keys, its windows, its
+diagnostic name: a new holder goes there, never into one of the two paths
+(a kill had missed the terminal and the keys). **A killed process is not
+reapable until its teardown is done** (`group_dying`, cleared last, and only
+then is the parent told): the teardown can sleep, and a parent let in would
+reap the victim and spawn into the slot being torn down. The flag also keeps
+its address space findable -- a plain ZOMBIE is skipped by
+`scheduler_mm_for_pml4()`, which left the list of mappings behind.
 
 **IT COSTS NOTHING FOR A PARENT THAT NEVER ASKED.** `signal_send()`
 drops a default-ignored signal with no handler installed before it

@@ -287,6 +287,34 @@ void scheduler_exit_group(int code) {
     switch_to(me, next);
 }
 
+// EVERYONE WHO HOLDS SOMETHING IN A PROCESS'S NAME HEARS OF ITS DEATH HERE,
+// exit or kill -- one list for both, for notify_parent()'s reason: a kill
+// had missed two of these, so `kill -9` of a login shell left its terminal
+// with a dead session, and of a remote viewer its keys held down.
+static void announce_death(int leader, int code) {
+    int pid = procs[leader].pid;
+    // A REMOTE SESSION ENDS WHEN ITS LEADER DOES, whether it said
+    // goodbye or the link dropped -- a no-op for every other process,
+    // and what stops the tray indicator outliving the connection.
+    remote_log_session_closed(pid);
+    // A SESSION LEADER TAKES ITS TERMINAL'S SESSION WITH IT: the terminal
+    // is let go and its foreground job hung up (kernel/tty.h). The pid is
+    // the session id when it leads one.
+    scheduler_preempt_disable();   // tty.h: it walks and signals under the guard
+    if (procs[leader].sid == pid) tty_session_leader_gone(pid);
+    scheduler_preempt_enable();
+    input_inject_process_exit(pid);   // a remote desktop's held keys
+
+    // Tell the window server to drop anything this client still owned.
+    // Here rather than at reap: a zombie's windows must come off the
+    // screen the moment it dies, not whenever someone gets round to
+    // polling it -- otherwise a crashed client leaves a window that
+    // draws stale pixels and answers no input. A no-op when no server
+    // is registered, which is every non-GUI boot.
+    win_server_client_died(pid, code);
+    diag_provider_gone(pid);   // ...and any diagnostic name it held
+}
+
 void scheduler_on_exit(int code) {
     if (current_index < 0) return; // defensive; shouldn't happen
 
@@ -328,25 +356,8 @@ void scheduler_on_exit(int code) {
     procs[leader].exit_code = code;
     procs[leader].group_dying = 0;   // reapable from here
 
-    // A REMOTE SESSION ENDS WHEN ITS LEADER DOES, whether it said
-    // goodbye or the link dropped -- a no-op for every other process,
-    // and what stops the tray indicator outliving the connection.
     int pid = procs[leader].pid;
-    remote_log_session_closed(pid);
-    // A SESSION LEADER TAKES ITS TERMINAL'S SESSION WITH IT: the terminal
-    // is let go and its foreground job hung up (kernel/tty.h). The pid is
-    // the session id when it leads one.
-    if (procs[leader].sid == pid) tty_session_leader_gone(pid);
-    input_inject_process_exit(pid);   // a remote desktop's held keys
-
-    // Tell the window server to drop anything this client still owned.
-    // Here rather than at reap: a zombie's windows must come off the
-    // screen the moment it dies, not whenever someone gets round to
-    // polling it -- otherwise a crashed client leaves a window that
-    // draws stale pixels and answers no input. A no-op when no server
-    // is registered, which is every non-GUI boot.
-    win_server_client_died(pid, code);
-    diag_provider_gone(pid);
+    announce_death(leader, code);
 
     // Its children lose their parent before anything can reuse this
     // slot -- see reparent_children() for why that ordering matters.
@@ -678,6 +689,13 @@ int scheduler_kill(int pid, int exit_code) {
     // Its threads go with it, for scheduler_on_exit()'s reason.
     group_release_threads(slot);
 
+    // NOT REAPABLE UNTIL THE TEARDOWN BELOW IS DONE (cleared at the end):
+    // it can sleep, and a parent let in would reap the victim and spawn into
+    // this very slot, whose fields are then the newcomer's. It also keeps the
+    // address space findable (scheduler_mm_for_pml4()), which is how the
+    // teardown gives back the list of mappings.
+    procs[slot].group_dying = 1;
+    procs[slot].group_exit_code = exit_code;
     sched_set_state(slot, SCHED_ZOMBIE);
     // A STOPPED PROCESS IS STILL KILLABLE, which is the reason SIGKILL
     // is exempt from suspension everywhere: a job suspended by Ctrl-Z
@@ -690,16 +708,10 @@ int scheduler_kill(int pid, int exit_code) {
     alive_count--;
     scheduler_preempt_enable();   // the teardown below may sleep
 
-    remote_log_session_closed(pid);   // killed counts as ended
     pmon_process_exit(procs[slot].pid, procs[slot].pid, exit_code);   // and lets go of a monitor ring it held
 
-    // Exactly the teardown scheduler_on_exit() does, and for the same
-    // reasons -- see its comments. A killed client's windows must come
-    // off the screen now rather than at reap, or a dead process leaves a
-    // window drawing stale pixels and answering no input.
-    win_server_client_died(pid, exit_code);
-    diag_provider_gone(pid);   // ...and any diagnostic name it held
-    notify_parent(procs[slot].ppid);
+    // The teardown scheduler_on_exit() does.
+    announce_death(slot, exit_code);
 
     // The victim's memory goes NOW, not at reap. A zombie exists to
     // hold an exit code for whoever waits on it; holding an entire
@@ -717,6 +729,13 @@ int scheduler_kill(int pid, int exit_code) {
     syscall_process_kill_cleanup(procs[slot].pml4_phys);
     procs[slot].pml4_phys = 0; // nothing may follow this pointer again
     reparent_children(pid);
+
+    // The parent hears LAST, once the slot is its to reap.
+    scheduler_preempt_disable();
+    int ppid = procs[slot].ppid;
+    procs[slot].group_dying = 0;
+    scheduler_preempt_enable();
+    notify_parent(ppid);
 
     // No switch: the victim is not the process running, so the CPU is
     // already somewhere valid. If it was READY it simply never gets

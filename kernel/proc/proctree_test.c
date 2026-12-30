@@ -15,6 +15,9 @@
 #include "timer.h"
 #include "fs.h"
 #include "kapi.h"
+#include "mmap.h"
+#include "signal_abi.h"   // SIGSTOP
+#include "tty.h"
 
 #define SPIN_PATH "/tests/spin_test"
 #define TIMEOUT_TICKS 200
@@ -132,6 +135,54 @@ KTEST("proctree", "a dead parent's children are reparented, not left pointing at
     reap(parent, &code);
     scheduler_kill(child, 0);
     reap(child, &code);
+}
+
+// It stayed until the slot was next used: ~19 KB for each killed program
+// with a shared library. STOPPED FIRST: a victim running on another core
+// dies by the exit path, which always freed it. Looked at before the reap,
+// while the slot is still the victim's.
+KTEST("proctree", "a kill gives back the victim's list of mappings") {
+    if (!fs_exists(SPIN_PATH)) KTEST_SKIP("no " SPIN_PATH " on this boot");
+
+    int pid = scheduler_spawn(SPIN_PATH, 0);
+    KTEST_ASSERT(pid > 0);
+    scheduler_stop(pid, SIGSTOP);
+    uint64_t t0 = coarse_ticks();
+    while (coarse_ticks() - t0 < 3) { }   // the other core's interrupt takes it off
+    struct sched_mm *mm = scheduler_mm_for_pid(pid);
+    int listed = mm && mmap_test_free_slot(mm) && mm->region_cap > 0;
+    scheduler_kill(pid, 0);
+    t0 = coarse_ticks();   // still on that core after all: it dies there, a moment later
+    while (listed && __atomic_load_n(&mm->region_cap, __ATOMIC_ACQUIRE) &&
+           coarse_ticks() - t0 < TIMEOUT_TICKS) { }
+    int left = mm ? mm->region_cap : -1;
+    int code = 0;
+    reap(pid, &code);
+
+    KTEST_ASSERT(listed);
+    KTEST_ASSERT_EQ(left, 0);
+}
+
+static void drop_output(struct tty *t, const char *buf, unsigned len) { (void)t; (void)buf; (void)len; }
+
+KTEST("proctree", "a killed session leader lets its terminal go") {
+    if (!fs_exists(SPIN_PATH)) KTEST_SKIP("no " SPIN_PATH " on this boot");
+
+    int pid = scheduler_spawn(SPIN_PATH, 0);   // leads its own session
+    KTEST_ASSERT(pid > 0);
+    static const struct tty_driver mute = { .name = "test", .output = drop_output };
+    struct tty *t = tty_create(&mute, 0);
+    if (t) tty_set_owner(t, pid);
+    int led = t && scheduler_sid(pid) == pid && tty_session(t) == pid;
+    scheduler_kill(pid, 0);
+    int code = 0;
+    reap(pid, &code);
+    int sid = t ? tty_session(t) : -1, owner = t ? tty_owner(t) : -1;
+    if (t) tty_destroy(t);
+
+    KTEST_ASSERT(led);
+    KTEST_ASSERT_EQ(sid, 0);
+    KTEST_ASSERT_EQ(owner, 0);
 }
 
 KTEST("proctree", "a reused slot does not inherit the last tenant's children") {
