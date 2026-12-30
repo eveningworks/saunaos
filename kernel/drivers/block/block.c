@@ -706,7 +706,6 @@ int blkdev_max_sectors_per_xfer(const struct block_device *dev) {
 // independently of everything else, and only a device that HAS a cache
 // and does not flush it would be lying -- blk_register() refuses that.
 int blkdev_flush(const struct block_device *dev) {
-    if (fault_should_fail_block_flush()) return 0;
     return io_flush(dev);
 }
 

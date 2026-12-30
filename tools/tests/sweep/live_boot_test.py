@@ -62,7 +62,6 @@ import os
 import tempfile
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import time
@@ -70,50 +69,10 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 from qmp_test import launch_qemu_cmd          # noqa: E402
+from gui_debug import console_when_up  # noqa: E402
 from harness import Results  # noqa: E402
 
 BOOT_TIMEOUT_S = 150.0   # GRUB reads the whole image off the CD first: 40 s on 2026-12-30
-PROMPT = "dbg> "
-
-
-class Shell:
-    """One command at a time over the serial debug console.
-
-    Deliberately its own few lines rather than importing vm.py's: that
-    module drives a MANAGED vm (its own pidfile, its own socket path,
-    its own disk), and this test's entire point is a QEMU launched
-    differently -- no disk at all. Sharing the driver would have meant
-    teaching vm.py about a VM it does not own.
-    """
-
-    def __init__(self, sock_path, timeout=15.0):
-        self.path = sock_path
-        self.timeout = timeout
-
-    def run(self, command):
-        """`sh <cmd>` is how the debug console reaches the shell -- see
-        tools/lib/vm.py, which drives the same wire."""
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(self.timeout)
-            s.connect(self.path)
-            # A bare newline first: synchronise on a fresh prompt rather
-            # than trying to match whatever the boot printed.
-            s.sendall(b"\n")
-            buf = ""
-            deadline = time.time() + self.timeout
-            while time.time() < deadline and not buf.endswith(PROMPT):
-                buf += s.recv(65536).decode("utf-8", errors="replace")
-            s.sendall((command + "\n").encode())
-            out = ""
-            deadline = time.time() + self.timeout
-            while time.time() < deadline and not out.endswith(PROMPT):
-                out += s.recv(65536).decode("utf-8", errors="replace")
-            if out.startswith(command):
-                out = out[len(command):]
-            return out[:-len(PROMPT)] if out.endswith(PROMPT) else out
-
-    def close(self):
-        pass
 
 
 Result = Results
@@ -292,25 +251,14 @@ def main():
 
     sh = None
     try:
-        deadline = time.time() + BOOT_TIMEOUT_S
-        while time.time() < deadline:
-            try:
-                # Short timeout for the PROBE only -- it is asked
-                # repeatedly while the guest boots. The real shell gets
-                # the full one, or a slow command comes back truncated
-                # and reads as a wrong answer rather than a slow one.
-                Shell(sock, timeout=3.0).run("")
-                sh = Shell(sock)
-                break
-            except Exception:
-                time.sleep(0.5)
+        sh = console_when_up(sock, BOOT_TIMEOUT_S)
         if sh is None:
             res.check("the ISO booted with no disk", False,
                       f"no serial console within {BOOT_TIMEOUT_S}s")
             raise SystemExit(1)
 
         # 1. mounted from RAM
-        df = sh.run("sh df")
+        df = sh.send("sh df")
         # Mounted AND with content: an empty RAM filesystem reports the
         # same backend name, so the name alone proves nothing.
         size_kb, used_kb, persists = parse_df(df)
@@ -329,7 +277,7 @@ def main():
         # mount -- not a fixed 128 MiB: the image outgrew one block group
         # once the seed tree did, and the bug this guards (a partial last
         # group counted whole) would report a whole extra group past it.
-        log = sh.run("sh dmesg") or ""
+        log = sh.send("sh dmesg") or ""
         m = re.search(r"mounting tfs3 from partition \d+ \(LBA \d+, (\d+) sectors\)", log)
         part_kb = int(m.group(1)) * 512 // 1024 if m else 0
         res.check("the reported size is the image's, not a whole block group",
@@ -339,7 +287,7 @@ def main():
 
         # 2. shipped content is there -- the check that separates a live
         #    mount from an empty RAM filesystem
-        ls = sh.run("sh ls /bin/wm/apps")
+        ls = sh.send("sh ls /bin/wm/apps")
         res.check("a directory the image shipped is readable",
                   "calculator" in ls and "notepad" in ls, ls.strip()[:200])
 
@@ -359,7 +307,7 @@ def main():
         for d, want in (("/usr/wm/applications", ".desktop"),
                         ("/etc/services.d", "toywm"),
                         ("/usr/wm/startup", "README.md")):
-            got = sh.run(f"sh ls {d}")
+            got = sh.send(f"sh ls {d}")
             ok = want in got if want else len(got.split()) > 2
             res.check(f"{d} survived the image build", ok, got.strip()[:200])
 
@@ -367,10 +315,10 @@ def main():
         # not one from /tests: a release live image leaves /tests out
         # (the Makefile's LIVE_TESTS).
         # Dynamic, so spawned: its effect is the evidence, polled for.
-        sh.run("sh spawn /bin/mkdir /tmp/live_ran")
+        sh.send("sh spawn /bin/mkdir /tmp/live_ran")
         out = ""
         for _ in range(20):
-            out = sh.run("sh ls /tmp")
+            out = sh.send("sh ls /tmp")
             if "live_ran" in out:
                 break
             time.sleep(0.5)

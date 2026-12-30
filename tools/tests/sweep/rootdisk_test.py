@@ -64,7 +64,8 @@ import install_grub  # noqa: E402
 import mkpart_test  # noqa: E402
 from harness import Results  # noqa: E402
 from qmp_test import guarded_boot_args  # noqa: E402
-from multidisk_test import (connect, kill, build_second_disk,  # noqa: E402
+from gui_debug import console_when_up  # noqa: E402
+from multidisk_test import (BOOT_TIMEOUT_S, kill, build_second_disk,  # noqa: E402
                             MARK_PATH, MARK_TEXT)
 
 BLANK_MB = 256
@@ -156,11 +157,11 @@ def phase_sata(res, tmp):
        f" -daemonize -pidfile {pidfile}")
     shell = None
     try:
-        shell = connect(sock)
+        shell = console_when_up(sock, BOOT_TIMEOUT_S)
         if shell is None:
             res.check("the three-drive machine booted", False, "no serial console")
             return
-        log = shell.run("dmesg")
+        log = shell.send("sh dmesg")
         found = [ln.strip() for ln in log.splitlines() if 'ahci: port' in ln and '"' in ln]
         res.check("both HBAs were driven", log.count("ahci: HBA ") == 2,
                   f"{log.count('ahci: HBA ')} HBA lines")
@@ -172,25 +173,25 @@ def phase_sata(res, tmp):
                   "is on ahci1 -- the boot disk" in log and "mounted at / on ahci1p3" in log,
                   fs_lines(log))
 
-        out = shell.run("ahci")
+        out = shell.send("sh ahci")
         res.check("`ahci` reports both HBAs and marks all three drives",
                   out.count("ahci: HBA version") == 2 and
                   all(f"<- ahci{i}" in out for i in range(3)), out.strip()[-500:])
 
-        shell.run("mkdir /mnt2")
-        shell.run("mount ahci0p1 /mnt2")
-        got = shell.run(f"cat /mnt2/{MARK_PATH}")
+        shell.send("sh mkdir /mnt2")
+        shell.send("sh mount ahci0p1 /mnt2")
+        got = shell.send(f"sh cat /mnt2/{MARK_PATH}")
         res.check("the port-0 data disk mounts and reads the host's marker",
                   MARK_TEXT in got, got.strip()[-200:])
-        shell.run(f"cp /mnt2/{MARK_PATH} /mnt2/written.txt")
-        shell.run("sync")
-        shell.run("umount /mnt2")
-        shell.run("mount ahci0p1 /mnt2")
-        got = shell.run("cat /mnt2/written.txt")
+        shell.send(f"sh cp /mnt2/{MARK_PATH} /mnt2/written.txt")
+        shell.send("sh sync")
+        shell.send("sh umount /mnt2")
+        shell.send("sh mount ahci0p1 /mnt2")
+        got = shell.send("sh cat /mnt2/written.txt")
         res.check("...and a file written to it survives a remount",
                   MARK_TEXT in got, got.strip()[-200:])
 
-        out = shell.verb("ktest ahci", timeout=120.0)
+        out = shell.send("ktest ahci", timeout=120.0)
         summary = [ln.strip() for ln in out.splitlines() if "ktest:" in ln and "passed" in ln]
         res.check("the AHCI KTESTs pass with every drive present, none skipped",
                   bool(summary) and "0 failed" in summary[-1] and "0 skipped" in summary[-1],
@@ -271,23 +272,23 @@ def phase_refresh(res, tmp):
        f" -serial unix:{sock},server,nowait -daemonize -pidfile {pidfile}")
     shell = None
     try:
-        shell = connect(sock)
+        shell = console_when_up(sock, BOOT_TIMEOUT_S)
         if shell is None:
             res.check("the old install booted", False, "no serial console")
             return
-        log = shell.run("dmesg")
+        log = shell.send("sh dmesg")
         res.check("the old grub.cfg passes no bootpart=", "bootpart=" not in log, fs_lines(log))
-        dry = shell.run("install --bootloader")
+        dry = shell.send("sh install --bootloader")
         res.check("the dry run says grub.cfg would gain it",
                   "bootpart= added to 3 entries" in dry, dry.strip()[-400:])
-        out = shell.run("install --bootloader confirm")
+        out = shell.send("sh install --bootloader confirm")
         res.check("`install --bootloader confirm` adds it to all three entries",
                   "3 grub.cfg entries now pass bootpart=" in out and "FAILED" not in out,
                   out.strip()[-400:])
-        again = shell.run("install --bootloader")
+        again = shell.send("sh install --bootloader")
         res.check("...and a second run has nothing to add",
                   "already passes bootpart=" in again, again.strip()[-300:])
-        shell.run("sync")
+        shell.send("sh sync")
     finally:
         if shell:
             shell.close()

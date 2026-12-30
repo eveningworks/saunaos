@@ -48,7 +48,6 @@ RUNNER = {"covers": "two disks, two drivers, root="}
 import argparse
 import os
 import tempfile
-import socket
 import subprocess
 import sys
 import time
@@ -57,11 +56,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 HERE = toolpath.TOOLS
 ROOT = os.path.dirname(HERE)
+from gui_debug import console_when_up, wait_booted  # noqa: E402
 from qmp_test import guarded_boot_args  # noqa: E402
-from harness import Results  # noqa: E402
+from harness import Results, poll  # noqa: E402
 
 BOOT_TIMEOUT_S = 40.0
-PROMPT = "dbg> "
 SECOND_MB = 160
 
 # A file the host writes into the second disk, read back inside the
@@ -69,91 +68,6 @@ SECOND_MB = 160
 # satisfied by mounting the wrong window, reading this is not.
 MARK_PATH = "second_disk_marker.txt"
 MARK_TEXT = "second-disk-ok-4718"
-
-
-class Shell:
-    """One command at a time over the serial debug console.
-
-    Its own few lines rather than vm.py's, for the reason
-    live_boot_test.py gives: that module drives a VM it OWNS (its own
-    pidfile, socket and disk), and this test's whole point is a QEMU
-    launched differently -- two drives on two controllers.
-    """
-
-    def __init__(self, sock_path, timeout=15.0):
-        self.s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.s.settimeout(timeout)
-        self.s.connect(sock_path)
-        self.timeout = timeout
-        self._drain()
-
-    def _drain(self):
-        self.s.settimeout(0.4)
-        try:
-            while True:
-                if not self.s.recv(65536):
-                    break
-        except Exception:
-            pass
-        self.s.settimeout(self.timeout)
-
-    def run(self, cmd):
-        # The ring-0 debug console runs a /bin program through `sh` --
-        # its own command set is kernel introspection, and `df`/`dmesg`
-        # are programs. Prefixing here rather than at every call site,
-        # the same thing vm.py's exec does.
-        # `sh ` unless it is already there. NOT a `spawn ` exemption:
-        # the debug console's verbs are edit/gui/help/ktest/lsdev/lsfs/
-        # meminfo/nano/polled/schedtest/sh/usb, and `spawn` is not among
-        # them -- it is a /bin program the kernel shell runs, so it
-        # needs the prefix like everything else. Exempting it sent
-        # `spawn ...` straight to the console, which answered `unknown
-        # command: spawn` into whatever check was reading.
-        if not cmd.startswith("sh ") and cmd:
-            cmd = "sh " + cmd
-        self.s.sendall((cmd + "\n").encode())
-        out, deadline = b"", time.time() + self.timeout
-        while time.time() < deadline:
-            try:
-                chunk = self.s.recv(65536)
-            except socket.timeout:
-                break
-            if not chunk:
-                break
-            out += chunk
-            if out.rstrip().endswith(PROMPT.strip().encode()):
-                break
-        return out.decode("utf-8", "replace")
-
-    def verb(self, cmd, timeout=None):
-        """A debug-console VERB (ktest, lsfs, ...), sent without the `sh `
-        prefix run() adds for /bin programs."""
-        saved, self.timeout = self.timeout, timeout or self.timeout
-        try:
-            return self._raw(cmd)
-        finally:
-            self.timeout = saved
-
-    def _raw(self, cmd):
-        self.s.sendall((cmd + "\n").encode())
-        out, deadline = b"", time.time() + self.timeout
-        while time.time() < deadline:
-            try:
-                chunk = self.s.recv(65536)
-            except socket.timeout:
-                break
-            if not chunk:
-                break
-            out += chunk
-            if out.rstrip().endswith(PROMPT.strip().encode()):
-                break
-        return out.decode("utf-8", "replace")
-
-    def close(self):
-        try:
-            self.s.close()
-        except Exception:
-            pass
 
 
 Result = Results
@@ -222,17 +136,6 @@ def launch_logged(boot_img, second_img, tmp, tag, secs=20):
         return f.read().decode("utf-8", "replace")
 
 
-def connect(sock):
-    deadline = time.time() + BOOT_TIMEOUT_S
-    while time.time() < deadline:
-        try:
-            Shell(sock, timeout=3.0).run("")
-            return Shell(sock)
-        except Exception:
-            time.sleep(0.5)
-    return None
-
-
 def kill(pidfile):
     if os.path.exists(pidfile):
         with open(pidfile) as f:
@@ -269,13 +172,13 @@ def main():
     sock, pidfile, serial = launch(boot, second, args.tmp, "a")
     sh = None
     try:
-        sh = connect(sock)
+        sh = console_when_up(sock, BOOT_TIMEOUT_S)
         if sh is None:
             res.check("the two-disk machine booted", False,
                       f"no serial console within {BOOT_TIMEOUT_S}s")
             raise SystemExit(1)
 
-        log = sh.run("dmesg")
+        log = sh.send("sh dmesg")
 
         res.check("both drivers enumerated -- ata0 AND ahci0",
                   "ata0" in log and "ahci0" in log,
@@ -291,7 +194,7 @@ def main():
         # says the other drive is usable rather than merely counted: a
         # device with no name cannot be handed to `mount` at all, and
         # partitions used to be created only for the ROOT's disk.
-        blk = sh.run("lsblk")
+        blk = sh.send("sh lsblk")
         res.check("the other disk's partition is named too -- ahci0p1",
                   "ahci0p1" in blk, blk.strip()[:400])
 
@@ -305,10 +208,9 @@ def main():
         # declares FS_MOUNTS_ANY now and the mount SUCCEEDS, so the second
         # half is asserted directly below; the unknown name still has
         # to be refused by name, which is what this keeps.
-        sh.run("sh mkdir /mnt2")
-        time.sleep(0.6)
-        good = sh.run("sh mount ahci0p1 /mnt2")
-        bad = sh.run("sh mount nosuchdev9 /mnt2")
+        sh.send("sh mkdir /mnt2")
+        good = sh.send("sh mount ahci0p1 /mnt2")
+        bad = sh.send("sh mount nosuchdev9 /mnt2")
         res.check("a named device RESOLVES, and an unknown one is refused by name",
                   "no such device" not in good.split("mount:")[-1] and
                   "no partition named" in bad,
@@ -319,38 +221,29 @@ def main():
         # the comment above said so long after tfs3_ops started
         # declaring more than one. The code was right and the comment was
         # not.
-        mounts = sh.run("mount")
+        mounts = sh.send("sh mount")
         res.check("the second TFS3 volume is mounted at /mnt2",
                   "/mnt2" in mounts,
                   mounts.strip()[-200:])
 
-        # ...AND IT IS WHAT MAKES THE JOURNAL'S POST-COMMIT TEST
-        # RUNNABLE. A committed transaction that cannot be applied
-        # takes its volume read-only until something replays it, so
-        # that KTEST skips on a one-disk machine rather than wrecking
-        # the root for every test after it. This is the guest that has
-        # somewhere else to do it.
-        # fsck FIRST, the way ktest_run.py does: the seeded disk.img
-        # carries a couple of blocks leaked by an earlier boot that was
-        # killed, and four of the fs tests assert a clean fsck. Without
-        # this they fail here for a reason that has nothing to do with
-        # the second disk.
-        sh.run("fsck repair")
-        out = sh.verb("ktest fs", timeout=90.0)
-        # NOT a literal "... ok": the kernel logs the read-only
-        # transition between the test's name and its result, so the two
-        # are not on one line. "0 skipped" is what says it RAN -- that
-        # test skips itself on a one-disk machine, which is every other
-        # guest in this repo.
-        named = "cannot be applied stops the writes" in out
-        res.check("the journal's post-commit KTEST RAN here, and passed",
-                  named and "0 failed" in out and "0 skipped" in out,
+        # ...AND THE FILESYSTEM SUITE PASSES WITH IT THERE: a test that
+        # takes "the first mount" or "the other volume" for granted fails
+        # here and nowhere else. fsck first, the way ktest_run.py does: a
+        # boot that was killed leaks blocks, and some assert a clean one.
+        #
+        # AND A QUIET MACHINE, ktest_run.py's list: a service still starting
+        # takes the disk failures the KTESTs inject for themselves, the
+        # desktop holds the compositor's role, logd writes once a second.
+        wait_booted(sh)
+        for name in ("toywm", "logd"):
+            sh.send(f"sh service stop {name}")
+            poll(lambda: f"{name} stopped" in sh.send("sh dmesg"), 15, step=0.5)
+        sh.send("sh fsck repair", timeout=60.0)
+        out = sh.send("ktest fs", timeout=90.0)
+        res.check("the fs KTESTs pass with a second TFS3 volume mounted",
+                  "ktest: PASSED" in out,
                   " | ".join(ln.strip() for ln in out.splitlines()
-                             if "cannot be applied" in ln or "ktest:" in ln)[:300])
-        res.check("...and the volume it wrecked was /mnt2, not the root",
-                  "/mnt2 is now read-only" in out and "/ is now read-only" not in out,
-                  " | ".join(ln.strip() for ln in out.splitlines()
-                             if "ktest:" in ln)[:200])
+                             if "FAIL" in ln or "expected" in ln)[:600])
     finally:
         if sh:
             sh.close()

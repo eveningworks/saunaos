@@ -281,6 +281,8 @@ expressed:
   to, and having reads keep working until the last close -- needs a link
   count separate from the name. Ordinary POSIX programs do this
   routinely (it's the standard temp-file idiom).
+  The same gap: an open file goes by its PATH, so a disk mounted over its
+  folder takes its later writes (`/tmp` while the desktop starts).
 - **`st_ino`/`st_nlink`/`st_dev`** have nothing to be derived from.
 
 The change: split each record into a directory entry (name -> inode

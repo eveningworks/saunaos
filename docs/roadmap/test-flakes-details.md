@@ -40,14 +40,6 @@ Each at an unrelated commit (`test_history.py`). Three as a STALL, no verdict wi
 
 **`sleep_test`'s deadline checks FAIL NOW AND THEN under TCG WHERE THE HOST'S IDLE STATES CANNOT BE HELD** (a Claude Code cloud container: no `/dev/cpu_dma_latency`): `a 16ms sleep ends on its deadline` (median 542 us late), once `a 200ms sleep is not wildly long`. 2026-10-23 in a cloud container: 7 in 23 runs at one change, 3 in 22 at its parent. **On the HP Z1 G8 the cause was the HOST: QEMU wakes from a deep C-state (C3 declares 1048 us), so a long guest sleep came back ~550 us late -- 8 runs in 11 red, 0 in 7 with C2/C3 held off (2026-10-27); `usertest_run.py` and `ktest_run.py` now hold them (`tools/bench/host_latency.py`).** Whether the same explains the cloud container is NOT established; the tool prints `host idle states NOT held` there. **2026-11-26 on the HP Z1 G8: `a 1ms sleep ends on its deadline` red once (median 541 us, worst 8397 us) in the post-commit preflight of ea2d1765, green alone 2 of 2 straight after -- the first sighting of the 1 ms check.** **2026-12-01 on the HP Z1 G8: `a 3ms sleep ends on its deadline` red once (median 606 us, worst 2522 us) inside `init_test.py`, whose run does not hold the host's idle states -- the first sighting of the 3 ms check; the code under change was init's, which the check does not reach.**
 
-### `filemanager_test`'s "a desktop icon dragged into a pane moves the file there" FAILS EVERY RUN, AND THE DRAG WORKS
-
-2026-12-30, `tools/tests/sweep/filemanager_test.py`, 3 of 3 runs, 172 other checks passing: the row dragged OUT lands on the desktop, and its icon dragged back into the right pane leaves the file on the desktop. The same drag by a script of its own, one window and a file made with `touch`, moved the file 2 of 2 ("Moved dragme.txt to dst"). What differs in the tool is the window, just dragged to the left edge and back, and the icon, dropped there a moment before; which of them matters is NOT established. Next: a screenshot taken while the button is still down.
-
-### `live_boot_test.py`'s FIRST PHASE GETS EMPTY ANSWERS TO ITS FIRST CONSOLE COMMANDS
-
-`tools/tests/sweep/live_boot_test.py`'s first phase fails its console-driven checks -- `sh df` and `sh ls` come back EMPTY while a later, slower `sh run libc_test` in the same session succeeds, so it is the harness's first commands after boot, not the mount. Measured 2026-08-27: **3 runs in 3** failing the same 4 checks, and 1 run in 1 failing them at HEAD (8babbd8) with the day's work stashed, against 1 run that passed all 7 earlier the same day. PRE-EXISTING. Cause never established; the second phase (the mount policy, added the same day) reads the serial log instead of driving the console and passed 3 in 3 alongside every one of these failures
-
 ### UNDER `gui_regress.py --kvm`, `desktop_entries_test` AND `fm_progress_test` FAIL EVERY RUN: THEIR FIXTURES ARE SIZED FOR TCG'S SPEED
 
 **UNDER `gui_regress.py --kvm`, `desktop_entries_test` AND `fm_progress_test` FAIL EVERY RUN: THEIR FIXTURES ARE SIZED FOR TCG'S SPEED** (2026-11-25, 3 runs in 3 at 9640fcea and after, the tree before stage C included; both pass under TCG). `desktop_entries_test` needs its 200-entry reload to read for over its 80 ms threshold, and under KVM no read is logged at all ("reads []"); `fm_progress_test` must pause a copy of 24 videos mid-way and the copy finishes first ("raise COPIES", which the 2026-11-16 fix already doubled). A test acting DURING a job races the host: the fix is a pace the test sets, not a bigger fixture. `--kvm` is the fast way to run the suite, so it reads two reds that are not.
@@ -55,10 +47,6 @@ Each at an unrelated commit (`test_history.py`). Three as a STALL, no verdict wi
 ### `w16probe.exe` DOES NOT FINISH ON THE 3.11 REFERENCE VM
 
 **`w16probe.exe` DOES NOT FINISH ON THE 3.11 REFERENCE VM** (2026-11-02): HEAD's probe leaves Windows busy, the hourglass up, its INI unwritten; a probe stopped right after its memory DC exits cleanly. The probe makes windows without `InitApp`, which real 3.1 needs for a message queue -- with `InitApp` added, Windows itself fell back to DOS. Its expected answers for the WinTutor checks come from the pixel comparisons and 3.1's documentation instead.
-
-### `frame_balance.py` FAILS: THE FIRST CYCLE OF EVERY SCENARIO KEEPS FRAMES (62 for fork, 92 for a GUI exit on 2026-12-30), AND EVERY LATER ONE BALANCES TO +0
-
-2026-11-02, when the tool first entered the sweep: control -21, fork -20, GUI exit -19, and -4, -36, -19 at 4f979f0f. 2026-12-30: the control scenario moved the count by +101, the first fork cycle kept 62 frames and the first GUI exit 92; cycles 2 and 3 of each, and all three GUI kills, balanced to 0. A leak would cost every cycle, so this looks like memory allocated once (caches, the heap's growth) that the tool should discount. NOT established.
 
 ### `installer_test.py`'s `a USB stick is mounted under /media in the live session` FAILED 1 RUN IN 10
 
@@ -73,10 +61,6 @@ Ubuntu 24.04, no KVM, measured 2026-10-23; none has been red on the dev box, so 
 - `usb_test.py`'s NETD phase: no lease for its three cards on `10.0.5.0/24`, 2 of 2.
 - `sleep_test`'s deadline checks, 7 in 23 runs: no `/dev/cpu_dma_latency` there, so the host's idle states cannot be held off.
 - KTESTs `a transmit ring that never drains is given up on, interrupts off` and `a ring-3 process blocks in SYS_WAIT_EVENT and is woken`, 2 full runs in 7.
-
-### `tools/tests/sweep/install_test.py` fails every check of its `disk` medium, and it LEAKS the guests it starts
-
-**`tools/tests/sweep/install_test.py` fails every check of its `disk` medium, and it LEAKS the guests it starts** -- measured 2026-09-01, 4 runs in 4 on the working tree and 2 in 2 at HEAD (214d29e) via `predates.py`, so PRE-EXISTING. The first failing check is `the blank target is a disk the system did not boot from`, which is an `lsblk` assertion made BEFORE the installer runs -- so nothing the install writes is implicated. The same guest reproduced BY HAND (`vm.py --disk <blank target> --virtio-disk <copy of disk.img>`) prints exactly what that check wants: `ata0 512.0M disk` and `virtio0p3 ... ROOT yes`. So the tool is not seeing its own guest. **Separately and certainly**: it leaves its QEMU running after a run, and the next run then dies on `Failed to get "write" lock ... system.img`, which contaminated two `predates.py` measurements before it was noticed -- `ps -eo pid,args | grep saunaos-install-test` and kill by PID between runs. Cause of the first failure NOT established; the leak is. The GPT write path itself is covered by `kernel/drivers/partition_test.c`'s KTESTs and by `tools/tests/sweep/partition_test.py` (24 checks, MBR written and read back), both green
 
 ### `remote_test.py`: A TELNET SESSION SOMETIMES SAYS NOTHING, 3 RUNS IN 16
 
@@ -94,13 +78,3 @@ By `test_history.py`, in 605 recorded runs to 2026-12-30: "OK saves D:'s Type an
 
 2026-11-14 at d9369aa9, twice, and 2026-11-18 at 844fe308: one 100 ms frame, 87 ms of it in the WM's `desktop_entries` phase, with no disk, lock or CPU wait. 2026-12-30 beside about a dozen other guests: 80 ms, 45 of them in that phase, the same three waits at 0 and no filesystem call. In between 147 runs passed. Cause NOT established; the frame's own work under a slow TCG guest is the suspect, and what the phase does in those 45 ms is not reported.
 
-### `multidisk_test`'s "the journal's post-commit KTEST RAN here, and passed" FAILS EVERY RUN
-
-`tools/tests/sweep/multidisk_test.py` boots with a second TFS3 volume, the one guest where the `[fs]` KTEST "a committed transaction that cannot be applied stops the writes" does not skip. It logs `tfs3: journal barrier failed -- transaction abandoned, targets untouched`: the failure landed on the barrier BEFORE the commit point, where the test arms `fault_fail_block_flushes(1, 1)` for the one after it. So the flush it counts to is no longer the second of that commit -- another flush came first, or the first barrier is skipped -- and which is NOT established. 2026-12-30: 41 passed, 7 failed in the `fs` suite there, against none on one disk; the other six have not been read, and may follow from the volume the first left in another state than it expects. The path itself is therefore untested today.
-
-### `rename_migrate_test` AND `oom_test` WERE RED ON 2026-12-30 AND HAVE NOT BEEN READ
-
-In the first on-demand sweep since October, beside other guests, so a red here may be load.
-
-- `rename_migrate_test`: "the kernel moved all three, the log's rotation too": `toyos.log.1` was still there under its old name.
-- `oom_test`: a different line missing each time (`oom: out of memory`, then the victim's `holding`).

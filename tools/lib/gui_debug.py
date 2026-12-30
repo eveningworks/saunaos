@@ -155,6 +155,34 @@ COMPOSITOR_STALL_S = 30.0   # a host's slow flush holds the guest's disk, and th
 SYNC_TIMEOUT_S = 3.0  # a client that never answers `gui sync` (not uapp) is waited out, then SETTLE_S
 
 
+def console_when_up(sock_path, wait_s, timeout=15.0):
+    """A DebugConsole on a guest that is still booting, or None after
+    `wait_s`. The socket is there from QEMU's launch, so connecting proves
+    nothing: the console is up once it ANSWERS."""
+    deadline = time.time() + wait_s
+    while time.time() < deadline:
+        con = None
+        try:
+            con = DebugConsole(sock_path, timeout=3.0)
+            if "is-up" in con.send("sh echo is-up", timeout=5.0):
+                con.timeout = timeout
+                return con
+        except OSError:
+            pass
+        if con is not None:
+            con.close()
+        time.sleep(0.5)
+    return None
+
+
+def wait_booted(con, wait_s=60):
+    """Until init has started every service, or `wait_s`. The console answers
+    long before: a test timing something, or making a file in /tmp (which a
+    service mounts over), waits for this first."""
+    from harness import poll
+    return bool(poll(lambda: "init: startup finished" in (con.send("sh dmesg") or ""), wait_s, step=1.0))
+
+
 def send_line(sock, sock_path, command):
     """One command and its newline to a debug console's socket.
 

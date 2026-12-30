@@ -53,7 +53,8 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 HERE = toolpath.TOOLS
 ROOT = os.path.dirname(HERE)
 from qmp_test import guarded_boot_args  # noqa: E402
-from multidisk_test import Result, connect, kill  # noqa: E402
+from gui_debug import console_when_up, wait_booted  # noqa: E402
+from multidisk_test import BOOT_TIMEOUT_S, Result, kill  # noqa: E402
 from harness import copy_disk  # noqa: E402
 from vm import parse_framed  # noqa: E402
 
@@ -82,7 +83,7 @@ def launch(ns1, ns2, tmp, tag):
 
 
 def sum_of(sh, path):
-    out = sh.run(f"sum {path}")
+    out = sh.send(f"sh sum {path}")
     for line in out.splitlines():
         parts = line.split()
         # Not the console's echo of the command: `sh sum PATH` names the
@@ -93,7 +94,7 @@ def sum_of(sh, path):
 
 
 def mounted(sh, dev, point):
-    out = sh.run("mount")
+    out = sh.send("sh mount")
     return any(dev in ln and point in ln for ln in out.splitlines()), out
 
 
@@ -119,11 +120,11 @@ def main():
     sock, pidfile = launch(ns1, ns2, tmp, "a")
     sh = None
     try:
-        sh = connect(sock)
+        sh = console_when_up(sock, BOOT_TIMEOUT_S)
         if sh is None:
             res.check("the machine booted off the NVMe namespace", False, "no serial console")
             return 1
-        log = sh.run("dmesg")
+        log = sh.send("sh dmesg")
         line = next((ln for ln in log.splitlines() if 'nvme: "' in ln), "")
         res.check("the controller is claimed with both namespaces",
                   "2 namespaces" in line, line or "no nvme controller line")
@@ -131,11 +132,11 @@ def main():
         res.check("the root mounted from the NVMe namespace",
                   "mounted at / on nvme0p3" in log,
                   " | ".join(ln for ln in log.splitlines() if "mounted at /" in ln)[:300])
-        blk = sh.run("lsblk")
+        blk = sh.send("sh lsblk")
         row = next((ln for ln in blk.splitlines() if ln.startswith("nvme1 ")), "")
         res.check("namespace 2 is nvme1, with 4096-byte sectors", "4096" in row.split(), blk[:400])
 
-        kt = sh.verb("ktest nvme", timeout=60)
+        kt = sh.send("ktest nvme", timeout=60)
         res.check("the nvme KTESTs pass", "PASSED" in kt and "0 failed" in kt, kt[-400:])
         res.check("no nvme KTEST skipped (the driver really ran)", " 0 skipped" in kt, kt[-200:])
         # Counted from the SOURCE, so a test added there and not run
@@ -147,10 +148,11 @@ def main():
         # The test's own verdict file, polled until its last line says how
         # it ended. Read as ONE FRAME (`readfile`): `cat` through the
         # console tears lines (usertest_run.py's read_verdict()).
-        sh.run("spawn /tests/delay_test")
+        wait_booted(sh)
+        sh.send("sh spawn /tests/delay_test")
         dt, until, done = "", time.time() + 120, False
         while not done and time.time() < until:
-            raw = sh.verb("readfile /tmp/delay_test.out")
+            raw = sh.send("readfile /tmp/delay_test.out")
             dt = parse_framed(raw) or ""
             done = "delay_test: all checks passed" in dt or "delay_test: FAILED" in dt
             if not done:
@@ -160,23 +162,23 @@ def main():
         res.check("a syscall's wait on the NVMe disk sleeps (delay_test)",
                   done and "ok" in disk.split(" disk: ")[0], disk)
 
-        sh.run(f"cp {PAYLOAD} /nvme_probe")
+        sh.send(f"sh cp {PAYLOAD} /nvme_probe")
         sums["orig"] = sum_of(sh, PAYLOAD)
-        out = sh.run("mkpart --disk nvme1 rest confirm")
+        out = sh.send("sh mkpart --disk nvme1 rest confirm")
         res.check("mkpart on the 4K namespace", "GPT partition table written" in out, out[:300])
-        out = sh.run("mkfs nvme1p1 confirm")
+        out = sh.send("sh mkfs nvme1p1 confirm")
         res.check("mkfs on the 4K namespace", "rror" not in out and "refused" not in out, out[:300])
-        sh.run("mkdir /n4")
-        sh.run("mount nvme1p1 /n4")
+        sh.send("sh mkdir /n4")
+        sh.send("sh mount nvme1p1 /n4")
         on4, mo = mounted(sh, "nvme1p1", "/n4")
         res.check("it mounts", on4, mo[:300])
-        sh.run(f"cp {PAYLOAD} /n4/ls")
+        sh.send(f"sh cp {PAYLOAD} /n4/ls")
         s_root, s_4k = sum_of(sh, "/nvme_probe"), sum_of(sh, "/n4/ls")
         res.check("both copies read back in the same boot",
                   on4 and sums["orig"] and s_root == sums["orig"] and s_4k == sums["orig"],
                   f"orig={sums['orig']} root={s_root} 4k={s_4k}")
-        sh.run("umount /n4")
-        sh.run("sync")
+        sh.send("sh umount /n4")
+        sh.send("sh sync")
     finally:
         if sh:
             sh.close()
@@ -189,27 +191,27 @@ def main():
     sh = None
     grown = reclaimed = None
     try:
-        sh = connect(sock)
+        sh = console_when_up(sock, BOOT_TIMEOUT_S)
         if sh is None:
             res.check("the machine booted a second time", False, "no serial console")
             return 1
-        sh.run("mkdir /n4")
-        sh.run("mount nvme1p1 /n4")
+        sh.send("sh mkdir /n4")
+        sh.send("sh mount nvme1p1 /n4")
         on4, _ = mounted(sh, "nvme1p1", "/n4")
         s_root, s_4k = sum_of(sh, "/nvme_probe"), sum_of(sh, "/n4/ls")
         res.check("after a reboot both files still match",
                   on4 and sums.get("orig") and s_root == sums["orig"] and s_4k == sums["orig"],
                   f"orig={sums.get('orig')} root={s_root} 4k={s_4k}")
 
-        sh.run("mkdir /n4/trim")
-        sh.verb("sh mkfiles /n4/trim 40 1000000", timeout=120)
-        sh.run("sync")
+        sh.send("sh mkdir /n4/trim")
+        sh.send("sh mkfiles /n4/trim 40 1000000", timeout=120)
+        sh.send("sh sync")
         grown = allocated(ns2)
-        sh.verb("sh rm -r /n4/trim", timeout=60)
-        sh.run("sync")
+        sh.send("sh rm -r /n4/trim", timeout=60)
+        sh.send("sh sync")
         reclaimed = allocated(ns2)
-        sh.run("umount /n4")
-        log = sh.run("dmesg")
+        sh.send("sh umount /n4")
+        log = sh.send("sh dmesg")
         bad = [ln for ln in log.splitlines()
                if "nvme:" in ln and ("timed out" in ln or "disabled" in ln or "failed" in ln)
                or "not whole" in ln]

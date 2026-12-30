@@ -200,9 +200,10 @@ Run by nothing: each tool's `RUNNER` header carries a `manual` reason.
   `pass`, `fail` or `error`, and the third one is load-bearing** -- a
   sweep that crashed (a guest too slow to accept a QMP connection at
   high `-j`, a serial socket dropping mid-run) measured NOTHING, and
-  this tool used to score exactly that as a PASS. `-j` still defaults
-  to 1, but for a plainer reason than before: each slot boots its own
-  guest, and four booting at once is enough to lose two of them. Not in
+  this tool used to score exactly that as a PASS. `-j` defaults
+  to 1; `-j 4` is fine since each seed takes a slot whose guest has
+  stopped (it used to take one still running, and lost two seeds every
+  time). Not in
   `gui_regress.py`, same reason `damage_sweep.py` isn't. The earlier
   "parallel VMs report a violation `-j 1` doesn't" claim is retired --
   it failed to reproduce six times, and the mechanism that made `-j 2`

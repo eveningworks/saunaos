@@ -3119,14 +3119,14 @@ has to be both, not just the mount flag, because `fs_ops.init()` runs
 BEFORE `mount_add()` records the mount -- a replay that fails at mount
 time has no entry to flag yet.
 
-**What it costs to test.** A commit issues two barriers with the commit
-point between them, so a countdown injector always hits the first;
-`fault_fail_block_flushes(skip, count)` exists for the skip, and that
-is the only reason it is shaped differently from every other injector
-here. And the outcome is a read-only volume, which on the root would
-fail every test after it -- so the post-commit KTEST skips unless a
-second TFS3 mount exists, and `tools/tests/sweep/multidisk_test.py` is the guest
-that has one.
+**Which barrier a test fails.** A create issues three: the bitmaps it
+depends on, the committed header, the targets. The commit point is after
+the second, so only a failure of the THIRD leaves work for replay. The
+KTEST fails that one flush on a RAM volume of its own (`tfs3_test.c`),
+and proves which side it hit by the header still being committed. It
+ran on a second disk until 2026-12-31, counting two barriers -- and when
+the first was added it began to hit the wrong side, on the one guest that
+ran it.
 
 
 ## Why TFS3's write caches outlive one operation, and the read cache's does not

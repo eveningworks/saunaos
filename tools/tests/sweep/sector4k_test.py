@@ -56,7 +56,8 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 HERE = toolpath.TOOLS
 ROOT = os.path.dirname(HERE)
 from qmp_test import guarded_boot_args  # noqa: E402
-from multidisk_test import Result, connect, kill  # noqa: E402
+from gui_debug import console_when_up  # noqa: E402
+from multidisk_test import BOOT_TIMEOUT_S, Result, kill  # noqa: E402
 from install_grub import add_boot_word  # noqa: E402
 from harness import copy_disk  # noqa: E402
 
@@ -86,7 +87,7 @@ def launch(boot_img, disk4k, tmp, tag):
 
 def sum_of(sh, path):
     """The checksum `sum` prints for `path`, or None."""
-    out = sh.run(f"sum {path}")
+    out = sh.send(f"sh sum {path}")
     for line in out.splitlines():
         parts = line.split()
         if parts and path in line and parts[0].isalnum() and parts[0] != "sum":
@@ -99,7 +100,7 @@ def mounted_on(sh):
     partitions. The directories exist on the root either way, so a `cp`
     into one whose mount failed lands on the ROOT and reads back fine --
     which is how this test first passed a TFS3 mount that had failed."""
-    out = sh.run("mount")
+    out = sh.send("sh mount")
     lines = out.splitlines()
     fat = any("virtio0p1" in ln and "/m4f" in ln for ln in lines)
     tfs = any("virtio0p2" in ln and "/m4t" in ln for ln in lines)
@@ -141,48 +142,48 @@ def main():
     sock, pidfile = launch(boot, disk4k, tmp, "a")
     sh = None
     try:
-        sh = connect(sock)
+        sh = console_when_up(sock, BOOT_TIMEOUT_S)
         if sh is None:
             res.check("the machine booted", False, "no serial console")
             return 1
-        log = sh.run("dmesg")
+        log = sh.send("sh dmesg")
         res.check("virtio-blk reports 4096-byte blocks",
                   "4096-byte blocks" in log,
                   " | ".join(ln for ln in log.splitlines() if "virtio-blk" in ln)[:300])
         res.check("the root is on the IDE disk, not the 4K one",
                   "mounted at / on ata0p3" in log)
-        blk = sh.run("lsblk")
+        blk = sh.send("sh lsblk")
         row = next((ln for ln in blk.splitlines() if ln.startswith("virtio0 ")), "")
         res.check("lsblk shows virtio0 with SECTOR 4096", "4096" in row.split(), blk.strip()[:400])
 
-        out = sh.run(f"mkpart --disk virtio0 {FAT_MB}M rest confirm")
+        out = sh.send(f"sh mkpart --disk virtio0 {FAT_MB}M rest confirm")
         res.check("mkpart writes a GPT on the 4K disk", "GPT partition table written" in out, out[:300])
-        blk = sh.run("lsblk")
+        blk = sh.send("sh lsblk")
         res.check("both partitions are named", "virtio0p1" in blk and "virtio0p2" in blk, blk[:400])
 
-        out = sh.run("mkfs -t fat32 virtio0p1 confirm")
+        out = sh.send("sh mkfs -t fat32 virtio0p1 confirm")
         res.check("mkfs -t fat32 on the 4K partition", "rror" not in out and "refused" not in out, out[:300])
-        out = sh.run("mkfs virtio0p2 confirm")
+        out = sh.send("sh mkfs virtio0p2 confirm")
         res.check("mkfs (tfs3) on the 4K partition", "rror" not in out and "refused" not in out, out[:300])
 
-        sh.run("mkdir /m4f")
-        sh.run("mkdir /m4t")
-        sh.run("mount -t fat32 virtio0p1 /m4f")
-        sh.run("mount virtio0p2 /m4t")
+        sh.send("sh mkdir /m4f")
+        sh.send("sh mkdir /m4t")
+        sh.send("sh mount -t fat32 virtio0p1 /m4f")
+        sh.send("sh mount virtio0p2 /m4t")
         fat, tfs, mounts = mounted_on(sh)
         res.check("both mount, each on its own 4K partition", fat and tfs, mounts[:400])
 
-        sh.run(f"cp {PAYLOAD} /m4f/ls")
-        sh.run(f"cp {PAYLOAD} /m4t/ls")
+        sh.send(f"sh cp {PAYLOAD} /m4f/ls")
+        sh.send(f"sh cp {PAYLOAD} /m4t/ls")
         sums["orig"] = sum_of(sh, PAYLOAD)
         same_f, same_t = sum_of(sh, "/m4f/ls"), sum_of(sh, "/m4t/ls")
         res.check("the payload reads back from FAT32 and TFS3 in the same boot",
                   fat and tfs and sums["orig"] and same_f == sums["orig"] and same_t == sums["orig"],
                   f"orig={sums['orig']} fat32={same_f} tfs3={same_t}")
-        sh.run("umount /m4f")
-        sh.run("umount /m4t")
-        sh.run("sync")
-        log = sh.run("dmesg")
+        sh.send("sh umount /m4f")
+        sh.send("sh umount /m4t")
+        sh.send("sh sync")
+        log = sh.send("sh dmesg")
         bad = [ln for ln in log.splitlines()
                if "not whole" in ln or "IOERR" in ln or "virtio-blk: request" in ln]
         res.check("no misaligned transfer and no device error was logged", not bad,
@@ -197,21 +198,21 @@ def main():
     sock, pidfile = launch(boot, disk4k, tmp, "b")
     sh = None
     try:
-        sh = connect(sock)
+        sh = console_when_up(sock, BOOT_TIMEOUT_S)
         if sh is None:
             res.check("the machine booted a second time", False, "no serial console")
             return 1
-        sh.run("mkdir /m4f")
-        sh.run("mkdir /m4t")
-        sh.run("mount -t fat32 virtio0p1 /m4f")
-        sh.run("mount virtio0p2 /m4t")
+        sh.send("sh mkdir /m4f")
+        sh.send("sh mkdir /m4t")
+        sh.send("sh mount -t fat32 virtio0p1 /m4f")
+        sh.send("sh mount virtio0p2 /m4t")
         fat, tfs, _ = mounted_on(sh)
         f2, t2 = sum_of(sh, "/m4f/ls"), sum_of(sh, "/m4t/ls")
         res.check("after a reboot both files still match",
                   fat and tfs and sums.get("orig") and f2 == sums["orig"] and t2 == sums["orig"],
                   f"orig={sums.get('orig')} fat32={f2} tfs3={t2}")
-        sh.run("umount /m4f")
-        sh.run("umount /m4t")
+        sh.send("sh umount /m4f")
+        sh.send("sh umount /m4t")
     finally:
         if sh:
             sh.close()

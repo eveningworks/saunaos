@@ -30,7 +30,6 @@ static uint32_t g_blk_writes;
 static uint32_t g_blk_reads;
 static uint32_t g_allocs;
 static uint32_t g_usb_cmds;
-static uint32_t g_blk_flush_skip, g_blk_flushes;
 static uint32_t g_contig_cap;   // 0 = off
 
 void fault_fail_next_ata_writes(uint32_t count) { if (count) g_armer = scheduler_current_pid(); g_ata_writes = count; }
@@ -53,16 +52,10 @@ int fault_should_fail_contiguous(uint64_t count) {
     return 1;
 }
 
-void fault_fail_block_flushes(uint32_t skip, uint32_t count) {
-    if (count) g_armer = scheduler_current_pid();
-    g_blk_flush_skip = skip;
-    g_blk_flushes = count;
-}
-
 int fault_any_armed(void) {
     return g_ata_writes != 0 || g_ata_reads != 0
         || g_blk_writes != 0 || g_blk_reads != 0
-        || g_allocs != 0 || g_blk_flushes != 0 || g_usb_cmds != 0 || g_contig_cap != 0;
+        || g_allocs != 0 || g_usb_cmds != 0 || g_contig_cap != 0;
 }
 
 // **CONSUMED ON THE BSP ONLY.** The armer is a KTEST in the kernel
@@ -89,9 +82,3 @@ int fault_should_fail_block_write(void) { return consume(&g_blk_writes); }
 int fault_should_fail_block_read(void)  { return consume(&g_blk_reads); }
 int fault_should_fail_alloc(void)     { return consume(&g_allocs); }
 int fault_should_fail_usb_command(void) { return consume(&g_usb_cmds); }
-
-int fault_should_fail_block_flush(void) {
-    if (g_blk_flushes == 0 || spin_cpu_index() != 0) return 0;   // the BSP only, as consume()
-    if (g_blk_flush_skip) { g_blk_flush_skip--; return 0; }
-    return consume(&g_blk_flushes);
-}

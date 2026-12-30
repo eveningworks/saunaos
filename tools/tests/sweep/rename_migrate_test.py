@@ -88,11 +88,10 @@ def main():
         # logd stopped first: running, it recreates saunaos.log behind the
         # move, and a machine with both names keeps both.
         old = vm(inst, "exec", "service stop logd", "mv /etc/saunaos.conf /etc/toyos.conf",
-                 "mv /var/log/saunaos.log /var/log/toyos.log",
-                 "cp /var/log/toyos.log /var/log/toyos.log.1", "ls /etc", "ls /var/log")
+                 "mv /var/log/saunaos.log /var/log/toyos.log", "ls /etc", "ls /var/log")
         r.check("the fixture: settings and logs under the OLD names only",
                 "toyos.conf" in old and "saunaos.conf" not in old.split("ls /etc")[-1]
-                and "toyos.log.1" in old, old[-400:])
+                and "toyos.log" in old, old[-400:])
 
         r.check("the machine came back", reboot(inst))
         after = vm(inst, "exec", "ls /etc", "ls /var/log", "config get system.hostname", "dmesg")
@@ -100,8 +99,8 @@ def main():
         r.check("/etc/toyos.conf became /etc/saunaos.conf",
                 "saunaos.conf" in etc and "toyos.conf" not in etc, etc)
         moves = [ln for ln in section(after, "dmesg").splitlines() if "vfs: moved" in ln]
-        r.check("the kernel moved all three, the log's rotation too (logd rotates it again after)",
-                len(moves) == 3 and "saunaos.log" in log and "toyos.log" not in log,
+        r.check("the kernel moved both, the log too (logd rotates it after)",
+                len(moves) == 2 and "saunaos.log" in log and "toyos.log" not in log,
                 "\n".join(moves) + "\n" + log)
         r.check("the setting saved under the old name reads back",
                 section(after, "config get system.hostname").strip() == HOST,

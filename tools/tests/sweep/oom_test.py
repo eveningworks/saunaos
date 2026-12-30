@@ -31,6 +31,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
@@ -43,10 +44,11 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
 VM = toolpath.tool("vm.py")
 MIB = 1 << 20
 
-# What the asker wants on top of what the victim leaves. The gap is
-# smaller than the ask by this much, so the ask cannot fit.
-ASK_MIB = 48
-LEAVE_MIB = 16
+# What the victim leaves, enough that a desktop still settling does not make
+# IT the one that runs out; and how much more than what is then left the
+# asker wants. The ask is MEASURED once the victim holds its memory.
+LEAVE_MIB = 48
+OVER_MIB = 32
 HOLD_S = 60
 
 checks = []
@@ -77,6 +79,31 @@ def fact(con, name):
     return v[0] if v else None
 
 
+def room_mib(con):
+    """MiB a process can still take, or None. The disk cache is emptied
+    first: the kernel gives it back to whoever asks, so counting the free
+    frames alone let the ask fit whenever the cache was big enough."""
+    con.send("sh config set kernel.drop_caches drop")
+    free = fact(con, "mem.frame.free")
+    held = fact(con, "diskcache.pages") or 0
+    reserve = fact(con, "mem.frame.reserve.user") or 0
+    return None if free is None else (free + held - reserve) * 4096 // MIB
+
+
+def settled_room(con):
+    """room_mib() once it holds still for two seconds: the desktop goes on
+    taking memory after init says it is up (27 MiB of it, measured), and
+    "comes back" is judged against this."""
+    last = None
+    for _ in range(30):
+        now = room_mib(con)
+        if now is not None and now == last:
+            break
+        last = now
+        time.sleep(2.0)   # sleep-ok: unchanged over two seconds IS the condition
+    return now
+
+
 def dmesg(con):
     return poll(lambda: con.send("sh dmesg") or "", 5, step=0.5)
 
@@ -98,18 +125,19 @@ def spared_pids(con):
 
 def round_trip(con, label, expect_victim_dies):
     """One victim + one asker. Returns (victim_pid, asker_pid) or None."""
-    room = fact(con, "mem.frame.free")
-    reserve = fact(con, "mem.frame.reserve.user") or 0
+    room = room_mib(con)
     if room is None:
         check(f"{label}: the guest reports its free memory", False)
         return None
-    take = (room - reserve) * 4096 // MIB - LEAVE_MIB
-    if not check(f"{label}: a victim size can be chosen", take > 2 * ASK_MIB,
+    take = room - LEAVE_MIB
+    if not check(f"{label}: a victim size can be chosen", take > 2 * (LEAVE_MIB + OVER_MIB),
                  f"only {take} MiB free -- raise --mem"):
         return None
 
+    holding = rf"memtest: pid (\d+) holding {take * 1024} KiB"
+    held = len(re.findall(holding, dmesg(con)))   # the other round's victim may be the same size
     con.send(f"sh spawn /tests/memtest {take} {HOLD_S}")
-    m = wait_log(con, rf"memtest: pid (\d+) holding {take * 1024} KiB", 240)
+    m = wait_log(con, holding, 240, after=held)
     if not check(f"{label}: the victim holds {take} MiB", m is not None,
                  "no 'holding' line -- did it die filling memory?"):
         return None
@@ -117,13 +145,14 @@ def round_trip(con, label, expect_victim_dies):
 
     oom_line = r"oom: out of memory -- ended pid (\d+) \(([^,]+), \d+ KiB\) for pid (\d+)"
     seen = len(re.findall(oom_line, dmesg(con)))
-    con.send(f"sh spawn /tests/memtest {ASK_MIB}")
+    ask = room_mib(con) + OVER_MIB
+    con.send(f"sh spawn /tests/memtest {ask}")
     ended = wait_log(con, oom_line, 120, after=seen)
     if not check(f"{label}: the kernel says it ran out of memory and ended somebody",
                  ended is not None, "no 'oom: out of memory' line"):
         return None
     dead, asker = int(ended.group(1)), int(ended.group(3))
-    print(f"    victim {victim}, asker {asker}, ended {dead} ({ended.group(2)})")
+    print(f"    victim {victim} ({take} MiB), asker {asker} ({ask} MiB), ended {dead} ({ended.group(2)})")
 
     if expect_victim_dies:
         check(f"{label}: the one ended is the BIGGEST, the victim", dead == victim,
@@ -182,7 +211,7 @@ def main():
         if not check("the desktop is up (init and toywm running)",
                      "init" in before and "toywm" in before, f"saw {before}"):
             return report()
-        free0 = fact(con, "mem.frame.free")
+        free0 = settled_room(con)
         kills0 = fact(con, "mem.oom.kills")
         check("no out-of-memory kills before the test", kills0 == 0, f"kills={kills0}")
 
@@ -206,10 +235,10 @@ def main():
         check("meminfo --audit balances", "no dangling" in audit and "DANGLING" not in audit,
               (audit.strip().splitlines() or ["(nothing)"])[-1])
         # Back to within 2% of where it started, once both have gone.
-        poll(lambda: (fact(con, "mem.frame.free") or 0) >= free0 * 98 // 100, 30, step=1.0)
-        free1 = fact(con, "mem.frame.free")
+        poll(lambda: (room_mib(con) or 0) >= free0 * 98 // 100, 30, step=1.0)
+        free1 = room_mib(con)
         check("the memory comes back", free1 is not None and free1 >= free0 * 98 // 100,
-              f"{free0} frames free before, {free1} after")
+              f"{free0} MiB free before, {free1} after")
     finally:
         if not args.keep:
             vm_run(args.disk, args.instance, args.mem, "stop")

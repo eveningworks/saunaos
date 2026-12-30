@@ -3471,7 +3471,9 @@ def run(dbg, qmp, tmp, res):
     if fi:
         qx, qy, qw, qh = lay.pane[1]
         x0, y0 = fi["x"] + fi["w"] // 2, fi["y"] + fi["w"] // 2
-        x1, y1 = ox + qx + qw // 2, oy + qy + qh - 40
+        # The pane's middle: its foot is under the notification the drag OUT
+        # just raised ("Moved dragme.txt to the desktop"), which took the drop.
+        x1, y1 = ox + qx + qw // 2, oy + qy + qh // 2
         dbg.warp_cursor(qmp, x0, y0)
         qmp.mouse_down()
         time.sleep(0.2)

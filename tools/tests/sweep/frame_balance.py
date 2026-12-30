@@ -42,28 +42,68 @@ RUNNER = {"covers": "a process's teardown gives back every physical frame it too
 
 import argparse
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 import os  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 from gui_debug import DebugConsole  # noqa: E402
+from harness import copy_disk  # noqa: E402
+import port_guard  # noqa: E402
 
-# A one-time cost is not a leak: a first GUI cycle allocates page tables
-# and per-process structures that later cycles reuse, charged once on
-# the first cycle of a boot and never again -- so the first GUI cycle is
-# allowed to differ and later ones are not.
-FIRST_CYCLE_SLACK = 8
+# The books are several reads, not one, so a page taken between them moves
+# the count by a frame or two.
+NOISE = 2
+HEAP_LEAK = 1024   # bytes of kernel heap a cycle keeps, on average, before it is a leak
 
 
-def free_frames(con):
-    out = con.send("sh meminfo")
-    m = re.search(r"free:\s*(\d+)", out)
+def fact(con, name):
+    out = con.send("sh config get " + name)
+    m = re.search(r"^\s*(\d+)\s*$", out, re.M)
     if not m:
-        raise RuntimeError("meminfo gave no free-frame count:\n" + out)
+        raise RuntimeError(f"no {name}:\n{out}")
     return int(m.group(1))
+
+
+def books(con):
+    """(frames, kernel heap bytes): what a process's teardown must put back.
+
+    FRAMES are the free ones, the image cache's (a page of a program's file
+    outlives the process on purpose) and the kernel heap's, which grows and
+    seldom shrinks. What is IN the heap is the second figure, less the disk
+    cache's pages, which live there. Counting free frames alone, a first run
+    of any program "kept" as many as it read and hid what teardown did."""
+    frames = (fact(con, "mem.frame.free") + fact(con, "mem.imgcache.frames") +
+              fact(con, "mem.heap.total") // 4096)
+    return frames, fact(con, "mem.heap.used") - fact(con, "diskcache.pages") * 4096
+
+
+def compositor_maps(con):
+    """How many mappings the compositor holds. A frame each at most, so the
+    books above cannot tell one kept per program from noise -- but there is
+    a ceiling on them, and past it no window can open."""
+    pid = next((p["pid"] for p in con.processes() if p["name"] == "toywm"), None)
+    out = con.send(f"sh pmap {pid}") if pid else ""
+    return sum(1 for ln in out.splitlines() if re.match(r"\s*0x", ln))
+
+
+def settled(con, still_s=0.5):
+    """The books once the frames have held still that long: a page read or
+    written back between two of the reads is counted twice or not at all,
+    and a desktop still starting takes thousands of frames, which the first
+    cycle would be charged for."""
+    last = None
+    for _ in range(60):
+        now = books(con)
+        if last is not None and now[0] == last[0]:
+            return now
+        last = now
+        time.sleep(still_s)   # sleep-ok: unchanged over it IS the condition
+    raise RuntimeError("the free-frame count never settled")
 
 
 def cycle_gui(con):
@@ -124,62 +164,66 @@ def cycle_kill(con):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--cycles", type=int, default=3)
+    ap.add_argument("--cycles", type=int, default=5)
     ap.add_argument("--keep", action="store_true", help="leave the VM running")
+    ap.add_argument("--instance", type=int, default=0, help="the VM slot")
     args = ap.parse_args()
 
-    subprocess.run(["python3", "tools/lib/vm.py", "stop"], capture_output=True)
-    launch = subprocess.run(["python3", "tools/lib/vm.py", "start"], capture_output=True)
+    tmp = tempfile.mkdtemp(prefix="frame_balance.")
+    disk = os.path.join(tmp, "disk.img")
+    copy_disk("disk.img", disk)   # an app writes its state folder
+    vm = ["python3", "tools/lib/vm.py", "--instance", str(args.instance), "--disk", disk]
+    subprocess.run(vm + ["stop"], capture_output=True)
+    launch = subprocess.run(vm + ["start"], capture_output=True)
     if launch.returncode != 0:
         print(launch.stderr.decode()[-2000:])
         return 2
 
     failures = []
     try:
-        con = DebugConsole(".vm.serial")
+        con = DebugConsole(port_guard.instance_sock(args.instance))
         con.send("sh spawn /bin/wm/system/toywm")
-        time.sleep(3.0)
         con.settle()
 
-        base = free_frames(con)
-        print("fresh boot, desktop up: %d free frames" % base)
+        base, _heap = settled(con, 2.0)
+        print("fresh boot, desktop up: %d frames accounted for" % base)
 
-        prev = base
-        for i in range(args.cycles):
-            cycle_plain(con)
-            now = free_frames(con)
-            delta = now - prev
-            print("  control  cycle %d: %d (%+d)" % (i + 1, now, delta))
-            if delta != 0:
-                failures.append("a non-GUI process's teardown moved the count by %+d" % delta)
-            prev = now
-
-        for label, run in (("fork", cycle_fork), ("GUI exit", cycle_gui),
-                           ("GUI kill", cycle_kill)):
-            first = True
+        for label, run in (("control", cycle_plain), ("fork", cycle_fork),
+                           ("GUI exit", cycle_gui), ("GUI kill", cycle_kill)):
+            seen, heap = map(list, zip(settled(con)))
+            maps = []
             for i in range(args.cycles):
                 run(con)
-                now = free_frames(con)
-                delta = now - prev
-                print("  %-8s cycle %d: %d (%+d)" % (label, i + 1, now, delta))
-                # Only the FIRST cycle of a boot can see an over-free
-                # (afterwards those frames are already free), and only
-                # the first can pay the compositor's one-time costs.
-                if first:
-                    if delta > 0:
-                        failures.append(
-                            "OVER-FREE: the first %s teardown returned %d frames "
-                            "it did not own" % (label, delta))
-                    elif delta < -FIRST_CYCLE_SLACK:
-                        failures.append("first %s cycle leaked %d frames" % (label, -delta))
-                elif delta != 0:
-                    failures.append("%s cycle %d moved the count by %+d"
-                                    % (label, i + 1, delta))
-                first = False
-                prev = now
+                maps.append(compositor_maps(con))
+                f, h = settled(con)
+                seen.append(f)
+                heap.append(h)
+                print("  %-8s cycle %d: %d (%+d), kernel heap %+d bytes"
+                      % (label, i + 1, f, f - seen[-2], h - heap[-2]))
+            # ONLY THE FIRST CYCLE CAN SEE AN OVER-FREE: afterwards those
+            # frames are already free. What it LOSES is one-time cost (a
+            # table, a cache's growth) -- A LEAK COSTS EVERY CYCLE, so it is
+            # the later ones together that must balance.
+            if seen[1] - seen[0] > NOISE:
+                failures.append("OVER-FREE: the first %s teardown returned %d frames it did not own"
+                                % (label, seen[1] - seen[0]))
+            later = args.cycles - 1
+            if abs(seen[-1] - seen[1]) >= max(later, NOISE + 1):
+                failures.append("%s: %d cycles after the first moved the count by %+d"
+                                % (label, later, seen[-1] - seen[1]))
+            if not maps[0]:
+                failures.append("%s: pmap shows nothing for the compositor" % label)
+            elif all(b > a for a, b in zip(maps, maps[1:])) and len(maps) > 1:
+                failures.append("%s: the compositor keeps a mapping every cycle (%s)"
+                                % (label, ", ".join(map(str, maps))))
+            kept = [b - a for a, b in zip(heap[1:], heap[2:])]
+            if kept and sum(kept) / len(kept) >= HEAP_LEAK:
+                failures.append("%s: a cycle keeps %d bytes of kernel heap on average"
+                                % (label, sum(kept) // len(kept)))
     finally:
         if not args.keep:
-            subprocess.run(["python3", "tools/lib/vm.py", "stop"], capture_output=True)
+            subprocess.run(vm + ["stop"], capture_output=True)
+            shutil.rmtree(tmp, ignore_errors=True)
 
     if failures:
         print("\nframe_balance: FAIL")

@@ -318,7 +318,7 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
   the move), gives `/etc/saunaos.conf` and `/var/log/saunaos.log` their
   old names, reboots through `vm.py reboot` (a console poll right after
   `reboot` is still answered by the OLD boot), and checks the kernel
-  moved all three and the setting reads back; then that a machine with
+  moved both and the setting reads back; then that a machine with
   BOTH names keeps both. Its control -- the move's call removed -- fails
   the three move checks. On demand: it reboots.
 - **`bootcfg_test.py`** -- `bootcfg` against a real `/boot`: an edit
@@ -582,9 +582,11 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
   running `meminfo audit`. `memtest` alone is in `usertest_run.py`, so
   the single-process integrity check runs on every preflight.
 - **`oom_test.py`** -- running OUT of memory, on purpose, on a 384 MiB
-  desktop. One `/tests/memtest` (the VICTIM) takes all but 16 MiB of
+  desktop. One `/tests/memtest` (the VICTIM) takes most of
   what a user page can get and holds it (`memtest <MiB> <seconds>`); a
-  second (the ASKER) then wants 48 MiB. The OOM killer (`kernel/include/kernel/oom.h`)
+  second (the ASKER) then wants 32 MiB more than is left, measured with
+  the disk cache emptied -- the kernel gives that back to whoever asks,
+  so an ask sized from the free frames alone sometimes fitted. The OOM killer (`kernel/include/kernel/oom.h`)
   must end the VICTIM, the biggest, and let the asker finish and verify
   its pattern -- with init and the compositor the same pids afterwards,
   `meminfo --audit` clean and the frames back. **THE CONTROL IS THE
@@ -643,7 +645,12 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
   children and their parent must return every frame, which is the
   refcount's own balance check. The non-GUI control must stay flat -- if it drifts,
   the fault is in ordinary teardown or in the harness, not in the
-  borrowed-mapping path. Run it after touching `vmm.c`'s mapping or
+  borrowed-mapping path. **A LEAK COSTS EVERY CYCLE**, so the cycles
+  after the first together must balance; what a first one loses is
+  one-time cost. The count is the free frames, the image cache's and the
+  kernel heap's, once the desktop has stopped taking memory; what the
+  heap HOLDS, less the disk cache in it, is a balance of its own, which
+  found a killed program's list of mappings left behind. Run it after touching `vmm.c`'s mapping or
   teardown paths, or after adding any mapping of memory a process does
   not own.
 - **`stdin_test.py`** -- blocking stdin (fd 0) and the standalone ring-3
@@ -3216,7 +3223,7 @@ report is ON only after `enter_gui()`").
   blk_ata_init();` was invisible to all of them while it made a
   machine's second drive not exist.
 
-  Ten checks: both disks enumerated and named, `root=` overriding the
+  Its checks: both disks enumerated and named, `root=` overriding the
   driver precedence, the OTHER disk's partitions named too, exactly one
   device marked as the root, a named device resolving where an unknown
   one is refused by name, and an unknown `root=` reporting what it does
@@ -3224,16 +3231,12 @@ report is ON only after `enter_gui()`").
   restored, which reddens six of them and whose detail shows the
   bug outright -- `have ahci0` and no `ata0` at all.
 
-  **IT IS ALSO THE ONLY GUEST WITH SOMEWHERE SAFE TO WRECK A VOLUME.**
-  TFS3's post-commit journal KTEST ends with the volume read-only
-  until something replays it, which on the root would fail every test
-  after it -- so that test skips unless a second TFS3 mount exists,
-  and this tool mounts one at `/mnt2` and runs `ktest fs` there. Three
-  of the ten checks are that: the second volume really mounts (it
-  could not, when every backend declared `max_mounts = 1`), the suite
-  runs with nothing skipped, and what went read-only was `/mnt2` and
-  not `/`. It `fsck repair`s first, as `ktest_run.py` does, or the
-  blocks a killed boot leaked fail four unrelated fsck assertions.
+  The other disk's volume is then mounted at `/mnt2` and `ktest fs` runs
+  beside it, so a KTEST that takes "the first mount" for the only one
+  fails here. As `ktest_run.py` does, it first waits for the boot to
+  finish, stops the desktop and logd, and repairs the volume: a service
+  still starting takes the disk failures the KTESTs inject for
+  themselves.
 
   It builds its own boot image per phase (`make iso KCMDLINE=...`, then
   a copy), so **it rewrites `disk.img`'s GRUB line** and puts it back at

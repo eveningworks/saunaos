@@ -36,17 +36,13 @@ window chrome, when you want more than the single fixed sequence
 same reason `damage_sweep.py` isn't: `gui damage verify on` renders
 every frame twice and the walk takes minutes.
 
--j DEFAULTS TO 1 FOR A REASON
------------------------------
-Parallelism here costs more than CPU. Each slot boots its own guest and
-each guest wants its own copy of disk.img, and both of those get worse
-faster than the seed count suggests -- at -j 4, four guests booting at
-once are slow enough that two of them missed their QMP connect entirely
-on the run this paragraph was written from. That is now reported as
-ERROR rather than swallowed (see run_seed), but it still means a high
--j buys less than it looks like it does.
+-j DEFAULTS TO 1
+----------------
+Each slot boots its own guest with its own copy of disk.img, so a high -j
+costs more than CPU. A sweep that could not finish is an ERROR, never a
+pass (see run_seed).
 
-What is NOT a reason any more: a `resize-shrink Notepad` violation that
+NOT a reason: a `resize-shrink Notepad` violation that
 `--seeds 4 6 --random 20 -j 2` was recorded as producing while -j 1 was
 clean. It did not reproduce in six attempts -- four at -j 2 idle, and
 one each at -j 1 and -j 2 under fourteen busy-looping host cores --
@@ -73,6 +69,7 @@ RUNNER = {
 import argparse
 import concurrent.futures
 import os
+import queue
 import shutil
 import subprocess
 import sys
@@ -198,15 +195,23 @@ def main():
     print(f"damage_hunt: {len(args.seeds)} seeds x {args.random} random interactions, "
           f"{args.j} at a time")
 
-    results = []
+    # A SLOT IS TAKEN WHEN A SEED STARTS AND GIVEN BACK WHEN ITS VM HAS
+    # STOPPED: handed out by position in the batch, the next seed got the
+    # slot of one still running (another had finished first) and took its
+    # guest away.
+    free = queue.SimpleQueue()
+    for slot in range(args.j):
+        free.put(slot)
+
+    def one(seed):
+        slot = free.get()
+        try:
+            return run_seed(seed, slot, args.random, args.logs)
+        finally:
+            free.put(slot)
+
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.j) as pool:
-        futures = {}
-        for i, seed in enumerate(args.seeds):
-            # Slot is the position in the batch modulo the parallelism,
-            # so slots are reused only after their VM has been stopped.
-            futures[pool.submit(run_seed, seed, i % args.j, args.random, args.logs)] = seed
-        for fut in concurrent.futures.as_completed(futures):
-            results.append(fut.result())
+        results = list(pool.map(one, args.seeds))
 
     print()
     failed = errored = 0

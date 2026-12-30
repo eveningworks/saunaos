@@ -2950,6 +2950,7 @@ static volatile int g_ord_fail_nth = -1;     // ...or before ONE fails, and the 
 // device cache would lose it; two blocks' writes are stamped with the
 // sequence number, and with the last flush before them.
 static volatile int g_ord_fail_clear, g_ord_drop_clear;
+static volatile int g_ord_fail_apply;   // 1: the first write after a committed header fails
 static volatile uint64_t g_ord_watch[2] = { ~0ull, ~0ull };
 static volatile uint32_t g_ord_wseq[2], g_ord_wflush[2];
 // While g_ord_log is set, each block's FIRST write since g_ord_first was
@@ -2962,8 +2963,10 @@ static int ord_write(const struct block_device *self, uint64_t lba, int n, const
     g_ord_seq++;
     for (uint64_t blk = lba / T3_SPB; g_ord_log && blk < (lba + (uint64_t)n + T3_SPB - 1) / T3_SPB && blk < ORD_BLOCKS; blk++)
         if (!g_ord_first[blk]) g_ord_first[blk] = g_ord_seq;
+    if (g_ord_fail_apply == 2) { g_ord_fail_apply = 0; return 0; }
     if (lba == (uint64_t)T3_JH_BLOCK * T3_SPB) {
         int clear = ((const uint8_t *)b)[4] == 0;
+        if (!clear && g_ord_fail_apply) g_ord_fail_apply = 2;
         if (clear && g_ord_fail_clear) { g_ord_fail_clear = 0; return 0; }
         if (clear && g_ord_drop_clear) { g_ord_drop_clear = 0; g_ord_hdr = g_ord_seq; return 1; }
         g_ord_hdr = g_ord_seq;
@@ -3066,6 +3069,48 @@ KTEST("tfs3", "one failed flush rolls the commit back, stops the volume, and fai
     KTEST_ASSERT(ro);         // ...and stopped, though the retry's flush would succeed
     KTEST_ASSERT(!synced);
     KTEST_ASSERT(!again);
+}
+
+// PAST THE COMMIT POINT THERE IS NO ROLLING BACK: the header is on the media
+// and WILL be replayed, so an undo would free blocks a replayed inode names.
+// The volume stops instead, and the next mount finishes the job. BOTH WAYS TO
+// FAIL THERE: any failed flush stops a volume by another road too
+// (stop_if_lost()), so only a failed TARGET write shows that this one does.
+KTEST("tfs3", "a committed transaction that cannot be applied stops the writes, and replay lands it") {
+    for (int by_write = 0; by_write < 2; by_write++) {
+        struct t3_state *sbi = join_mount_on(&SEQ_DEV);
+        if (!sbi) { join_unmount(); KTEST_SKIP("could not mount a 4 MiB volume"); }
+        int was_strict = storage_sync_strict(), was_batched = storage_sync_batched();
+        storage_config_set_mode_for_test(1, 0);
+        if (by_write) g_ord_fail_apply = 1;
+        else g_ord_fail_nth = 2;   // a create's barriers 0 and 1 hold, 2 does not
+        int made = fs_touch(JOIN_POINT "/a");
+        int reached = by_write ? g_ord_fail_apply == 0 : g_ord_fail_nth == -1;
+        g_ord_fail_nth = -1;
+        g_ord_fail_apply = 0;
+        int committed = g_vol[0][(uint64_t)T3_JH_BLOCK * T3_BLOCK + 4] == 1;
+        int refused = !fs_touch(JOIN_POINT "/b") && fs_write_range(JOIN_POINT "/b", 0, "no", 2) == 0;
+        const struct mount *m = join_m();
+        int shown = m && (m->flags & MNT_RDONLY);   // where a person can see it
+        const char *why = 0;
+        int up = mount_remove(JOIN_POINT, &why) && mount_add(&SEQ_DEV, "tfs3", JOIN_POINT, 0, 0, &why);
+        int landed = up && fs_exists(JOIN_POINT "/a") && !fs_exists(JOIN_POINT "/b");
+        int writable = up && fs_touch(JOIN_POINT "/c");
+        struct fs_check_result r;
+        k_memset(&r, 0, sizeof r);
+        int checked = up && fs_check_at(JOIN_POINT, 0, &r) == 0;
+        storage_config_set_mode_for_test(was_strict, was_batched);
+        join_unmount();
+
+        KTEST_ASSERT(reached && committed);   // ...so it failed on the far side
+        KTEST_ASSERT(!made);
+        KTEST_ASSERT(refused);
+        KTEST_ASSERT(shown);
+        KTEST_ASSERT(landed && writable);
+        KTEST_ASSERT(checked);
+        KTEST_ASSERT_EQ(r.dir_errors, 0u);
+        KTEST_ASSERT_EQ(r.leaked, 0u);
+    }
 }
 
 KTEST("tfs3", "a commit that aborts re-arms the writeback timer") {

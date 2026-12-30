@@ -50,9 +50,6 @@ before writing a rate here, and before believing an old one.
 - [ ] **`audio_test.py --card hda` FAILS A TIMING CHECK NOW AND THEN, A DIFFERENT ONE EACH TIME** (2 in 5 on 2026-11-02, 1 in 2 on 2026-11-17, worse beside other guests; 48/48 alone) -- details in test-flakes-details.md
 - [ ] **`tracefollow_test`'s `FOLLOWED: the spawned grandchild's open() is in the ring` FAILED ON THE DEVELOPMENT LAPTOP, 1 PREFLIGHT IN 3 (2026-12-21)** -- details in test-flakes-details.md
 - [ ] **`sleep_test`'s deadline checks FAIL NOW AND THEN under TCG WHERE THE HOST'S IDLE STATES CANNOT BE HELD** (a Claude Code cloud container: no `/dev/cpu_dma_latency`) -- details in test-flakes-details.md
-- [ ] **`filemanager_test`'s "a desktop icon dragged into a pane moves the file there" FAILS EVERY RUN, AND THE DRAG WORKS** (2026-12-30, 3 of 3; its eight other reds were stale and are fixed) -- details in test-flakes-details.md
-- [ ] **`live_boot_test.py`'s FIRST PHASE GETS EMPTY ANSWERS TO ITS FIRST CONSOLE COMMANDS** (`sh df`, `sh ls`; 3 in 3 on 2026-08-27; PRE-EXISTING; cause never established) -- details in test-flakes-details.md
-- [ ] `damage_hunt.py -j 4` loses VM SLOT 0 every run
 
 ## Seen once, cause never established
 
@@ -62,12 +59,8 @@ before writing a rate here, and before believing an old one.
 
 - [ ] **UNDER `gui_regress.py --kvm`, `desktop_entries_test` AND `fm_progress_test` FAIL EVERY RUN: THEIR FIXTURES ARE SIZED FOR TCG'S SPEED** (2026-11-25, 3 runs in 3 at 9640fcea and after, the tree before stage C included; both pass under TCG) -- details in test-flakes-details.md
 - [ ] **`w16probe.exe` DOES NOT FINISH ON THE 3.11 REFERENCE VM** (2026-11-02) -- details in test-flakes-details.md
-- [ ] **`frame_balance.py` FAILS: THE FIRST CYCLE OF EVERY SCENARIO KEEPS FRAMES (62 for fork, 92 for a GUI exit on 2026-12-30), AND EVERY LATER ONE BALANCES TO +0** -- details in test-flakes-details.md
 - [ ] **`installer_test.py`'s `a USB stick is mounted under /media in the live session` FAILED 1 RUN IN 10** (2026-11-24 at 840f45b6+) -- details in test-flakes-details.md
 - [ ] **IN A CLAUDE CODE CLOUD CONTAINER FIVE CHECKS FAIL THAT THE DEV BOX PASSES** (2026-10-23; `browser_test`, `fm_bigdir_test`, `usb_test`'s leases, `sleep_test`, two tick-timed KTESTs) -- details in test-flakes-details.md
-- [ ] **`tools/tests/sweep/install_test.py` fails every check of its `disk` medium, and it LEAKS the guests it starts** -- details in test-flakes-details.md
-- [ ] **`multidisk_test`'s "the journal's post-commit KTEST RAN here, and passed" FAILS EVERY RUN** (2026-10-21 and 2026-12-30, the two sweeps there have been) -- details in test-flakes-details.md
 - [ ] **`desktop_entries_test`'S "NO FRAME WAS SLOW IN 'desktop_entries'" FAILED 4 TIMES IN ~280 RUNS** (last 2026-12-30, 80 ms with a dozen guests up) -- details in test-flakes-details.md
 - [ ] **`w16_gui_test`: ONE OF THREE CHECKS THAT CLICK OR TYPE FAILS IN ABOUT 1 RUN IN 30** (OK saves D:, Open the trace, Delta > Shorten; none since 2026-12-27) -- details in test-flakes-details.md
 - [ ] **`dos16_hostcheck.py`'s "voodoo drawn on its own thread" RUNS OUT ITS 5 s ON A BUSY HOST** (2026-12-26: 3 of 1000 runs on 7846a3cc9, 16-40 side by side; 0 of 40 alone; cause NOT established) -- details in test-flakes-details.md
-- [ ] **`rename_migrate_test` AND `oom_test` WERE RED ON 2026-12-30 AND HAVE NOT BEEN READ** (1 of 1 and 2 of 2) -- details in test-flakes-details.md
