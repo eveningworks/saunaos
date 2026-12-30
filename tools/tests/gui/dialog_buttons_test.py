@@ -81,21 +81,7 @@ def settings(dbg, page, widget):
     return poll(lambda: next((n for n in widget if n in dbg.widgets(SETTINGS)), None), 15, 0.3)
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    port_guard.add_instance_args(ap)
-    ap.add_argument("--in-gui", action="store_true")
-    ap.add_argument("--tmp", help="keep the screenshots here")
-    args = ap.parse_args()
-    port_guard.resolve_instance(args, "dialog_buttons_test")
-    tmp = args.tmp or tempfile.mkdtemp(prefix="dlgbuttons.")
-    qmp = QMPSession(port=args.qmp_port)
-    if not args.in_gui:
-        enter_gui(qmp, args.sock)
-    dbg = DebugConsole(args.sock)
-    res = Results()
-
-    dbg.send("sh config set system.ntp off")
+def dialogs(dbg, qmp, res, tmp):
     for page, widget, title, prefix, names in (
             ("login.autologin", ("users_add",), "Add account", "settings.users", ("users_add_ok", "users_add_cancel")),
             ("login.autologin", ("users_set", "users_change"), None, "settings.users", ("users_ok", "users_cancel")),
@@ -123,6 +109,28 @@ def main():
     dialog(dbg, qmp, res, tmp, "Runtime test needs a file", "needdll", ("needdll_choose", "needdll_cancel"), "needdll_cancel",
            lambda: dbg.send("gui spawn /bin/w16 /usr/share/w16/needsvb.exe"))
 
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    port_guard.add_instance_args(ap)
+    ap.add_argument("--in-gui", action="store_true")
+    ap.add_argument("--tmp", help="keep the screenshots here")
+    args = ap.parse_args()
+    port_guard.resolve_instance(args, "dialog_buttons_test")
+    tmp = args.tmp or tempfile.mkdtemp(prefix="dlgbuttons.")
+    qmp = QMPSession(port=args.qmp_port)
+    if not args.in_gui:
+        enter_gui(qmp, args.sock)
+    dbg = DebugConsole(args.sock)
+    res = Results()
+
+    # Change... is greyed while network time is on: off for the run, and back whatever happens.
+    ntp = "on" if (dbg.send("sh config get system.ntp") or "").split()[:1] == ["on"] else "off"
+    dbg.send("sh config set system.ntp off")
+    try:
+        dialogs(dbg, qmp, res, tmp)
+    finally:
+        dbg.send(f"sh config set system.ntp {ntp}")
     return res.finish("dialog_buttons_test")
 
 
