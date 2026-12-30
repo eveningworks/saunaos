@@ -47,6 +47,33 @@ KTEST("edid", "without a name descriptor the longest 0xFE text is the name") {
     KTEST_ASSERT(k_strcmp(e.name, "LP156WF6") == 0);
 }
 
+KTEST("edid", "the range limits are read, with 1.4's offsets, and are 0 without the descriptor") {
+    uint8_t b[EDID_BLOCK];
+    struct display_edid e;
+    KTEST_ASSERT_EQ(edid_parse(PANEL, EDID_BLOCK, &e), 1);
+    KTEST_ASSERT_EQ(e.max_vhz, 0);
+    KTEST_ASSERT_EQ(e.max_hkhz, 0);
+    // A 15" CRT's: 50-120 Hz, 30-54 kHz, 80 MHz, in the unused descriptor 3.
+    static const uint8_t RANGE[7] = { 0xFD, 0, 50, 120, 30, 54, 8 };
+    k_memcpy(b, PANEL, EDID_BLOCK);
+    uint8_t *d = b + 90, sum = 0;
+    k_memcpy(d + 3, RANGE, sizeof RANGE);
+    for (int i = 0; i < EDID_BLOCK - 1; i++) sum = (uint8_t)(sum + b[i]);
+    b[127] = (uint8_t)-sum;
+    KTEST_ASSERT_EQ(edid_parse(b, EDID_BLOCK, &e), 1);
+    KTEST_ASSERT_EQ(e.min_vhz, 50);
+    KTEST_ASSERT_EQ(e.max_vhz, 120);
+    KTEST_ASSERT_EQ(e.min_hkhz, 30);
+    KTEST_ASSERT_EQ(e.max_hkhz, 54);
+    KTEST_ASSERT_EQ(e.max_pixel_mhz, 80);
+    d[4] = 0x2;                               // +255 on the highest refresh alone
+    b[127] = (uint8_t)(b[127] - 2);
+    KTEST_ASSERT_EQ(edid_parse(b, EDID_BLOCK, &e), 1);
+    KTEST_ASSERT_EQ(e.max_vhz, 375);
+    KTEST_ASSERT_EQ(e.min_vhz, 50);
+    KTEST_ASSERT_EQ(e.max_hkhz, 54);
+}
+
 KTEST("edid", "the detailed timing unpacks every nibble") {
     struct display_edid e;
     KTEST_ASSERT_EQ(edid_parse(PANEL, EDID_BLOCK, &e), 1);

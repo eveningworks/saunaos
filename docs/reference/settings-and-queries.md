@@ -69,6 +69,12 @@ on gen8 the eDP panel's, on gen9 the HDMI port's (`link` there cycles
 the DDI buffer, `native` the PLL too);
 `off` does nothing, and the value always reads back as `off`.
 
+`kernel.nvidia_read` logs what an NVIDIA GM20x card's firmware left on the
+screen (`nvidia_readout.c`; read it with `dmesg`): `state` the timing, the
+measured refresh rate and the outputs, by reads alone; `monitor` the
+DisplayPort adapter's DPCD and the monitor's EDID with its sync limits.
+Neither touches the picture.
+
 `kernel.crash` is the destructive one: `config set kernel.crash gp-fault`
 panics the machine the named way -- Linux's sysrq `c` -- with the kinds
 the Crash Test app lists (`kernel/core/crashtest.c`), and is refused,

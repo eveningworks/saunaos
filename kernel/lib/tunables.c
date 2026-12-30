@@ -41,6 +41,7 @@
 #include "sound.h"        // hda_diag_tone() -- kernel.hda_tone
 #include "usb.h"          // usb_diag_reset_port() -- kernel.usb.reset
 #include "intel_display.h" // intel_display_pipe_cycle()/_link_retrain() -- kernel.intel_cycle
+#include "nvidia_readout.h" // kernel.nvidia_read
 #include "crashtest.h"     // crash_trigger() -- kernel.crash
 #include "panic_store.h"   // panic_store_clear() -- kernel.panic_record
 #include "block_cache.h"   // bcache_drop() -- kernel.drop_caches
@@ -964,6 +965,45 @@ static const struct setting intel_cycle_setting = {
     .unavailable = intel_cycle_unavailable,
 };
 
+// ---- kernel.nvidia_read -----------------------------------------------
+//
+// Write-only: logs what an NVIDIA card's firmware left on the screen
+// (nvidia_readout.h) -- `state` by reads alone, `monitor` by asking the
+// monitor over the DisplayPort side channel. Reads back as "off".
+
+static void nvidia_read_get(char *out, uint32_t cap) { k_strlcpy(out, "off", cap); }
+
+static int nvidia_read_choice(int index, char *out, uint32_t cap) {
+    static const char *const names[] = { "off", "state", "monitor" };
+    if (index < 0 || index > 2) return 0;
+    k_strlcpy(out, names[index], cap);
+    return 1;
+}
+
+static const char *nvidia_read_unavailable(void) {
+    return nvidia_readout_present() ? 0 : "This machine has no NVIDIA display card.";
+}
+
+static int nvidia_read_apply(const char *value) {
+    if (k_strcmp(value, "off") == 0) return SETTING_SAVED;
+    if (k_strcmp(value, "state") == 0) return nvidia_readout_state() ? SETTING_SAVED : SETTING_INVALID;
+    if (k_strcmp(value, "monitor") == 0) return nvidia_readout_monitor() ? SETTING_SAVED : SETTING_INVALID;
+    return SETTING_INVALID;
+}
+
+static const struct setting nvidia_read_setting = {
+    .name = "nvidia_read",
+    .label = "NVIDIA display readout (diagnostic)",
+    .type = SETTING_TYPE_ENUM,
+    .file = CONFIG_PATH_RUNTIME,
+    .category = TUNABLE_CATEGORY,
+    .group = "Display",
+    .choice = nvidia_read_choice,
+    .get = nvidia_read_get,
+    .apply = nvidia_read_apply,
+    .unavailable = nvidia_read_unavailable,
+};
+
 // ---- kernel.crash ----------------------------------------------------
 //
 // Write-only: panics the machine the named way -- Linux's sysrq `c`,
@@ -1077,6 +1117,7 @@ void tunables_register(void) {
     setting_register(&crash_setting);
     setting_register(&panic_record_setting);
     setting_register(&intel_cycle_setting);
+    setting_register(&nvidia_read_setting);
     setting_register(&heap_debug_setting);
     setting_register(&oom_alloc_setting);
     setting_register(&dma32_reserve_setting);

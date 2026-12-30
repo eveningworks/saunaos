@@ -112,6 +112,14 @@ int edid_parse(const uint8_t *b, int len, struct display_edid *out) {
             parse_dtd(d, &e.timing[e.timing_count++]);
         } else if (d[3] == 0xFC && !e.name[0]) {
             copy_text(d, e.name, EDID_NAME_MAX);
+        } else if (d[3] == 0xFD) {
+            // Byte 4 (EDID 1.4) adds 255 to a rate that outgrew its byte.
+            uint8_t up = e.version == 1 && e.revision >= 4 ? d[4] : 0;
+            e.min_vhz  = (uint16_t)(d[5] + ((up & 3) == 3 ? 255 : 0));
+            e.max_vhz  = (uint16_t)(d[6] + ((up & 2) ? 255 : 0));
+            e.min_hkhz = (uint16_t)(d[7] + (((up >> 2) & 3) == 3 ? 255 : 0));
+            e.max_hkhz = (uint16_t)(d[8] + ((up & 8) ? 255 : 0));
+            e.max_pixel_mhz = (uint16_t)(d[9] * 10);
         } else if (d[3] == 0xFE) {
             char t[EDID_NAME_MAX];
             copy_text(d, t, EDID_NAME_MAX);

@@ -50,6 +50,9 @@ struct display_edid {
     uint8_t  digital;
     uint16_t width_cm, height_cm;
     char     name[EDID_NAME_MAX];   // the monitor-name descriptor, or ""
+    // The range-limits descriptor: what the monitor can sync to. 0 when
+    // it has none. A CRT can be harmed past these.
+    uint16_t min_vhz, max_vhz, min_hkhz, max_hkhz, max_pixel_mhz;
     int      timing_count;          // detailed timings found, 0..4
     struct edid_timing timing[4];   // [0] is the preferred one
     int      mode_count;            // established, standard, then CEA, as listed

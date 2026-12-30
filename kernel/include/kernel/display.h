@@ -298,6 +298,8 @@ int display_ladder_mode(int index, int *out_w, int *out_h);
 // milestone. The preferred timing is timing[0].
 struct display_edid;
 const struct display_edid *display_edid(void);
+// One parsed EDID in the log: its modes, timings and sync limits.
+void display_log_edid(const struct display_edid *e);
 
 // The scaling policy (enum display_scaling), kept by the display layer
 // so a driver's set_mode can read it and a setting can store it before

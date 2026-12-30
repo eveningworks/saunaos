@@ -67,6 +67,35 @@ static int g_have_edid;
 
 const struct display_edid *display_edid(void) { return g_have_edid ? &g_edid : 0; }
 
+void display_log_edid(const struct display_edid *e) {
+    // The listed modes, one line: what a driver could set for real.
+    char ml[200];
+    struct k_text mt;
+    K_TEXT_OVER(&mt, ml);
+    for (int i = 0; i < e->mode_count && mt.len < sizeof ml - 16; i++)
+        k_append(&mt, " %ux%u@%u", e->mode[i].w, e->mode[i].h, e->mode[i].hz);
+    klog_printf("display: EDID lists%s%s (%u extension block(s))\n",
+                mt.len ? "" : " no modes", ml, e->extensions);
+    klog_printf("display: EDID %s %04x \"%s\" %s %ux%u cm, %d detailed timing(s)\n",
+                e->vendor, e->product, e->name,
+                e->digital ? "digital" : "analog",
+                e->width_cm, e->height_cm, e->timing_count);
+    for (int i = 0; i < e->timing_count; i++) {
+        const struct edid_timing *t = &e->timing[i];
+        uint32_t mhz = edid_refresh_mhz(t);
+        klog_printf("display: timing %d: %ux%u%s @ %u.%02u Hz, %u.%02u MHz, h %u %u %u %u v %u %u %u %u%s%s\n",
+                    i, t->hactive, t->vactive, t->interlaced ? "i" : "",
+                    mhz / 1000, (mhz % 1000) / 10,
+                    t->pixel_khz / 1000, (t->pixel_khz % 1000) / 10,
+                    t->hactive, t->hsync_off, t->hsync_w, t->hblank,
+                    t->vactive, t->vsync_off, t->vsync_w, t->vblank,
+                    t->hsync_pos ? " +hsync" : " -hsync", t->vsync_pos ? " +vsync" : " -vsync");
+    }
+    if (e->max_vhz)
+        klog_printf("display: monitor limits: %u-%u Hz, %u-%u kHz lines, %u MHz pixel clock\n",
+                    e->min_vhz, e->max_vhz, e->min_hkhz, e->max_hkhz, e->max_pixel_mhz);
+}
+
 // The EDID is a FACT about the monitor, so it is read here once and
 // logged in the display layer's voice, whichever driver fetched the
 // bytes. A block that fails to parse is logged as such -- a panel
@@ -86,29 +115,7 @@ static void read_edid(const struct display_driver *d) {
         return;
     }
     g_have_edid = 1;
-    // The listed modes, one line: what a driver could set for real.
-    char ml[200];
-    struct k_text mt;
-    K_TEXT_OVER(&mt, ml);
-    for (int i = 0; i < g_edid.mode_count && mt.len < sizeof ml - 16; i++)
-        k_append(&mt, " %ux%u@%u", g_edid.mode[i].w, g_edid.mode[i].h, g_edid.mode[i].hz);
-    klog_printf("display: EDID lists%s%s (%u extension block(s))\n",
-                mt.len ? "" : " no modes", ml, g_edid.extensions);
-    klog_printf("display: EDID %s %04x \"%s\" %s %ux%u cm, %d detailed timing(s)\n",
-                g_edid.vendor, g_edid.product, g_edid.name,
-                g_edid.digital ? "digital" : "analog",
-                g_edid.width_cm, g_edid.height_cm, g_edid.timing_count);
-    for (int i = 0; i < g_edid.timing_count; i++) {
-        const struct edid_timing *t = &g_edid.timing[i];
-        uint32_t mhz = edid_refresh_mhz(t);
-        klog_printf("display: timing %d: %ux%u%s @ %u.%02u Hz, %u.%02u MHz, h %u %u %u %u v %u %u %u %u%s%s\n",
-                    i, t->hactive, t->vactive, t->interlaced ? "i" : "",
-                    mhz / 1000, (mhz % 1000) / 10,
-                    t->pixel_khz / 1000, (t->pixel_khz % 1000) / 10,
-                    t->hactive, t->hsync_off, t->hsync_w, t->hblank,
-                    t->vactive, t->vsync_off, t->vsync_w, t->vblank,
-                    t->hsync_pos ? " +hsync" : " -hsync", t->vsync_pos ? " +vsync" : " -vsync");
-    }
+    display_log_edid(&g_edid);
 }
 
 // THE CARD THE ACTIVE DRIVER DRIVES, marked as its own on the bus: the

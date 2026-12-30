@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 47 | 89 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 11 |
 | [Storage](#storage) | 98 | 88 |
-| [The GUI](#the-gui) | 278 | 476 |
+| [The GUI](#the-gui) | 279 | 476 |
 | [Hardware](#hardware) | 132 | 212 |
 | [Tooling and docs](#tooling-and-docs) | 60 | 114 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **719** | **1218** |
+| **Total** | **720** | **1218** |
 <!-- END at-a-glance -->
 
 
@@ -918,12 +918,13 @@ The desktop is in ring 3 already. These are what it still lacks.
 *1 done -- [roadmap-done.md](roadmap-done.md#w16-dos-and-retro-launcher-on-linux)*
 
 ### A retro games PC on a CRT
-**Status (2026-12-30; `crt:`):** nothing shipped yet. Next: which output of the i7-6700 PC the CRT gets a picture from (a trial with no code), then the first test picture.
+**Status (2026-12-30; `crt:`):** last shipped: the GTX 970's screen timing and the monitor's limits, read on demand (`kernel.nvidia_read`). Next: which card to set modes on, the GTX 970 or the Intel graphics, then the first test picture.
 
 **Needs:** the i7-6700 PC and a 15" CRT (1024x768 at most). A PC that starts in Retro Launcher and shows each DOS game in the game's own video mode. The screen modes come first: they are what may turn out not to work.
 
 - [ ] CRT: the i7-6700's own graphics (Skylake) in the Intel driver, with 640x400 at 70 Hz as a first test picture
 - [ ] CRT: mode changes on the motherboard's VGA port -- probably DisplayPort to a converter chip, where gen9 only sets HDMI and DVI
+- [ ] CRT: mode changes on the GTX 970 (GM204) through its core display channel, nouveau's way -- instead of the two above, or after them
 - [ ] CRT: the standard VGA and VESA timings at 70-75 Hz, offered only inside the limits the monitor reports
 - [ ] CRT: a full-screen DOS or Windows 3.x game shown in its own video mode, a new mode followed once it has settled
 - [ ] CRT: the emulated VGA's retrace follows the monitor's, so each of a game's pictures is shown exactly once

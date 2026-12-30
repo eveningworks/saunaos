@@ -197,12 +197,18 @@ i7-6700 PC (MSI B150M Mortar, GTX 970), for DOS games. A CRT shows any mode
 within its limits natively, where a flat panel scales; MAME's Switchres does
 the same for arcade games.
 
-**Which output.** Nothing here has been tried on the PC yet:
+**The monitor** (its EDID, read 2026-12-30): a Compaq S510, 28x21 cm, 50-120 Hz,
+30-61 kHz lines, 80 MHz at most; it prefers 800x600 at 85 Hz. All of the modes
+in the table below fit, 1024x768 at 75 Hz (60.0 kHz, 78.75 MHz) with little to
+spare.
 
-- **GTX 970**: SaunaOS cannot set a mode on an NVIDIA card (`vesafb`), so the
-  CRT gets the one the firmware chose, probably 1024x768 at 60 Hz. The
-  maintainer has an active DP-to-VGA adapter; a passive one fits only a DVI-I
-  port. The fallback, at one fixed size.
+**Which output.** The first was tried 2026-12-30, the others not yet:
+
+- **GTX 970**, through the maintainer's active DP-to-VGA adapter: a steady
+  800x600 at 85 Hz, the firmware's choice. SaunaOS cannot set a mode on an
+  NVIDIA card (`vesafb`), and neither did GRUB there: a trial of 1024x768 came
+  up at 800x600, "boot loader set no mode" (the BIOS runs with CSM on; its
+  WHQL mode is untried).
 - **The motherboard's VGA port**: MSI lists VGA, HDMI and DVI-D for the board
   (the Arctic version has no VGA). The way to try first: no adapter, and
   DisplayPort has no lower limit on the pixel clock. The BIOS has to start on
@@ -225,6 +231,22 @@ the AUX channel, the link's M/N values and the training to start from. If the
 link can stay up, a new mode is the transcoder's timing and M/N alone.
 "Intel modesetting: external outputs on DDI B-D" in the Hardware section is
 the general form of this.
+
+### CRT: mode changes on the GTX 970 (GM204) through its core display channel, nouveau's way -- instead of the two above, or after them
+
+nouveau sets modes on a GM20x without NVIDIA's signed firmware, which only its
+2D and 3D engines need. Its files are MIT, so they may be adapted. The video
+BIOS is no shortcut: Linux's uvesafb found that many NVIDIA ones ignore the
+refresh rate asked for.
+
+Read on the card (`nvidia_readout.c`, 2026-12-30): head 0 drives SOR 1 as
+DisplayPort, two lanes at 1.62 Gb/s, into a VGA adapter on AUX 1. That link
+carries about 108 MHz of 24-bit pixels, more than the monitor takes, so a mode
+change may leave the link alone and set only the head's timing and clock. Not
+proven. What it needs: the core channel (a push buffer in memory), its
+supervisor interrupts, the pixel clock's PLL, and the video BIOS's output
+scripts. The AUX pins are powered down by the firmware and have to be switched
+on around a request.
 
 ### CRT: the standard VGA and VESA timings at 70-75 Hz, offered only inside the limits the monitor reports
 

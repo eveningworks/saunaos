@@ -649,6 +649,31 @@ calculations are adapted from it: an HDMI clock's PLL dividers
   FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
   DEALINGS IN THE SOFTWARE.
 
+The NVIDIA display readout, kernel/drivers/display/nvidia_readout.c, is
+SaunaOS's own under the MIT License above, written against Linux's nouveau
+driver, whose files used are under the MIT License too. The order of a
+DisplayPort AUX transaction is adapted from its auxgm200.c. Their notice:
+
+  Copyright 2012, 2015 Red Hat Inc.
+
+  Permission is hereby granted, free of charge, to any person obtaining a
+  copy of this software and associated documentation files (the "Software"),
+  to deal in the Software without restriction, including without limitation
+  the rights to use, copy, modify, merge, publish, distribute, sublicense,
+  and/or sell copies of the Software, and to permit persons to whom the
+  Software is furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in
+  all copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+  THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+  FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+  DEALINGS IN THE SOFTWARE.
+
 The JPEG and MPEG-1 codecs, userland/libs/media/uimg_jpeg.c, uimg_jpeg_enc.c
 and uvid_mpeg1.c, are SaunaOS's own under the MIT License above, except three
 parts adapted from the Independent JPEG Group's libjpeg: the forward DCT
