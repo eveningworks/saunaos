@@ -20,10 +20,10 @@ extern "C" {
 
 struct uui_nameask {
     struct uapp_window *win;
-    struct uui_label caption, err, gap;
+    struct uui_label caption, err;
     struct uui_textbox field;
     struct uui_button ok, cancel;
-    struct uui_item items[4], btns[3];
+    struct uui_item items[4], btns[2];
     struct uui_layout layout, btn_row;
     struct uui_focusable focus_items[3];
     struct uui_focus focus;

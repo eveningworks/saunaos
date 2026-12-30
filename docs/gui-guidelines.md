@@ -1036,7 +1036,9 @@ the parts a script can see; the rest is the person writing the app.
   gap from the window's left edge to the row's first control and from
   its last control to the right edge, read from a settled frame, agree
   within a pixel or two -- a screenshot that "looks fine" at thumbnail
-  size is how the lopsided box shipped.
+  size is how the lopsided box shipped. `row_gaps()` and `row_centred()`
+  (`tools/lib/pixel_probe.py`) measure it; `dialog_buttons_test.py` opens
+  the shared ones, and a new dialog is added there.
 - **Budget both axes.** A row sized to exactly `gfx_char_h()` has the
   glyph's own background painting over its border.
 - **One hit-test per control, shared by drawing and input.** The

@@ -22,10 +22,10 @@ static int g_left = -1;     // whole seconds shown, -1 before the first tick
 static int g_key_took;
 
 static char g_left_text[96];
-static struct uui_label g_l_title, g_l_text, g_l_left, g_spacer, g_gap;
+static struct uui_label g_l_title, g_l_text, g_l_left, g_gap;
 static struct uui_progress g_bar;
 static struct uui_button g_b_primary, g_b_other;
-static struct uui_item g_text_items[4], g_btn_items[3], g_root_items[3];
+static struct uui_item g_text_items[4], g_btn_items[2], g_root_items[3];
 static struct uui_layout g_text_l, g_btn_l, g_root_l;
 static struct uui_focusable g_focusables[2];
 static struct uui_focus g_focus;
@@ -109,7 +109,6 @@ static void build(void) {
     uui_label_init(&g_l_text, g_spec.text);
     uui_label_set_wrap(&g_l_text, 3);
     uui_label_init(&g_l_left, "");
-    uui_label_init(&g_spacer, "");
     uui_label_init(&g_gap, "");
     uui_progress_init(&g_bar);
     uui_progress_set(&g_bar, 1000);
@@ -126,7 +125,6 @@ static void build(void) {
     uui_button_set(&g_b_primary, g_spec.primary_label, ID_PRIMARY);
     uui_button_set_default(&g_b_primary, 1);
     int nb = 0, nf = 0;
-    g_btn_items[nb++] = (struct uui_item)UUI_ITEM(label, g_spacer, 0, .flags = UUI_FILL_W);
     if (g_spec.other_label) {
         uui_button_init(&g_b_other, 0, 0, 0, 0, g_spec.other_label, UUI_ROLE(control_bg), fg, ID_OTHER);
         g_btn_items[nb++] = (struct uui_item)UUI_ITEM(button, g_b_other, "other", .id = ID_OTHER);
@@ -138,7 +136,7 @@ static void build(void) {
 
     g_root_items[0] = (struct uui_item)UUI_ITEM(layout, g_text_l, 0, .flags = UUI_FILL_W);
     g_root_items[1] = (struct uui_item)UUI_ITEM(label, g_gap, 0, .flags = UUI_FILL_H);
-    g_root_items[2] = (struct uui_item)UUI_ITEM(layout, g_btn_l, 0, .flags = UUI_FILL_W);
+    g_root_items[2] = (struct uui_item)UUI_ITEM(layout, g_btn_l, 0, .flags = UUI_CENTER);
     g_root_l = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_root_items, .count = 3, .margin = 16, .gap = 14 };
     uui_focus_init(&g_focus, g_focusables, nf);
     uui_focus_set(&g_focus, 0);

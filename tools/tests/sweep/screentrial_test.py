@@ -53,6 +53,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 from harness import copy_disk, poll  # noqa: E402
 import install_grub  # noqa: E402
+from gui_debug import DebugConsole  # noqa: E402
+from pixel_probe import row_centred, row_gaps  # noqa: E402
 
 HERE = toolpath.TOOLS
 REPO = os.path.dirname(HERE)
@@ -163,6 +165,18 @@ def pixel(inst, x, y):
         return None
 
 
+def button_gaps(inst):
+    """The Display window's room left and right of its buttons, the lowest thing in it."""
+    from PIL import Image
+    with DebugConsole(os.path.join(REPO, f".vm.{inst}.serial")) as dbg:
+        dbg.settle()
+        win = dbg.window("Display")
+    path = os.path.join(tempfile.gettempdir(), f"screentrial_test.{inst}.png")
+    vm(inst, "shot", path)
+    c = win and win["content"]
+    return row_gaps(Image.open(path).convert("RGB"), c, c["y"] + c["h"] - 24) if c else None
+
+
 def reboot(inst):
     vm(inst, "exec", f"touch {MARK}")
     try:
@@ -174,12 +188,13 @@ def reboot(inst):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--instance", type=int, default=0)
+    ap.add_argument("--disk", default=os.path.join(REPO, "disk.img"), help="the image to copy")
     a = ap.parse_args()
     inst = a.instance
     r = Result()
     tmp = tempfile.mkdtemp(prefix="screentrial_test_")
     disk = os.path.join(tmp, "disk.img")
-    copy_disk(os.path.join(REPO, "disk.img"), disk)
+    copy_disk(a.disk, disk)
     try:
         print("screentrial_test: booting a QXL guest that will reboot")
         out = vm(inst, "--disk", disk, "--vga", "qxl", "--reboot", "start", timeout=300)
@@ -196,6 +211,8 @@ def main():
         reboot(inst)
         r.check("the next boot is 1024x768", wait_screen(inst, "1024x768"))
         r.check("and asks whether to keep it", wait_window(inst, "Display"))
+        got = button_gaps(inst)
+        r.check("its two buttons in the middle", row_centred(got), f"left and right {got}")
         gui(inst, "gui key 0x0a")   # Enter: Keep, the default
         time.sleep(2)
         out = vm(inst, "exec", "bootcfg resolution")

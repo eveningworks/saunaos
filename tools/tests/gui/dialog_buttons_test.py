@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""tools/tests/gui/dialog_buttons_test.py -- a dialog's row of only buttons is centred, by pixels.
+
+    python3 tools/lib/vm.py start        # or --disk a copy
+    python3 tools/tests/gui/dialog_buttons_test.py
+
+The rule is docs/gui-guidelines.md's "A DIALOG'S BUTTON ROW IS CENTRED". Ten dialogs built their row with a
+stretching label in front of the buttons, which pushes them to the right edge (2026-12-30). This opens
+Settings' Add account, password, Change date and time, Add a layout and Rename this computer, the name
+prompt (Hex Viewer's Go to offset) and w16's missing-DLL window. The other three are checked where a test
+already brings them up: users_page_test.py (Remove account), dos16_window_test.py (the shortcut sheet) and
+screentrial_test.py (the countdown).
+
+MEASURED ON THE SCREEN, not from the layout: along the row's middle, from the window's left edge to the first
+pixel that is not its ground, and from the last one to the right edge. The layout log only says how high the
+row is. A row that is drawn elsewhere, or not at all, fails.
+
+POSITIVE CONTROL: put `UUI_FILL_W` back for `UUI_CENTER` on set_clock.c's CD_BTN_ROW: its line goes red.
+"""
+
+RUNNER = {"name": "dlgbuttons", "covers": "a dialog's button row is centred: Settings', the name prompt, w16's"}
+
+import argparse
+import os
+import re
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib"))
+import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
+import port_guard  # noqa: E402
+from gui_debug import DebugConsole, enter_gui  # noqa: E402
+from harness import Results, poll  # noqa: E402
+from pixel_probe import row_centred, row_gaps  # noqa: E402
+from PIL import Image  # noqa: E402
+from qmp_test import QMPSession  # noqa: E402
+
+SETTINGS = "System Settings"
+
+
+def buttons(dbg, prefix, names, have):
+    """The named buttons' (x, y, w, h) in their dialog, from its layout log; None until all are there."""
+    for ln in dbg.logs(f"{prefix}: layout", clear=True):
+        m = re.search(r"layout ([\w.-]+) (-?\d+) (-?\d+) (\d+) (\d+)", ln)
+        if m:
+            have[m.group(1)] = tuple(int(v) for v in m.groups()[1:])
+    return [have[n] for n in names] if all(n in have for n in names) else None
+
+
+def dialog(dbg, qmp, res, tmp, title, prefix, names, cancel, opener):
+    """Open one with `opener`, measure its row, close it with its button `cancel`."""
+    dbg.logs(f"{prefix}: layout", clear=True)
+    opener()
+    have = {}
+    win = dbg.wait_window(title, 15)
+    row = win and poll(lambda: buttons(dbg, prefix, names, have), 8, 0.2)
+    if not res.check(f"'{title}' opens with its buttons", bool(row),
+                     f"windows {[w['title'] for w in dbg.windows()]}, controls {sorted(have)}"):
+        return
+    dbg.window_settled(title)
+    c = dbg.window(title)["content"]
+    png = os.path.join(tmp, re.sub(r"\W+", "_", title) + ".png")
+    qmp.screenshot(png)
+    im = Image.open(png).convert("RGB")
+    # A THIRD of the way down: clear of the rounded corners.
+    got = row_gaps(im, c, c["y"] + row[0][1] + row[0][3] // 3)
+    res.check(f"'{title}': as much room left of its buttons as right", row_centred(got),
+              f"left and right {got}")
+    print(f"        {title}: {got} in {c['w']} px, {png}")
+    x, y, w, h = have[cancel]
+    dbg.click(c["x"] + x + w // 2, c["y"] + y + h // 2)
+    res.check(f"'{title}': Cancel closes it", dbg.wait_gone(title))
+
+
+def settings(dbg, page, widget):
+    """Settings open on `page`, and `widget`'s name once it is laid out there (the first of several)."""
+    if dbg.window(SETTINGS):
+        dbg.close_window(SETTINGS)
+    dbg.send(f"gui spawn /bin/wm/system/settings {page}")
+    dbg.wait_window(SETTINGS)
+    return poll(lambda: next((n for n in widget if n in dbg.widgets(SETTINGS)), None), 15, 0.3)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    port_guard.add_instance_args(ap)
+    ap.add_argument("--in-gui", action="store_true")
+    ap.add_argument("--tmp", help="keep the screenshots here")
+    args = ap.parse_args()
+    port_guard.resolve_instance(args, "dialog_buttons_test")
+    tmp = args.tmp or tempfile.mkdtemp(prefix="dlgbuttons.")
+    qmp = QMPSession(port=args.qmp_port)
+    if not args.in_gui:
+        enter_gui(qmp, args.sock)
+    dbg = DebugConsole(args.sock)
+    res = Results()
+
+    dbg.send("sh config set system.ntp off")
+    for page, widget, title, prefix, names in (
+            ("login.autologin", ("users_add",), "Add account", "settings.users", ("users_add_ok", "users_add_cancel")),
+            ("login.autologin", ("users_set", "users_change"), None, "settings.users", ("users_ok", "users_cancel")),
+            ("system.timezone", ("clock_change",), "Change date and time", "settings.clock", ("clock_cancel", "clock_set")),
+            ("system.keyboard.layouts", ("kb_add",), "Add a layout", "settings.kblayout", ("kp_cancel", "kp_add")),
+            ("--find Information", ("si_rename",), "Rename this computer", "settings.rename", ("rename_cancel", "rename_ok"))):
+        got = settings(dbg, page, widget)
+        if not got:
+            res.check(f"Settings' {page} page has {widget[0]}", False, f"{sorted(dbg.widgets(SETTINGS))[:60]}")
+            continue
+        if title is None:
+            title = "Set password" if got == "users_set" else "Change password"
+        dialog(dbg, qmp, res, tmp, title, prefix, names, next(n for n in names if "cancel" in n),
+               lambda: dbg.click(*dbg.widget_center(got, SETTINGS)))
+    dbg.close_window(SETTINGS)
+
+    dbg.spawn("/bin/wm/apps/hexview /bin/ls")
+    hexwin = poll(lambda: next((w["title"] for w in dbg.windows() if "Hex" in w["title"]), None), 15, 0.3)
+    if res.check("Hex Viewer opens", bool(hexwin), f"{[w['title'] for w in dbg.windows()]}"):
+        dbg.settle()
+        dialog(dbg, qmp, res, tmp, "Go to offset", "nameask", ("nameask_cancel", "nameask_ok"), "nameask_cancel",
+               lambda: dbg.key("0x07", mods="ctrl"))
+        dbg.close_window(hexwin)
+
+    dialog(dbg, qmp, res, tmp, "Runtime test needs a file", "needdll", ("needdll_choose", "needdll_cancel"), "needdll_cancel",
+           lambda: dbg.send("gui spawn /bin/w16 /usr/share/w16/needsvb.exe"))
+
+    return res.finish("dialog_buttons_test")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

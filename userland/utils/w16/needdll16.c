@@ -42,7 +42,7 @@ static struct nd {
     struct uui_label head_l, body_l, note_l, gap;
     struct uui_label key_l[KV_ROWS], val_l[KV_ROWS];
     struct uui_button choose, cancel;
-    struct uui_item kv_items[KV_ROWS][2], kv_rows[KV_ROWS], text_items[4], top_items[2], btn_items[3], items[3];
+    struct uui_item kv_items[KV_ROWS][2], kv_rows[KV_ROWS], text_items[4], top_items[2], btn_items[2], items[3];
     struct uui_layout kv_row[KV_ROWS], kv, text, top, btns, root;
     struct uui_focusable focus_items[2];
     struct uui_focus focus;
@@ -222,13 +222,12 @@ void w16_needdll_open(struct uapp *a, const struct ne_module *pre, const char *m
     uui_button_set(&n->choose, "Choose file...", ND_CHOOSE);
     uui_button_set_default(&n->choose, 1);
     uui_button_set(&n->cancel, "Cancel", ND_CANCEL);
-    n->btn_items[0] = (struct uui_item)UUI_ITEM(label, n->gap, 0, .flags = UUI_FILL_W);
-    n->btn_items[1] = (struct uui_item)UUI_ITEM(button, n->choose, "needdll_choose", .id = ND_CHOOSE);
-    n->btn_items[2] = (struct uui_item)UUI_ITEM(button, n->cancel, "needdll_cancel", .id = ND_CANCEL);
-    n->btns = (struct uui_layout){ .dir = UUI_ROW, .items = n->btn_items, .count = 3 };
+    n->btn_items[0] = (struct uui_item)UUI_ITEM(button, n->choose, "needdll_choose", .id = ND_CHOOSE);
+    n->btn_items[1] = (struct uui_item)UUI_ITEM(button, n->cancel, "needdll_cancel", .id = ND_CANCEL);
+    n->btns = (struct uui_layout){ .dir = UUI_ROW, .items = n->btn_items, .count = 2 };
     n->items[0] = (struct uui_item)UUI_ITEM(layout, n->top, 0, .flags = UUI_FILL_W | UUI_FILL_H);
     n->items[1] = (struct uui_item)UUI_ITEM(label, n->gap, 0);
-    n->items[2] = (struct uui_item)UUI_ITEM(layout, n->btns, 0, .flags = UUI_FILL_W);
+    n->items[2] = (struct uui_item)UUI_ITEM(layout, n->btns, 0, .flags = UUI_CENTER);
     n->root = (struct uui_layout){ .dir = UUI_COLUMN, .items = n->items, .count = 3 };
     n->focus_items[0] = (struct uui_focusable){ &n->choose, &uui_button_ops };
     n->focus_items[1] = (struct uui_focusable){ &n->cancel, &uui_button_ops };

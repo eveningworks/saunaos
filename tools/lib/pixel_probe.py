@@ -63,6 +63,23 @@ def sample(im, x, y, box):
     return (r // n, g // n, b // n)
 
 
+ROW_SLACK = 2      # px the two sides of a centred row may differ by: an odd width
+
+
+def row_gaps(im, content, y):
+    """(left, right) on row `y` of a window: from its content's edges (`gui windows`' `content`) to the first
+    and the last pixel that is not the ground, the colour just inside the left edge. None: an empty row."""
+    x0, x1 = content["x"], content["x"] + content["w"]
+    ground = im.getpixel((x0 + 3, y))
+    ink = [x for x in range(x0 + 3, x1 - 3) if im.getpixel((x, y)) != ground]
+    return (ink[0] - x0, x1 - 1 - ink[-1]) if ink else None
+
+
+def row_centred(gaps):
+    """Is row_gaps()'s answer a centred row, clear of both edges?"""
+    return bool(gaps) and abs(gaps[0] - gaps[1]) <= ROW_SLACK and min(gaps) > 3
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)

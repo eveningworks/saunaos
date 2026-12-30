@@ -285,9 +285,9 @@ static int g_mode;
 static struct uapp_window *g_ud_win;
 static struct uui_textbox g_cur;
 static struct uui_newpassword g_np;
-static struct uui_label g_cur_l, g_ud_msg, g_ud_gap;
+static struct uui_label g_cur_l, g_ud_msg;
 static struct uui_button g_ud_ok, g_ud_cancel;
-static struct uui_item UD_CUR[2], UD_BTNS[3], UD[4];
+static struct uui_item UD_CUR[2], UD_BTNS[2], UD[4];
 static struct uui_layout UD_CUR_ROW, UD_BTN_ROW, UD_LAYOUT;
 static struct uui_focusable UD_FOCUS[6];
 static struct uui_focus g_ud_focus;
@@ -390,7 +390,6 @@ static void users_open_dialog(struct uapp *a, int mode) {
     g_ud_msg_text[0] = '\0';
     uui_label_init(&g_ud_msg, g_ud_msg_text);
     g_ud_msg.fg = utheme_severity(UTHEME_SEV_ERROR);
-    uui_label_init(&g_ud_gap, "");
     uui_button_set(&g_ud_ok, mode == U_REMOVE ? "Remove" : mode == U_SET ? "Set" : "Change", UD_OK);
     uui_button_set_default(&g_ud_ok, 1);
     uui_button_set(&g_ud_cancel, "Cancel", UD_CANCEL);
@@ -400,10 +399,9 @@ static void users_open_dialog(struct uapp *a, int mode) {
     UD_CUR[1] = (struct uui_item)UUI_ITEM(textbox, g_cur, "users_current", .flags = UUI_FILL_W,
                                    .id = UD_CURRENT);
     UD_CUR_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = UD_CUR, .count = 2 };
-    UD_BTNS[0] = (struct uui_item)UUI_ITEM(label, g_ud_gap, 0, .flags = UUI_FILL_W);
-    UD_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_ud_ok, "users_ok", .id = UD_OK);
-    UD_BTNS[2] = (struct uui_item)UUI_ITEM(button, g_ud_cancel, "users_cancel", .id = UD_CANCEL);
-    UD_BTN_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = UD_BTNS, .count = 3 };
+    UD_BTNS[0] = (struct uui_item)UUI_ITEM(button, g_ud_ok, "users_ok", .id = UD_OK);
+    UD_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_ud_cancel, "users_cancel", .id = UD_CANCEL);
+    UD_BTN_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = UD_BTNS, .count = 2 };
     int n = 0, nf = 0;
     if (mode != U_SET) {
         UD[n++] = (struct uui_item)UUI_ITEM(layout, UD_CUR_ROW, 0, .flags = UUI_FILL_W);
@@ -415,7 +413,7 @@ static void users_open_dialog(struct uapp *a, int mode) {
         nf += uui_newpassword_focusables(&g_np, &UD_FOCUS[nf]);
     }
     UD[n++] = (struct uui_item)UUI_ITEM(label, g_ud_msg, "users_message", .flags = UUI_FILL_W);
-    UD[n++] = (struct uui_item)UUI_ITEM(layout, UD_BTN_ROW, 0, .flags = UUI_FILL_W);
+    UD[n++] = (struct uui_item)UUI_ITEM(layout, UD_BTN_ROW, 0, .flags = UUI_CENTER);
     UD_FOCUS[nf++] = (struct uui_focusable){ &g_ud_ok, &uui_button_ops };
     UD_FOCUS[nf++] = (struct uui_focusable){ &g_ud_cancel, &uui_button_ops };
     UD_LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = UD, .count = n };
@@ -446,9 +444,9 @@ enum { AD_ADD = 1, AD_CANCEL, AD_FULL, AD_NAME, AD_TYPE, AD_PW, AD_CONFIRM, AD_K
 
 static struct uapp_window *g_ad_win;
 static struct uui_newaccount g_na;
-static struct uui_label g_ad_msg, g_ad_gap;
+static struct uui_label g_ad_msg;
 static struct uui_button g_ad_ok, g_ad_cancel;
-static struct uui_item AD_BTNS[3], AD[3];
+static struct uui_item AD_BTNS[2], AD[3];
 static struct uui_layout AD_BTN_ROW, AD_LAYOUT;
 static struct uui_focusable AD_FOCUS[7];
 static struct uui_focus g_ad_focus;
@@ -547,17 +545,15 @@ static void users_open_add(struct uapp *a) {
     g_ad_msg_text[0] = '\0';
     uui_label_init(&g_ad_msg, g_ad_msg_text);
     g_ad_msg.fg = utheme_severity(UTHEME_SEV_ERROR);
-    uui_label_init(&g_ad_gap, "");
     uui_button_set(&g_ad_ok, "Add", AD_ADD);
     uui_button_set_default(&g_ad_ok, 1);
     uui_button_set(&g_ad_cancel, "Cancel", AD_CANCEL);
-    AD_BTNS[0] = (struct uui_item)UUI_ITEM(label, g_ad_gap, 0, .flags = UUI_FILL_W);
-    AD_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_ad_ok, "users_add_ok", .id = AD_ADD);
-    AD_BTNS[2] = (struct uui_item)UUI_ITEM(button, g_ad_cancel, "users_add_cancel", .id = AD_CANCEL);
-    AD_BTN_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = AD_BTNS, .count = 3 };
+    AD_BTNS[0] = (struct uui_item)UUI_ITEM(button, g_ad_ok, "users_add_ok", .id = AD_ADD);
+    AD_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_ad_cancel, "users_add_cancel", .id = AD_CANCEL);
+    AD_BTN_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = AD_BTNS, .count = 2 };
     AD[0] = (struct uui_item)UUI_ITEM(newaccount, g_na, "users_newaccount", .flags = UUI_FILL_W);
     AD[1] = (struct uui_item)UUI_ITEM(label, g_ad_msg, "users_add_message", .flags = UUI_FILL_W);
-    AD[2] = (struct uui_item)UUI_ITEM(layout, AD_BTN_ROW, 0, .flags = UUI_FILL_W);
+    AD[2] = (struct uui_item)UUI_ITEM(layout, AD_BTN_ROW, 0, .flags = UUI_CENTER);
     AD_LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = AD, .count = 3 };
     int nf = uui_newaccount_focusables(&g_na, AD_FOCUS);
     AD_FOCUS[nf++] = (struct uui_focusable){ &g_ad_ok, &uui_button_ops };
@@ -580,12 +576,12 @@ static void users_open_add(struct uapp *a) {
 // Remove...: whose, and whether the home goes too (Windows' "Delete
 // account and data", GNOME's Delete Files / Keep Files).
 static struct uapp_window *g_rm_win;
-static struct uui_label g_rm_text, g_rm_msg, g_rm_gap;
+static struct uui_label g_rm_text, g_rm_msg;
 static struct uui_radio_list g_rm_files;
 static const char *g_rm_opts[2];
 static char g_rm_keep[160], g_rm_line[192], g_rm_msg_text[128];
 static struct uui_button g_rm_ok, g_rm_cancel;
-static struct uui_item RM_BTNS[3], RM[4];
+static struct uui_item RM_BTNS[2], RM[4];
 static struct uui_layout RM_BTN_ROW, RM_LAYOUT;
 static struct uui_focusable RM_FOCUS[3];
 static struct uui_focus g_rm_focus;
@@ -644,7 +640,6 @@ static void users_open_remove(struct uapp *a, const struct other *o) {
     g_rm_msg_text[0] = '\0';
     uui_label_init(&g_rm_msg, g_rm_msg_text);
     g_rm_msg.fg = utheme_severity(UTHEME_SEV_ERROR);
-    uui_label_init(&g_rm_gap, "");
     memset(&g_rm_files, 0, sizeof g_rm_files);
     g_rm_files.options = g_rm_opts;
     g_rm_files.count = 2;
@@ -658,14 +653,13 @@ static void users_open_remove(struct uapp *a, const struct other *o) {
     uui_button_set(&g_rm_ok, "Remove", AD_RM_OK);
     uui_button_set_default(&g_rm_ok, 1);
     uui_button_set(&g_rm_cancel, "Cancel", AD_RM_CANCEL);
-    RM_BTNS[0] = (struct uui_item)UUI_ITEM(label, g_rm_gap, 0, .flags = UUI_FILL_W);
-    RM_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_rm_ok, "users_remove_ok", .id = AD_RM_OK);
-    RM_BTNS[2] = (struct uui_item)UUI_ITEM(button, g_rm_cancel, "users_remove_cancel", .id = AD_RM_CANCEL);
-    RM_BTN_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = RM_BTNS, .count = 3 };
+    RM_BTNS[0] = (struct uui_item)UUI_ITEM(button, g_rm_ok, "users_remove_ok", .id = AD_RM_OK);
+    RM_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_rm_cancel, "users_remove_cancel", .id = AD_RM_CANCEL);
+    RM_BTN_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = RM_BTNS, .count = 2 };
     RM[0] = (struct uui_item)UUI_ITEM(label, g_rm_text, "users_remove_text", .flags = UUI_FILL_W);
     RM[1] = (struct uui_item)UUI_ITEM(radio_list, g_rm_files, "users_remove_files", .id = AD_KEEP);
     RM[2] = (struct uui_item)UUI_ITEM(label, g_rm_msg, "users_remove_message", .flags = UUI_FILL_W);
-    RM[3] = (struct uui_item)UUI_ITEM(layout, RM_BTN_ROW, 0, .flags = UUI_FILL_W);
+    RM[3] = (struct uui_item)UUI_ITEM(layout, RM_BTN_ROW, 0, .flags = UUI_CENTER);
     RM_LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = RM, .count = 4 };
     RM_FOCUS[0] = (struct uui_focusable){ &g_rm_files, &uui_radio_list_ops };
     RM_FOCUS[1] = (struct uui_focusable){ &g_rm_ok, &uui_button_ops };

@@ -205,6 +205,7 @@ from gui_debug import DebugConsole, enter_gui          # noqa: E402
 from qmp_test import QMPSession                        # noqa: E402
 import port_guard  # noqa: E402
 from harness import Results, poll  # noqa: E402
+from pixel_probe import row_centred, row_gaps  # noqa: E402
 from dos16_hostcheck import font  # noqa: E402
 
 DIR = "/usr/share/w16/dos"
@@ -1709,6 +1710,9 @@ def drives_keys(dbg, qmp, res, tmp):
                   up and caps >= 6 * 8 and right < left // 20,
                   f"sheet {sheet.get('at')} {sheet.get('r')}, runs {caps}, "
                   f"face pixels left {left}, right {right}")
+        kc = (dbg.window(keys) or {}).get("content")
+        got = kc and row_gaps(im, kc, kc["y"] + kc["h"] - 24)      # through Close, the lowest thing in it
+        res.check("...its Close in the middle", row_centred(got), f"left and right {got}")
         mb = bar_h(dbg, title)
         # A stretch of the bar the sheet's window and its shadow (24 px, generously) do not reach: its left end
         # when the sheet leaves room there, else its right end.

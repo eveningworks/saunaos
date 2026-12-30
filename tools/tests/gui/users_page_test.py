@@ -62,6 +62,7 @@ from gui_debug import DebugConsole, enter_gui   # noqa: E402
 from qmp_test import QMPSession                 # noqa: E402
 import port_guard                               # noqa: E402
 from harness import Results, poll               # noqa: E402
+from pixel_probe import row_centred, row_gaps      # noqa: E402
 from PIL import Image                           # noqa: E402
 
 SETTINGS = "System Settings"
@@ -182,6 +183,13 @@ def settings_round(dbg, qmp):
         check("Remove... opens its dialog", False)
         return False
     dbg.window_settled("Remove account")
+    d = dialog_widgets(dbg, "Remove account", "users_remove_ok")
+    png = os.path.join(tempfile.gettempdir(), f"users_page_test.{os.getpid()}.png")
+    qmp.screenshot(png)
+    got = "users_remove_ok" in d and row_gaps(Image.open(png).convert("RGB"), dbg.window("Remove account")["content"],
+                                              d["users_remove_ok"][1] - 5)
+    os.unlink(png)
+    check("...with as much room left of its buttons as right", row_centred(got), f"left and right {got}")
     dbg.key("0x0a")   # Enter: Remove, keeping the files (the default)
     gone = dbg.wait_gone("Remove account", timeout=40)
     st = dbg.send("sh stat /home/aino") or ""

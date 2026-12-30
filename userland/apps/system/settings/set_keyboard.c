@@ -240,8 +240,7 @@ static struct uapp_window *g_kp_win;
 static struct uui_textbox g_kp_find;
 static struct uui_listbox g_kp_list;
 static struct uui_button g_kp_add, g_kp_cancel;
-static struct uui_label g_kp_gap;
-static struct uui_item KP[3], KP_BTNS[3];
+static struct uui_item KP[3], KP_BTNS[2];
 static struct uui_layout g_kp_layout, g_kp_btn_row;
 static struct uui_focusable KP_FOCUS[4];
 static struct uui_focus g_kp_focus;
@@ -333,18 +332,16 @@ static void kp_open(struct uapp *a) {
     uui_button_set(&g_kp_add, "Add", KP_ADD);
     uui_button_set_default(&g_kp_add, 1);
     uui_button_set(&g_kp_cancel, "Cancel", KP_CANCEL);
-    uui_label_init(&g_kp_gap, "");
     kp_filter();
     int rh = uui_listbox_row_h(&g_kp_list);
     KP[0] = (struct uui_item)UUI_ITEM(textbox, g_kp_find, "kp_find", .id = KP_FIND,
                                .flags = UUI_FILL_W);
     KP[1] = (struct uui_item)UUI_ITEM(listbox, g_kp_list, "kp_list", .id = KP_LIST,
                                .flags = UUI_FILL_W, .main_size = rh * 8 + 4);
-    KP_BTNS[0] = (struct uui_item)UUI_ITEM(label, g_kp_gap, 0, .flags = UUI_FILL_W);
-    KP_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_kp_cancel, "kp_cancel", .id = KP_CANCEL);
-    KP_BTNS[2] = (struct uui_item)UUI_ITEM(button, g_kp_add, "kp_add", .id = KP_ADD);
-    g_kp_btn_row = (struct uui_layout){ .dir = UUI_ROW, .items = KP_BTNS, .count = 3 };
-    KP[2] = (struct uui_item)UUI_ITEM(layout, g_kp_btn_row, 0, .flags = UUI_FILL_W);
+    KP_BTNS[0] = (struct uui_item)UUI_ITEM(button, g_kp_cancel, "kp_cancel", .id = KP_CANCEL);
+    KP_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_kp_add, "kp_add", .id = KP_ADD);
+    g_kp_btn_row = (struct uui_layout){ .dir = UUI_ROW, .items = KP_BTNS, .count = 2 };
+    KP[2] = (struct uui_item)UUI_ITEM(layout, g_kp_btn_row, 0, .flags = UUI_CENTER);
     g_kp_layout = (struct uui_layout){ .dir = UUI_COLUMN, .items = KP, .count = 3 };
     int nf = 0;
     KP_FOCUS[nf++] = (struct uui_focusable){ &g_kp_find, &uui_textbox_ops };

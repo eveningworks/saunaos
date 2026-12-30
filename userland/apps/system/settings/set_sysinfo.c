@@ -225,10 +225,10 @@ static char g_si_name_text[UHOSTNAME_MAX + 1];
 
 enum { RN_OK = 1, RN_CANCEL, RN_FIELD };
 static struct uapp_window *g_rn_win;
-static struct uui_label g_rn_caption, g_rn_hint, g_rn_err, g_rn_gap;
+static struct uui_label g_rn_caption, g_rn_hint, g_rn_err;
 static struct uui_textbox g_rn_field;
 static struct uui_button g_rn_ok, g_rn_cancel;
-static struct uui_item RN[5], RN_BTNS[3];
+static struct uui_item RN[5], RN_BTNS[2];
 static struct uui_layout RN_LAYOUT, RN_BTN_ROW;
 static struct uui_focusable RN_FOCUS[3];
 static struct uui_focus g_rn_focus;
@@ -305,20 +305,18 @@ void sysinfo_rename_open(struct uapp *a) {
     g_rn_hint.dim = 1;
     uui_label_init(&g_rn_err, "");
     g_rn_err.fg = UUI_ROLE(severity[UTHEME_SEV_ERROR]);
-    uui_label_init(&g_rn_gap, "");
     uui_button_set(&g_rn_ok, "Rename", RN_OK);
     uui_button_set_default(&g_rn_ok, 1);
     uui_button_set(&g_rn_cancel, "Cancel", RN_CANCEL);
-    RN_BTNS[0] = (struct uui_item)UUI_ITEM(label, g_rn_gap, 0, .flags = UUI_FILL_W);
-    RN_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_rn_cancel, "rename_cancel", .id = RN_CANCEL);
-    RN_BTNS[2] = (struct uui_item)UUI_ITEM(button, g_rn_ok, "rename_ok", .id = RN_OK);
-    RN_BTN_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = RN_BTNS, .count = 3 };
+    RN_BTNS[0] = (struct uui_item)UUI_ITEM(button, g_rn_cancel, "rename_cancel", .id = RN_CANCEL);
+    RN_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_rn_ok, "rename_ok", .id = RN_OK);
+    RN_BTN_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = RN_BTNS, .count = 2 };
     RN[0] = (struct uui_item)UUI_ITEM(label, g_rn_caption, 0);
     RN[1] = (struct uui_item)UUI_ITEM(textbox, g_rn_field, "rename_field", .id = RN_FIELD,
                                .flags = UUI_FILL_W);
     RN[2] = (struct uui_item)UUI_ITEM(label, g_rn_hint, 0, .flags = UUI_FILL_W);
     RN[3] = (struct uui_item)UUI_ITEM(label, g_rn_err, "rename_error", .flags = UUI_FILL_W);
-    RN[4] = (struct uui_item)UUI_ITEM(layout, RN_BTN_ROW, 0, .flags = UUI_FILL_W);
+    RN[4] = (struct uui_item)UUI_ITEM(layout, RN_BTN_ROW, 0, .flags = UUI_CENTER);
     RN_LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = RN, .count = 5 };
     RN_FOCUS[0] = (struct uui_focusable){ &g_rn_field, &uui_textbox_focus_ops };
     RN_FOCUS[1] = (struct uui_focusable){ &g_rn_cancel, &uui_button_ops };

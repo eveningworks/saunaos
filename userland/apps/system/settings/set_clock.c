@@ -254,9 +254,9 @@ enum { CD_SET = 1, CD_CANCEL, CD_DAY, CD_MONTH, CD_YEAR, CD_HOUR, CD_MIN, CD_SEC
 static struct uapp_window *g_cd_win;
 static struct uui_spinbox g_cd_day, g_cd_year, g_cd_hour, g_cd_min, g_cd_sec;
 static struct uui_dropdown g_cd_month;
-static struct uui_label g_cd_date_l, g_cd_time_l, g_cd_sep1, g_cd_sep2, g_cd_note, g_cd_gap;
+static struct uui_label g_cd_date_l, g_cd_time_l, g_cd_sep1, g_cd_sep2, g_cd_note;
 static struct uui_button g_cd_set, g_cd_cancel;
-static struct uui_item CD_DATE[4], CD_TIME[6], CD_BTNS[3], CD[4];
+static struct uui_item CD_DATE[4], CD_TIME[6], CD_BTNS[2], CD[4];
 static struct uui_layout CD_DATE_ROW, CD_TIME_ROW, CD_BTN_ROW, CD_LAYOUT;
 static struct uui_focusable CD_FOCUS[8];
 static struct uui_focus g_cd_focus;
@@ -373,7 +373,6 @@ void clock_open_dialog(struct uapp *a) {
     snprintf(g_cd_note_text, sizeof g_cd_note_text,
              "%s time. The hardware clock is kept in UTC", tzname[0]);
     uui_label_init(&g_cd_note, g_cd_note_text);
-    uui_label_init(&g_cd_gap, "");
     uui_button_set(&g_cd_set, "Set", CD_SET);
     uui_button_set_default(&g_cd_set, 1);
     uui_button_set(&g_cd_cancel, "Cancel", CD_CANCEL);
@@ -391,16 +390,15 @@ void clock_open_dialog(struct uapp *a) {
     CD_TIME[3] = (struct uui_item)UUI_ITEM(spinbox, g_cd_min, "clock_minute", .id = CD_MIN);
     CD_TIME[4] = (struct uui_item)UUI_ITEM(label, g_cd_sep2, 0);
     CD_TIME[5] = (struct uui_item)UUI_ITEM(spinbox, g_cd_sec, "clock_second", .id = CD_SEC);
-    CD_BTNS[0] = (struct uui_item)UUI_ITEM(label, g_cd_gap, 0, .flags = UUI_FILL_W);
-    CD_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_cd_cancel, "clock_cancel", .id = CD_CANCEL);
-    CD_BTNS[2] = (struct uui_item)UUI_ITEM(button, g_cd_set, "clock_set", .id = CD_SET);
+    CD_BTNS[0] = (struct uui_item)UUI_ITEM(button, g_cd_cancel, "clock_cancel", .id = CD_CANCEL);
+    CD_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_cd_set, "clock_set", .id = CD_SET);
     CD_DATE_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = CD_DATE, .count = 4 };
     CD_TIME_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = CD_TIME, .count = 6 };
-    CD_BTN_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = CD_BTNS, .count = 3 };
+    CD_BTN_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = CD_BTNS, .count = 2 };
     CD[0] = (struct uui_item)UUI_ITEM(layout, CD_DATE_ROW, 0);
     CD[1] = (struct uui_item)UUI_ITEM(layout, CD_TIME_ROW, 0);
     CD[2] = (struct uui_item)UUI_ITEM(label, g_cd_note, 0, .flags = UUI_FILL_W);
-    CD[3] = (struct uui_item)UUI_ITEM(layout, CD_BTN_ROW, 0, .flags = UUI_FILL_W);
+    CD[3] = (struct uui_item)UUI_ITEM(layout, CD_BTN_ROW, 0, .flags = UUI_CENTER);
     CD_LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = CD, .count = 4 };
 
     int nf = 0;

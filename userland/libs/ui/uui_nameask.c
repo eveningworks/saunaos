@@ -60,19 +60,17 @@ void uui_nameask_open(struct uui_nameask *q, struct uapp *a, const char *title,
     uui_textbox_select(&q->field, 0, (int)strlen(initial));
     uui_label_init(&q->err, "");
     q->err.fg = UUI_ROLE(severity[UTHEME_SEV_ERROR]);
-    uui_label_init(&q->gap, "");
     uui_button_set(&q->ok, ok_label, NA_OK);
     uui_button_set_default(&q->ok, 1);
     uui_button_set(&q->cancel, "Cancel", NA_CANCEL);
-    q->btns[0] = (struct uui_item)UUI_ITEM(label, q->gap, 0, .flags = UUI_FILL_W);
-    q->btns[1] = (struct uui_item)UUI_ITEM(button, q->cancel, "nameask_cancel", .id = NA_CANCEL);
-    q->btns[2] = (struct uui_item)UUI_ITEM(button, q->ok, "nameask_ok", .id = NA_OK);
-    q->btn_row = (struct uui_layout){ .dir = UUI_ROW, .items = q->btns, .count = 3 };
+    q->btns[0] = (struct uui_item)UUI_ITEM(button, q->cancel, "nameask_cancel", .id = NA_CANCEL);
+    q->btns[1] = (struct uui_item)UUI_ITEM(button, q->ok, "nameask_ok", .id = NA_OK);
+    q->btn_row = (struct uui_layout){ .dir = UUI_ROW, .items = q->btns, .count = 2 };
     q->items[0] = (struct uui_item)UUI_ITEM(label, q->caption, 0);
     q->items[1] = (struct uui_item)UUI_ITEM(textbox, q->field, "nameask_field", .id = NA_FIELD,
                                      .flags = UUI_FILL_W);
     q->items[2] = (struct uui_item)UUI_ITEM(label, q->err, "nameask_error", .flags = UUI_FILL_W);
-    q->items[3] = (struct uui_item)UUI_ITEM(layout, q->btn_row, 0, .flags = UUI_FILL_W);
+    q->items[3] = (struct uui_item)UUI_ITEM(layout, q->btn_row, 0, .flags = UUI_CENTER);
     q->layout = (struct uui_layout){ .dir = UUI_COLUMN, .items = q->items, .count = 4 };
     q->focus_items[0] = (struct uui_focusable){ &q->field, &uui_textbox_focus_ops };
     q->focus_items[1] = (struct uui_focusable){ &q->cancel, &uui_button_ops };
