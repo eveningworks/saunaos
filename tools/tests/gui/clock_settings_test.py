@@ -203,6 +203,13 @@ def run(dbg, start_utc):
     if not check("the dialog reports its fields",
                  all(n in d for n in ("clock_hour", "clock_set", "clock_day")), f"{sorted(d)}"):
         return
+    # The month's list was 6 px taller than the number boxes beside it (2026-12-30).
+    rows = [[d[f"clock_{n}"] for n in names if f"clock_{n}" in d]
+            for names in (("day", "month", "year"), ("hour", "minute", "second"))]
+    check("every field is as high as the Set button, and level in its row",
+          [len(r) for r in rows] == [3, 3] and {w["h"] for r in rows for w in r} == {d["clock_set"]["h"]}
+          and all(len({w["screen"]["y"] for w in r}) == 1 for r in rows),
+          f"{[[(w['screen']['y'], w['h']) for w in r] for r in rows]}, Set {d['clock_set']['h']}")
     # +1 hour -- or -1 at 23 o'clock, where the spinbox is at its top.
     # Either way a STEP of exactly an hour, which the kernel then shows.
     off = offset_seconds(dbg)

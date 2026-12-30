@@ -68,7 +68,7 @@ includes; `docs/conventions/build.md`).
 
 ## Anything drawn
 
-**Follows `docs/gui-guidelines.md`**, which is binding. Eleven things bite
+**Follows `docs/gui-guidelines.md`**, which is binding. Twelve things bite
 most often:
 
 1. **`ugfx_draw_string()` does not clip** -- use
@@ -128,6 +128,11 @@ most often:
     the blink (without it the caret sits solid). Its pictures are the
     theme's icons (`icon_get()`), not glyphs drawn from shapes
     (`docs/conventions/gui-toolkit.md`).
+
+12. **CONTROLS IN ONE ROW ARE ONE HEIGHT, their labels level with them** --
+    the widgets' natural heights differ, so every control in the row gets
+    `UUI_FILL_H` and every text beside one `UUI_CENTER`
+    (`docs/gui-guidelines.md`, "Layout and text").
 
 **Interaction states come from `enum uui_state` / `uui_state_bg()`**,
 which derives hover/pressed from the control's own colour: don't
