@@ -171,6 +171,10 @@ KTEST("blk-gone", "a pulled disk nothing mounted is released at once") {
 // The pulled stick, as the next machine sees it: a copy of the disk taken
 // the moment a call returned, mounted fresh.
 static uint8_t *g_snap;
+
+// The stick as it is now, pulled. Nothing to copy when there was no memory
+// for either half, as under KASAN: the test fails on its asserts, not here.
+static void snap_take(void) { if (g_snap && g_disk) k_memcpy(g_snap, g_disk, YK_SECTORS * 512u); }
 static uint64_t snap_count(const struct block_device *self) { (void)self; return YK_SECTORS - YK_PART_LBA; }
 static int snap_read(const struct block_device *self, uint64_t lba, int count, void *buf) {
     (void)self;
@@ -212,7 +216,7 @@ KTEST("blk-gone", "a write on a removable disk is on the disk when the call retu
     static char data[4096];
     for (int i = 0; i < 4096; i++) data[i] = (char)('a' + i % 26);
     int wrote = mounted && fs_write_range(file_on(), 0, data, sizeof data);
-    k_memcpy(g_snap, g_disk, YK_SECTORS * 512u);   // pulled right here
+    snap_take();   // pulled right here
     storage_config_set_mode_for_test(was_strict, was_batched);
 
     if (mounted) mount_remove(point(), &why);
@@ -329,11 +333,11 @@ KTEST("blk-gone", "a write through an open file on a removable disk lands at its
     }
     int wrote = di >= 0 && fs_touch_deferred(file_on()) &&
                 fs_write_range_deferred(file_on(), 0, data, sizeof data);
-    k_memcpy(g_snap, g_disk, YK_SECTORS * 512u);   // pulled before the close
+    snap_take();   // pulled before the close
     int same_open = 0;
     int64_t open_size = snap_file(data, sizeof data, &same_open);
     if (di >= 0) fd_desc_unref(di);                  // the close
-    k_memcpy(g_snap, g_disk, YK_SECTORS * 512u);   // pulled after it
+    snap_take();   // pulled after it
     int same = 0;
     int64_t size = snap_file(data, sizeof data, &same);
     if (up) yank_down();
@@ -359,7 +363,7 @@ KTEST("blk-gone", "an open file's write settles once its change is a second old"
     if (m) ((struct mount *)m)->settle_owed = coarse_ticks() - COARSE_HZ;   // a second ago
     wrote = wrote && fs_write_range_deferred(file_on(), 2048, data + 2048, 2048);
     int settled = m && !m->settle_owed;
-    k_memcpy(g_snap, g_disk, YK_SECTORS * 512u);   // pulled, never closed
+    snap_take();   // pulled, never closed
     int same = 0;
     int64_t size = snap_file(data, sizeof data, &same);
     if (up) yank_down();
@@ -459,7 +463,7 @@ KTEST("blk-gone", "a FAT32 stick's held directory sector is all on it after the 
     ok = ok && fs_rename(p1, p2) && fs_delete(p3) && fs_mkdir(d) &&
          fs_touch_deferred(p4) && fs_write_range_deferred(p4, 0, b, sizeof b);
     if (up) fs_settle_path(p4);
-    k_memcpy(g_snap, g_disk, YK_SECTORS * 512u);   // pulled
+    snap_take();   // pulled
     if (up) yank_down();
 
     int mounted = 0, renamed = 0, first_gone = 0, deleted = 0, inner = 0, clean = 0;
@@ -527,7 +531,7 @@ KTEST("blk-gone", "a TFS3 stick's creates left open are all on it after the sett
     ok = ok && fs_rename(p, ren);
     tfs3_name(q, sizeof q, 150);
     ok = ok && fs_delete(q);
-    k_memcpy(g_snap, g_disk, YK_SECTORS * 512u);   // pulled
+    snap_take();   // pulled
     if (up) yank_down();
 
     int mounted = 0, right = 0, renamed = 0, gone = 0, clean = 0;

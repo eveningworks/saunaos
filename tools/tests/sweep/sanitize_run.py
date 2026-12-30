@@ -131,6 +131,7 @@ def phase_desktop(tree, logs, instance, settle, timeout):
 def phase_ktest(tree, logs, timeout):
     log = os.path.join(logs, "ktest.log")
     rc = run([sys.executable, os.path.join(tree, toolpath.rel("ktest_run.py")), "-v",
+              "--mem", "512",   # KASAN's shadow and red zones take what two 8 MiB test disks need
               "--timeout", str(timeout // 2)], tree, log, timeout)
     return rc, [log]
 

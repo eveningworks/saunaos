@@ -248,9 +248,13 @@ def run(dbg, qmp, res, pixels):
     # A second application must not join the first's group -- the check
     # that grouping is by app and not merely by "everything".
     dbg.send("gui spawn " + CALCULATOR)
-    dbg.settle()
-    mixed = strip(dbg)
-    ids = [b["app_id"] for b in mixed["buttons"]]
+    deadline = time.time() + 15
+    while True:   # its window is up before the shell's strip has the button
+        dbg.settle()
+        mixed = strip(dbg)
+        ids = [b["app_id"] for b in mixed["buttons"]]
+        if len(set(ids)) > 1 or time.time() > deadline:
+            break
     res.check("a different application gets its own button",
               "calculator" in ids and "notepad" in ids,
               f"app ids on the strip: {ids}")

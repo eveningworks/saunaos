@@ -50,7 +50,6 @@ before writing a rate here, and before believing an old one.
 - [ ] **`audio_test.py --card hda` FAILS A TIMING CHECK NOW AND THEN, A DIFFERENT ONE EACH TIME** (2 in 5 on 2026-11-02, 1 in 2 on 2026-11-17, worse beside other guests; 48/48 alone) -- details in test-flakes-details.md
 - [ ] **`tracefollow_test`'s `FOLLOWED: the spawned grandchild's open() is in the ring` FAILED ON THE DEVELOPMENT LAPTOP, 1 PREFLIGHT IN 3 (2026-12-21)** -- details in test-flakes-details.md
 - [ ] **`sleep_test`'s deadline checks FAIL NOW AND THEN under TCG WHERE THE HOST'S IDLE STATES CANNOT BE HELD** (a Claude Code cloud container: no `/dev/cpu_dma_latency`) -- details in test-flakes-details.md
-- [ ] **UNDER KASAN, `cwd_test`'s KTEST TIMES OUT (`FAIL: exited`) AND `libc_test` HANGS** (`no exit code`) -- details in test-flakes-details.md
 - [ ] **`filemanager_test`'s "a desktop icon dragged into a pane moves the file there" FAILS EVERY RUN, AND THE DRAG WORKS** (2026-12-30, 3 of 3; its eight other reds were stale and are fixed) -- details in test-flakes-details.md
 - [ ] **`live_boot_test.py`'s FIRST PHASE GETS EMPTY ANSWERS TO ITS FIRST CONSOLE COMMANDS** (`sh df`, `sh ls`; 3 in 3 on 2026-08-27; PRE-EXISTING; cause never established) -- details in test-flakes-details.md
 - [ ] `damage_hunt.py -j 4` loses VM SLOT 0 every run

@@ -43,7 +43,7 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 import port_guard  # noqa: E402
-from usb_test import Guest, type_line, ls_root_until, check, results  # noqa: E402
+from usb_test import Guest, type_line, ls_typed_until, check, results  # noqa: E402
 
 # Enough keystrokes on the second controller to lap its endpoint's
 # 256-TRB ring: each `touch /mNN` is 10 keys, a press and a release
@@ -90,16 +90,16 @@ def run(instance, kvm):
               "usb:1-1:" in devctl, next((ln.strip() for ln in devctl.splitlines() if "usb:" in ln), ""))
 
         # The keystroke. Nothing but the second controller can deliver it.
-        type_line(qmp, "touch /multi1")
-        names = ls_root_until(d, ["multi1"])
+        type_line(qmp, "touch multi1")
+        names = ls_typed_until(d, ["multi1"])
         check("a key on the second controller's keyboard reaches the shell (behind its hub)",
               "multi1" in names)
 
         # A full lap of the keyboard endpoint's ring on that controller.
         want = [f"m{i:02d}" for i in range(WRAP_FILES)]
         for n in want:
-            type_line(qmp, f"touch /{n}", delay=0.03)
-        names = ls_root_until(d, want, timeout=20.0)
+            type_line(qmp, f"touch {n}", delay=0.03)
+        names = ls_typed_until(d, want, timeout=20.0)
         got = [n for n in want if n in names]
         check(f"the ring laps and the LAST keystroke still lands ({WRAP_FILES} files)",
               len(got) == WRAP_FILES, f"{len(got)}/{WRAP_FILES}")
@@ -124,8 +124,8 @@ def run(instance, kvm):
         check("plugging it back in enumerates it on Bus 1 again",
               sum(ln.startswith("Bus 1 Port") for ln in back.splitlines()) == 2)
         time.sleep(1.0)
-        type_line(qmp, "touch /multi2")
-        names = ls_root_until(d, ["multi2"])
+        type_line(qmp, "touch multi2")
+        names = ls_typed_until(d, ["multi2"])
         check("...and it types again", "multi2" in names)
     finally:
         g.cleanup()

@@ -135,12 +135,13 @@ def run_once(n, img, wav, setup):
             else:
                 vm(n, "exec", *cmd, timeout=120)
         time.sleep(2)
-        out = vm(n, "exec", "w16 /usr/share/w16/sound.exe", timeout=300).stdout
+        # As the person, whose setting `sounds=` is: the console is root's.
+        out = vm(n, "exec", "runuser -u user /bin/w16 /usr/share/w16/sound.exe", timeout=300).stdout
         time.sleep(1)
     finally:
         vm(n, "stop")
         wait_port_free(4445 + n)
-    code = next((int(x.split()[-1]) for x in out.splitlines() if x.startswith("w16: exit ")), 0)
+    code = next((int(x.split()[-1]) for x in out.splitlines() if x.startswith("runuser: exit ")), 0)
     return code, out
 
 
