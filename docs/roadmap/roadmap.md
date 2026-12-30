@@ -918,7 +918,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 *1 done -- [roadmap-done.md](roadmap-done.md#w16-dos-and-retro-launcher-on-linux)*
 
 ### A retro games PC on a CRT
-**Status (2026-12-30; `crt:`):** last shipped: the GTX 970's screen timing and the monitor's limits, read on demand (`kernel.nvidia_read`). Next: which card to set modes on, the GTX 970 or the Intel graphics, then the first test picture.
+**Status (2026-12-30; `crt:`):** last shipped: the GTX 970's screen timing and the monitor's limits, read on demand (`kernel.nvidia_read`). Next: step 2 of `docs/design/nvidia-modeset-design.md` -- the video BIOS and the PLL, read only.
 
 **Needs:** the i7-6700 PC and a 15" CRT (1024x768 at most). A PC that starts in Retro Launcher and shows each DOS game in the game's own video mode. The screen modes come first: they are what may turn out not to work.
 

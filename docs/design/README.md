@@ -13,7 +13,7 @@ A staged plan per area: what exists (measured), what is missing, the order to bu
 | [netstack-design.md](netstack-design.md) | The network stack in ring 3 |
 | [w16-tasks-design.md](w16-tasks-design.md) | w16: several Windows programs in one w16 -- a shared VDM |
 
-## Partly built (23)
+## Partly built (24)
 
 *some stages built, more planned*
 
@@ -29,6 +29,7 @@ A staged plan per area: what exists (measured), what is missing, the order to bu
 | [input-policy-design.md](input-policy-design.md) | Keyboard layouts and pointer acceleration: which side of the line |
 | [kdebug-design.md](kdebug-design.md) | A kernel debugger |
 | [linux-port-design.md](linux-port-design.md) | w16, the DOS layer and Retro Launcher on Linux |
+| [nvidia-modeset-design.md](nvidia-modeset-design.md) | Mode setting on an NVIDIA GM20x (the GTX 970) |
 | [pagecache-design.md](pagecache-design.md) | A write-back page cache, and the `fsync()` that makes it safe |
 | [procmon-design.md](procmon-design.md) | Process Monitor: what every process asked the system, live |
 | [remote-desktop-design.md](remote-desktop-design.md) | Remote desktop: VNC and RDP servers |

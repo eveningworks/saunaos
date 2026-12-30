@@ -234,6 +234,9 @@ the general form of this.
 
 ### CRT: mode changes on the GTX 970 (GM204) through its core display channel, nouveau's way -- instead of the two above, or after them
 
+Picked 2026-12-30 as the way to try first; the steps are
+`docs/design/nvidia-modeset-design.md`.
+
 nouveau sets modes on a GM20x without NVIDIA's signed firmware, which only its
 2D and 3D engines need. Its files are MIT, so they may be adapted. The video
 BIOS is no shortcut: Linux's uvesafb found that many NVIDIA ones ignore the
