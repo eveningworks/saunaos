@@ -687,6 +687,7 @@ KTEST("tfs3", "an overwrite drops the mount's lock, an append does not") {
 // run in the middle of an op's unlocked gap.
 #define L4_POINT "/var/tmp/.ktest_l4mnt"
 static int g_l4_watch, g_l4_rd_mode = -1, g_l4_wr_mode = -1;
+static int g_l4_free, g_l4_freed;   // a free of another file's block, in every read's gap
 static uint64_t g_l4_ino;
 static void *l4_state(void) {
     const struct mount *m = mount_resolve(L4_POINT "/x", 0);
@@ -695,6 +696,10 @@ static void *l4_state(void) {
 static int l4_read(const struct block_device *self, uint64_t lba, int n, void *b) { (void)self;
     if (g_l4_watch && !fs_lock_held_at(L4_POINT "/x"))
         g_l4_rd_mode = tfs3_test_lock_mode(l4_state(), g_l4_ino);
+    if (g_l4_free && !fs_lock_held_at(L4_POINT "/x")) {
+        ((struct t3_state *)l4_state())->free_gen++;   // what t3_free_block_bit() leaves behind
+        g_l4_freed++;
+    }
     return vol_rw(0, lba, n, b, 0);
 }
 static int l4_write(const struct block_device *self, uint64_t lba, int n, const void *b) { (void)self;
@@ -734,6 +739,32 @@ static int l4_stream(const char *path, uint64_t off, const void *buf, uint32_t l
     enum fs_step_result r = FS_STEP_PENDING;
     for (int i = 0; (steps < 0 || i < steps) && r == FS_STEP_PENDING; i++) r = fs_write_range_step(h);
     return (int)r;
+}
+
+// A read stopped SHORT at the first gap another file's free fell into, and
+// a disc image or a program's read() took that for a failed disk or the end.
+KTEST("tfs3", "a read is whole though blocks are freed elsewhere in its gaps") {
+    if (!l4_mount()) KTEST_SKIP("could not mount a 4 MiB volume");
+    static uint8_t w[64 * 1024], got[64 * 1024];
+    for (unsigned i = 0; i < sizeof w; i++) w[i] = (uint8_t)(i * 7u + (i >> 8));
+    int ok = 1;   // two files a block at a time, so no run is longer than one
+    for (uint32_t at = 0; at < sizeof w; at += 4096)
+        ok = ok && fs_write_range(L4_POINT "/x", at, w + at, 4096) &&
+             fs_write_range(L4_POINT "/y", at, w + at, 4096);
+    g_l4_freed = 0;
+    g_l4_free = 1;
+    uint32_t mid = fs_read_range(L4_POINT "/x", 100, got, 60000);
+    int same = k_memcmp(got, w + 100, 60000) == 0;
+    uint32_t end = fs_read_range(L4_POINT "/x", 32768, got, sizeof got);   // past the end: short there only
+    g_l4_free = 0;
+    int freed = g_l4_freed;
+    l4_unmount();
+
+    KTEST_ASSERT(ok);
+    KTEST_ASSERT_EQ(mid, 60000u);
+    KTEST_ASSERT(same);
+    KTEST_ASSERT_EQ(end, 32768u);
+    KTEST_ASSERT(freed > 2);   // the gaps were there, and a free fell into them
 }
 
 KTEST("tfs3", "an unlocked read holds its file shared, an overwrite exclusive, and both let go") {
@@ -4518,6 +4549,20 @@ KTEST("tfs3", "more streams than the first eight slots begin and finish") {
     KTEST_ASSERT_EQ(done, N);
 }
 
+// A nowait read of what the disk cache holds. IT ALSO DECLINES WHILE ANYONE
+// HOLDS THE VOLUME, which is right and not this test's subject: a process
+// that queued while a locked read slept on the disk is handed the lock at
+// its end. A locked read queues behind that holder; then it is asked again.
+static int nowait_cached(const char *path, uint64_t off, void *buf, uint32_t len) {
+    int n = -1;
+    for (int i = 0; i < 50 && n < 0; i++) {
+        n = fs_read_range_lockless(path, off, buf, len, FS_LOCKLESS_READ);
+        uint8_t b;
+        if (n < 0) fs_read_range(path, 0, &b, 1);
+    }
+    return n;
+}
+
 // fs_ops.read_range_nowait, what a lock-free read() calls on a tfs3 file:
 // the disk cache's bytes, or -1 having touched no device.
 KTEST("fs", "a nowait read answers from the disk cache, and declines on a miss without the disk") {
@@ -4532,10 +4577,10 @@ KTEST("fs", "a nowait read answers from the disk cache, and declines on a miss w
     KTEST_ASSERT_EQ(fs_read_range(path, 0, got, sizeof got), (uint32_t)sizeof got);   // cached now
 
     k_memset(got, 0, sizeof got);
-    int hit = fs_read_range_lockless(path, 4, got, 9000, FS_LOCKLESS_READ);   // unaligned, across three blocks
+    int hit = nowait_cached(path, 4, got, 9000);   // unaligned, across three blocks
     int same = k_memcmp(got, (const uint8_t *)w + 4, 9000) == 0;
-    int past = fs_read_range_lockless(path, sizeof w, got, 64, FS_LOCKLESS_READ);
-    int missing = fs_read_range_lockless("/.ktest_nowait_none", 0, got, 64, FS_LOCKLESS_READ);
+    int past = nowait_cached(path, sizeof w, got, 64);
+    int missing = nowait_cached("/.ktest_nowait_none", 0, got, 64);
 
     bcache_drop();
     uint64_t r0 = 0, r1 = 0;
@@ -4543,7 +4588,7 @@ KTEST("fs", "a nowait read answers from the disk cache, and declines on a miss w
     int miss = fs_read_range_lockless(path, 0, got, 64, FS_LOCKLESS_READ);
     blk_stat_get(BLK_STAT_READ, &r1, NULL, NULL, NULL);
     int locked = fs_read_range(path, 0, got, 64) == 64;   // reads the disk, fills the cache
-    int again = fs_read_range_lockless(path, 0, got, 64, FS_LOCKLESS_READ);
+    int again = nowait_cached(path, 0, got, 64);
     const struct t3_state *sbi = rm->state;
     int locks_left = 0, me = scheduler_current_pid();   // ours: the nowait calls ran as us
     for (unsigned i = 0; i < sizeof sbi->holds / sizeof sbi->holds[0]; i++)

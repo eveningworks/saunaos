@@ -1479,8 +1479,9 @@ void t3_close_volume(struct t3_state *sbi) {
 
 // ---- read-side ops ---------------------------------------------------------
 
-static uint32_t read_range_impl(struct t3_state *sbi, const struct t3_inode *node, uint64_t offset,
-                                 void *buf, uint32_t len) {
+static uint32_t read_range_impl(struct t3_state *sbi, uint64_t ino, const struct t3_inode *node,
+                                 uint64_t offset, void *buf, uint32_t len) {
+    struct t3_inode fresh;   // *node read again, once a gap let a free in
     if (offset >= node->size) return 0;
     uint64_t avail = node->size - offset;
     if ((uint64_t)len > avail) len = (uint32_t)avail;
@@ -1523,17 +1524,27 @@ static uint32_t read_range_impl(struct t3_state *sbi, const struct t3_inode *nod
                 run++;
             }
             // THE ONE PLACE THE LOCK MAY DROP: a whole-block run straight
-            // into the caller's buffer (vol_read_run()). After it, a freed
-            // block anywhere on the volume means this inode copy may no
-            // longer describe the file -- stop SHORT and let the caller's
-            // next call look it up again. The run itself is good: frees
-            // wait for it (t3_free_block_bit()).
+            // into the caller's buffer (vol_read_run()). The run itself is
+            // good: frees wait for it (t3_free_block_bit()). But after it,
+            // a freed block anywhere on the volume means this inode copy
+            // may no longer describe the file, so it is READ AGAIN. Never
+            // short for it: a caller takes a short read for the file's end
+            // or a failed disk (fs.h), and the free was some other file's.
             uint64_t freed = sbi->free_gen;
             int r = vol_read_run(sbi, blk * T3_SPB, (int)(run * T3_SPB), dst + total);
             if (r < 0) return total;       // unmounted meanwhile: sbi is gone
             if (!r) break;
             total += run * T3_BLOCK;
-            if (sbi->free_gen != freed) break;
+            if (sbi->free_gen != freed && total < len) {
+                uint64_t created = node->created;
+                if (!t3_read_inode(sbi, ino, &fresh) || fresh.type != T3_TYPE_FILE ||
+                    fresh.created != created)
+                    break;             // deleted meanwhile, its number maybe reused
+                node = &fresh;
+                if (offset + total >= node->size) break;
+                if ((uint64_t)(len - total) > node->size - offset - total)
+                    len = (uint32_t)(node->size - offset);
+            }
             continue;
         } else {
             struct t3_nowait *nw = t3_nw(sbi);
@@ -1563,7 +1574,7 @@ static uint32_t tfs3_read_range(void *st, const char *path, uint64_t offset, voi
     // SHARED, and held across read_range_impl()'s unlocked gap: a writer
     // of this file waits for the read, so a read sees whole writes.
     if (!t3_lock(sbi, ino, 0)) return 0;
-    return read_range_impl(sbi, &node, offset, buf, len);
+    return read_range_impl(sbi, ino, &node, offset, buf, len);
 }
 
 // fs_ops.read_range_nowait: tfs3_read_range() answered from memory --
@@ -1672,7 +1683,7 @@ static int tfs3_read_range_step(void *st, void *handle, uint32_t *out_total) {
         if ((uint64_t)step->len > avail) step->len = avail > step->total ? (uint32_t)avail : step->total;
     }
     if (step->total < step->len) {
-        uint32_t got = read_range_impl(sbi, &step->node, step->offset + step->total,
+        uint32_t got = read_range_impl(sbi, step->ino, &step->node, step->offset + step->total,
                                        step->dst + step->total,
                                        // one block per step, same
                                        // pacing contract as TFS2
