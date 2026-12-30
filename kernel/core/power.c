@@ -9,6 +9,7 @@
 #include "usb.h"      // usb_shutdown() -- quiesce the links before the reset
 #include "panic.h"    // power_reset_hardware()
 #include "splash.h"   // the shutdown screen's last two stages
+#include "crashtest.h" // crash_restart_point()
 #include "watchdog.h" // stopped before a clean shutdown
 #include "pci.h"
 #include "pci_internal.h" // power_reset_warm(): bus mastering off
@@ -60,6 +61,7 @@ void system_reboot(void) {
     // /var/log/boot/NNNN.log and conclude the call did not run.
     usb_shutdown();
     splash_shutdown_set(0, "Restarting...", "");
+    crash_restart_point();
     power_reset_hardware();
 }
 

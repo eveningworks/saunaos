@@ -2234,6 +2234,10 @@ report is ON only after `enter_gui()`").
   kernel event trace armed before the crash, the filed record must end
   with each core's newest events decoded -- the `setting` syscall that
   asked for the crash among them -- and without `--trace` hold no tail.
+  **`--kind at-restart`**, an entry too, arms the fault and then restarts
+  the machine: the `#GP` comes at the end of `system_reboot()`, after logd
+  stopped and USB was halted, and the filed record must hold the USB halt,
+  a line logd cannot have written.
 - **`early_crash_test.py`** -- a kernel crash before `idt_init()` is
   reported, not a silent reset. `earlycrash=<point>` faults the kernel at
   each named point of its start, one OVMF guest per point, side by side:

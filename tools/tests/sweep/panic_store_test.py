@@ -26,6 +26,9 @@ the report names that core, and the panic stopped every other one first.
 `--boot-word smp=park` aims it at a PARKED core, which before b954b91c
 halted with no report; a scheduling one reported, but the others ran on.
 
+`--kind at-restart` arms the fault and then restarts the machine: the #GP
+comes after the desktop and logd are gone and USB is halted.
+
 `--trace` arms the kernel event trace (`trace start`) before the crash,
 and checks the PANIC TAIL: the filed record ends with each core's newest
 events, decoded (kernel/include/kernel/ktrace.h) -- among them the
@@ -59,6 +62,8 @@ RUNNER = [
      "args": ["--kind", "ap-gp-fault", "--cpus", "3", "--boot-word", "smp=park"]},
     {"covers": "...with the kernel event trace armed, the record ends with each core's newest events",
      "name": "panic_store_trace", "args": ["--trace", "--cpus", "2"]},
+    {"covers": "...and of a panic at the very end of a restart, after logd stopped and USB was halted",
+     "name": "panic_store_restart", "args": ["--kind", "at-restart", "--cpus", "2"]},
 ]
 
 
@@ -124,7 +129,8 @@ def wait_for_guest(g, deadline_s=180):
 
 def run(inst, disk, log, res, cold, kind="gp-fault", cpus=0, trace=False):
     g = lambda *c, timeout=60: vm(inst, disk, log, "exec", *c, timeout=timeout)  # noqa: E731
-    vm(inst, disk, log, "--reboot", *(["--cpus", str(cpus)] if cpus else []), "start",
+    vm(inst, disk, log, "--reboot", *(["--cpus", str(cpus)] if cpus else []),
+       *(["--usb", "xhci"] if kind == "at-restart" else []), "start",
        timeout=300)
     if not wait_for_guest(g):
         res.check("the guest boots", False, serial(log)[-600:])
@@ -159,8 +165,12 @@ def run(inst, disk, log, res, cold, kind="gp-fault", cpus=0, trace=False):
     boots_before = serial(log).count(BOOT_MARK)
     # IN THE BACKGROUND: a panicked guest never answers, so waiting on the
     # exec would start the countdown's clock a whole timeout late.
+    if kind == "at-restart":
+        armed = g(f"config set kernel.crash {kind}")
+        res.check("arming it does not fault yet", PANIC_MARK not in serial(log), armed[-300:])
     trigger = subprocess.Popen(
-        VM + ["--instance", str(inst), "exec", f"config set kernel.crash {kind}"],
+        VM + ["--instance", str(inst), "exec",
+              "reboot" if kind == "at-restart" else f"config set kernel.crash {kind}"],
         cwd=REPO, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     t_panic, png = None, log + ".panic.png"
     if wait_serial(log, lambda s: PANIC_MARK in s, 30):
@@ -184,6 +194,11 @@ def run(inst, disk, log, res, cold, kind="gp-fault", cpus=0, trace=False):
     ground = max(im.histogram()) / (im.width * im.height) if im else 0
     res.check("the console is on the screen, not the dead desktop", ground > 0.6 and shot_after < 9,
               f"{ground:.0%} of it one colour, {shot_after:.1f} s into the countdown; {said.strip()[-200:]}")
+    if kind == "at-restart":
+        text = serial(log)
+        res.check("the fault comes after USB is halted, in crash_restart_point()",
+                  0 <= text.find("before the machine restarts") < text.find("PANIC: General protection fault")
+                  and "crash_restart_point" in text, text[-900:])
     if kind.startswith("ap-"):
         tail = serial(log)
         tail = tail[tail.rfind(f'deliberately triggering "{kind}"'):]
@@ -231,7 +246,10 @@ def run(inst, disk, log, res, cold, kind="gp-fault", cpus=0, trace=False):
     after = filed[marker:] if marker >= 0 else ""
     res.check("logd appends the record to the dead boot's log", marker >= 0, filed[-600:])
     res.check("...with the kernel's last lines: the crash it was asked for, and the fault",
-              f'deliberately triggering "{kind}"' in after
+              # Armed while logd still ran, at-restart's announcement is above the
+              # marker; the USB halt is a line only the store can have carried.
+              ("usb: halting controller" if kind == "at-restart"
+               else f'deliberately triggering "{kind}"') in after
               and "PANIC: General protection fault" in after,
               after[-800:])
     tail = after[after.find("ktrace: the last"):] if "ktrace: the last" in after else ""

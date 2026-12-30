@@ -94,9 +94,9 @@ def main():
     # Not a hardcoded count: the point of the kernel owning the table is
     # that adding a kind needs no edit here or in the app.
     armed = next((l for l in lines if "crashtest: armed" in l), None)
-    m = re.search(r"armed (\d+) kinds (\d+)", armed or "")
-    check("it enumerates the kernel's fault kinds",
-          m is not None and int(m.group(2)) > 0,
+    m = re.search(r"armed (\d+) kinds (\d+) of (\d+)", armed or "")
+    check("it enumerates the kernel's fault kinds, every one",
+          m is not None and 0 < int(m.group(2)) == int(m.group(3)),
           armed or "no armed line")
 
     # --- and the gate is CLOSED by default ----------------------------
@@ -111,6 +111,10 @@ def main():
             geo[g.group(1)] = tuple(int(v) for v in g.groups()[1:])
     check("it reports its button geometry", "ring0" in geo and "ring3" in geo,
           str(sorted(geo)))
+    if "ring0" in geo and m:
+        x, y, w, h, pitch = geo["ring0"]
+        bottom, room = y + pitch * (int(m.group(2)) - 1) + h, win["content"]["h"]
+        check("the last kernel button is inside the window", bottom <= room, f"{bottom} of {room} px")
     if "ring0" not in geo or "ring3" not in geo:
         print(f"\ncrashtest_test: {sum(1 for _, o in checks if o)} passed, "
               f"{sum(1 for _, o in checks if not o)} failed")

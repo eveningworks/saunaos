@@ -33,4 +33,8 @@ int crash_armed(void);
 // return at all, because the machine has panicked.
 int crash_trigger(int index);
 
+// system_reboot()'s last step before the reset: faults if "at-restart"
+// (the one kind crash_trigger() returns from) was armed, else nothing.
+void crash_restart_point(void);
+
 #endif

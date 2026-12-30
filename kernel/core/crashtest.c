@@ -192,6 +192,19 @@ static void crash_bad_report(void) {
         .sp = (uintptr_t)__builtin_frame_address(0) });
 }
 
+// ARMED, not raised: the fault waits for the next real restart, whose last
+// steps (desktop gone, logd stopped, USB halted) no other kind reaches.
+static int g_at_restart;
+
+static void crash_arm_restart(void) {
+    g_at_restart = 1;
+    klog_write("crash: armed -- the next restart faults once USB is halted\n");
+}
+
+void crash_restart_point(void) {
+    if (g_at_restart) crash_gp_fault();
+}
+
 static const struct crash_kind g_kinds[] = {
     { "null-write",  "Write to address 0 (page fault)",        crash_null_write },
     { "null-read",   "Read from address 0 (page fault)",       crash_null_read },
@@ -210,6 +223,7 @@ static const struct crash_kind g_kinds[] = {
     { "hard-lockup", "Spin with interrupts off (hard lockup)",  crash_hard_lockup },
     { "call-lockup", "Hang core 0 in a call it answered while waiting", crash_call_lockup },
     { "hung-task",   "Park in the kernel forever (hung task)",  crash_hung_task },
+    { "at-restart",  "The #GP at the end of the next restart",  crash_arm_restart },
 };
 
 int crash_kind_count(void) {
@@ -234,6 +248,7 @@ int crash_trigger(int index) {
     // a reader needs to know it was asked for rather than spontaneous.
     klog_printf("crash: deliberately triggering \"%s\" (%s)\n", k->name, k->desc);
     k->trigger();
+    if (k->trigger == crash_arm_restart) return 1;
     // Reached only if a trigger somehow did not fault, which is itself
     // worth reporting -- silence would read as "the button did nothing".
     klog_printf("crash: \"%s\" returned WITHOUT faulting\n", k->name);

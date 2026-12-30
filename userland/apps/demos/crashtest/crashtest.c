@@ -36,9 +36,9 @@
 //
 // Log grammar, one line per action, so a test can assert on text:
 //   crashtest: ring3 <kind>
-//   crashtest: ring0 <kind> refused
+//   crashtest: ring0 <kind> refused|waiting
 //   crashtest: desktop SIGSEGV to pid <n>
-//   crashtest: armed <0|1> kinds <n>
+//   crashtest: armed <0|1> kinds <shown> of <the kernel's count>
 #include "base/upriv.h"   // root's kernel crashes: restarted elevated
 #include "rt/sys.h"
 #include "base/ulog.h"
@@ -50,9 +50,8 @@
 #include "ui/uui_statusbar.h"
 #include "ui/utheme.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
-
-#define MAX_KERNEL_KINDS 16
 
 // The ring-3 faults, performed by this program. Codes start at 1
 // because uui_button_group_take_activated() reports 0 for "nothing
@@ -73,9 +72,10 @@ enum {
 static struct uui_button g_r3_btn[5];
 static struct uui_button_group g_r3;
 
-static struct uui_button g_k0_btn[MAX_KERNEL_KINDS];
+static struct uui_button *g_k0_btn;   // one per kind the kernel lists
 static struct uui_button_group g_k0;
-static char g_k0_label[MAX_KERNEL_KINDS][CRASH_NAME_MAX];
+static char (*g_k0_label)[CRASH_NAME_MAX];
+static int g_k0_listed;               // how many the kernel said it has
 static int g_k0_count;
 static int g_armed;
 
@@ -149,16 +149,19 @@ static void do_kernel(struct uapp *a, int index) {
     memset(&m, 0, sizeof m);
     m.op = CRASH_OP_TRIGGER;
     m.index = index;
-    sys_crashtest(&m);
-    // Reached only when the kernel refused: a successful trigger
-    // panics and never comes back.
+    int refused = sys_crashtest(&m) != 0;
+    // Reached when the kernel refused, or for a kind that waits for its
+    // moment ("at-restart"): any other success panics and never comes back.
     g_armed = (m.flags & CRASH_F_ARMED) ? 1 : 0;
+    const char *name = index >= 0 && index < g_k0_count ? g_k0_label[index] : "?";
     char buf[96];
-    snprintf(buf, sizeof buf, "crashtest: ring0 %s refused\n",
-             index >= 0 && index < g_k0_count ? g_k0_label[index] : "?");
+    snprintf(buf, sizeof buf, "crashtest: ring0 %s %s\n", name, refused ? "refused" : "waiting");
     ulog(buf);
-    snprintf(g_status_msg, sizeof g_status_msg,
-             "Refused: boot with `faultinject` to arm kernel faults");
+    if (refused)
+        snprintf(g_status_msg, sizeof g_status_msg,
+                 "Refused: boot with `faultinject` to arm kernel faults");
+    else
+        snprintf(g_status_msg, sizeof g_status_msg, "%s is armed: the crash comes later", name);
     uapp_redraw(a);
 }
 
@@ -210,8 +213,10 @@ static void build(void) {
     g_armed = 0;
     if (sys_crashtest(&m) == 0) {
         g_armed = (m.flags & CRASH_F_ARMED) ? 1 : 0;
-        int n = m.count;
-        if (n > MAX_KERNEL_KINDS) n = MAX_KERNEL_KINDS;
+        int n = g_k0_listed = m.count;
+        g_k0_btn = calloc((size_t)n, sizeof *g_k0_btn);
+        g_k0_label = calloc((size_t)n, sizeof *g_k0_label);
+        if (!g_k0_btn || !g_k0_label) n = 0;
         for (int i = 0; i < n; i++) {
             memset(&m, 0, sizeof m);
             m.op = CRASH_OP_LIST;
@@ -233,7 +238,7 @@ static void build(void) {
     g_status.count = 1;
 
     char buf[64];
-    snprintf(buf, sizeof buf, "crashtest: armed %d kinds %d\n", g_armed, g_k0_count);
+    snprintf(buf, sizeof buf, "crashtest: armed %d kinds %d of %d\n", g_armed, g_k0_count, g_k0_listed);
     ulog(buf);
 }
 
