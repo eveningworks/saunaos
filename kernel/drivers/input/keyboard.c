@@ -503,6 +503,7 @@ static void key_event(uint16_t keycode, int down, uint16_t wire, int extended) {
     // through input_report_key().
     splash_key(keycode, down);
     if (down) input_note_activity();   // a person is here (QUERY_INPUT)
+    else scheduler_idle_kick();        // a release waits for nobody either
     uint64_t f = irq_save();
     key_event_body(keycode, down, wire, extended);
     irq_restore(f);

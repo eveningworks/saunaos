@@ -14,6 +14,8 @@
 #include "ktest.h"
 #include "win_input.h"
 #include "scheduler.h"
+#include "sched_internal.h" // ROT_KERNEL
+#include "input.h"       // input_note_activity()
 #include "tty.h"
 #include "pipe.h"        // pipe_wait_chan() -- one channel per pipe
 #include "win_input.h"  // win_input_wait_chan() -- the compositor's own channel
@@ -846,6 +848,36 @@ KTEST("sched", "a slot is not interruptible between claimable and freed") {
     KTEST_ASSERT_EQ(g_unused_if, 0);
 }
 
+
+KTEST("sched", "waiting input brings the kernel's loop ahead of a realtime process, for one pass") {
+    // The compositor is realtime and an animation keeps it running for 200 ms: the
+    // pointer stood still for all of it. The control is the pick before the input, and
+    // the bound the one after a pass: a loop kept ahead would starve the desktop.
+    static uint64_t tf[SCHED_TF_SLOTS];
+    static const char chan;
+    int before = -9, input = -9, after = -9, w;
+
+    scheduler_preempt_disable();
+    w = scheduler_test_park(tf, &chan, SCHED_WAIT_EVENT);
+    if (w >= 0) {
+        scheduler_set_class(scheduler_slot_pid(w), SCHED_RR, 1);
+        scheduler_wake(&chan, 0);
+        before = scheduler_test_pick(-1);
+        input_note_activity();                         // what every device's motion and press calls
+        input = scheduler_test_pick(-1);
+        scheduler_idle();                              // the pass
+        after = scheduler_test_pick(-1);
+        scheduler_set_class(scheduler_slot_pid(w), SCHED_OTHER, 0);
+        (void)scheduler_test_take_resched();
+    }
+    scheduler_test_release(w);
+    scheduler_preempt_enable();
+
+    if (w < 0) KTEST_SKIP("no free process slots to fabricate");
+    KTEST_ASSERT_EQ(before, w);
+    KTEST_ASSERT_EQ(input, ROT_KERNEL);
+    KTEST_ASSERT_EQ(after, w);
+}
 
 // **A CONTEXT IS NOT PICKED, NOR ITS SLOT REUSED, WHILE A CORE IS STILL
 // ON ITS STACK** (scheduler.c's live_of()): a switch lets the scheduler

@@ -1556,6 +1556,11 @@ uint64_t scheduler_test_vruntime(int idx);
 void scheduler_cpu_time(uint64_t *proc_ns, uint64_t *kernel_ns);
 
 void scheduler_idle(void);
+// A device has input for that work (a pointer motion, a key): the loop's next
+// pass runs now, ahead of whatever has core 0, realtime or not -- Linux's
+// threaded interrupts outrank a realtime compositor the same way. From an
+// interrupt, on any core.
+void scheduler_idle_kick(void);
 
 // The kernel context's idle WAIT: `sti; hlt`, with the tick stopped for
 // the duration when nothing is runnable (kernel/clockevent.h's tickless

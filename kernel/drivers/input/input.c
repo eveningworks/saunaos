@@ -5,6 +5,7 @@
 // that already exist (keyboard.c's key ring, mouse.c's pointer). It does
 // not own state of its own, because a third place to keep "where is the
 // pointer" would be a third place for it to be wrong.
+#include "scheduler.h"   // scheduler_idle_kick()
 #include "clockevent.h" // clockevent_idle_wake_by() -- a polled source keeps a tickless idle waking
 #include "clocksource.h"
 #include "input.h"
@@ -133,6 +134,7 @@ static volatile uint64_t g_input_events, g_input_last_ms;
 void input_note_activity(void) {
     __atomic_fetch_add(&g_input_events, 1, __ATOMIC_RELAXED);
     __atomic_store_n(&g_input_last_ms, clocksource_now_ns() / 1000000ull, __ATOMIC_RELAXED);
+    scheduler_idle_kick();
 }
 
 void input_activity_read(uint64_t *events, uint64_t *last_ms) {

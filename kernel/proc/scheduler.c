@@ -839,8 +839,13 @@ static int fair_walk(int from, int npos, int *pick, uint64_t *pv, int *pd, int f
     return found;
 }
 
+// INPUT IS WAITING FOR THE KERNEL'S LOOP (scheduler_idle_kick()): its next
+// pass comes ahead of everything, the realtime class too.
+static volatile int g_idle_due;
+
 static int pick_next(int start, uint64_t *pv_out, int *rt_held) {
     *rt_held = 0;
+    if (g_idle_due && !on_ap() && kernel_slot_runnable()) return ROT_KERNEL;
     if (__atomic_load_n(&g_rt_list.count, __ATOMIC_ACQUIRE)) {
         rq_lock(RQ_RT);
         rt_period_roll(clocksource_now_ns());
@@ -1567,6 +1572,7 @@ void switch_to(int from, int idx) {
 // three. Kept as its own function purely so both callers (the tick and
 // the exit path) state the same thing once.
 void switch_to_kernel(int from) {
+    if (!on_ap()) g_idle_due = 0;   // ONE turn: this context may be anywhere, not in the loop that clears it
     check_one_running("to_kernel");
     sched_rq_check("to_kernel", -1);
     trace_sched("to_kernel", -1);
@@ -3047,12 +3053,22 @@ void scheduler_demo_run(void) {
     klog_write("scheduler: demo complete\n");
 }
 
+// See scheduler.h. THE COMPOSITOR IS REALTIME and an animation keeps it
+// running for 200 ms, so a loop that only had its fair turn left the pointer
+// frozen, and clicks unread, until the window had closed. A pass is
+// microseconds, and the halt after it hands the core straight back.
+void scheduler_idle_kick(void) {
+    g_idle_due = 1;
+    if (on_ap() || current_index >= 0) sched_kick_core(0);
+}
+
 // See scheduler.h: the kernel's idle work, in one place instead of in
 // whichever loop happened to be running. Adding a second thing here
 // means it becomes live in every waiting loop at once -- which is the
 // point, and also the risk, so the bar is the same one the rest of this
 // repo holds: it must be safe wherever the kernel is idle.
 void scheduler_idle(void) {
+    g_idle_due = 0;
     debug_console_poll();
     // Input devices that have no interrupt of their own. Empty unless
     // something registered a poll() -- the PS/2 pair does not, being
