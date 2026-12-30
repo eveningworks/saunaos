@@ -608,6 +608,11 @@ def put_conf(args, path, text):
     vm(args, "put", path, "/etc/remote.conf")
 
 
+def left(dc):
+    """How many viewers' sessions the machine has logged the end of."""
+    return len([ln for ln in dc.logs("remoted: vnc:", clear=False) if "disconnected" in ln])
+
+
 def connect_async(args):
     """Connects in a thread -- the handshake waits for the answer at the
     screen -- and returns a dict the thread fills: viewer or error."""
@@ -1289,9 +1294,19 @@ def main():
                 got == clip.encode("latin-1"), repr(got))
         echo = v.wait_cut(2)
         r.check("...and is not sent back to the viewer that copied it", echo is None, repr(echo))
-        other.close()
-        for k in (0xFFE3, 0xFFE1):     # Ctrl+Shift+V: the Terminal's paste
+        # ANOTHER VIEWER LEAVES WHILE THIS ONE HOLDS Ctrl+Shift, the
+        # Terminal's paste: what one viewer holds is its own, so V is still
+        # the paste. A kernel that let go of everything typed a V instead,
+        # and only sometimes while the two raced.
+        gone = left(dc)
+        for k in (0xFFE3, 0xFFE1):
             v.key(k, True)
+        dc.cursor()                    # a round trip: the keys are in first
+        other.close()
+        end = time.time() + 20
+        while left(dc) == gone and time.time() < end:
+            time.sleep(0.2)            # sleep-ok: polls for the line it needs, bounded
+        r.check("the other viewer's session ended while Ctrl and Shift were held", left(dc) > gone)
         v.tap(ord("V"))
         for k in (0xFFE1, 0xFFE3):
             v.key(k, False)

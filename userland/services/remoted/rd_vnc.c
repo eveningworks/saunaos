@@ -1001,6 +1001,15 @@ int rd_vnc_session(const struct uremote_conf *c, uint32_t peer) {
         ushot_close(&v.shot);
         return 1;
     }
+    // Sent when it CHANGES, as every server does. No object, no clipboard:
+    // the screen is still shared. BEFORE THE VIEWER IS TOLD IT IS IN: a
+    // copy made from then on is a change it must hear of.
+    v.clip_ok = ushot_clip_open(&v.shot, RD_CLIP_MAX) == 0;
+    if (!v.clip_ok || ushot_clip_serial(&v.shot, &v.clip_seen) < 0) {
+        rd_log("remoted: vnc: %s: no clipboard to share\n", ip);
+        v.clip_ok = 0;
+    }
+    v.clip_now = v.clip_seen;
     uint8_t shared;
     deadline(HANDSHAKE_S);
     int in = read_full(&shared, 1) && server_init(&v);
@@ -1017,14 +1026,6 @@ int rd_vnc_session(const struct uremote_conf *c, uint32_t peer) {
     v.tx = (v.w + CMP_TILE - 1) / CMP_TILE;
     v.ty = (v.h + CMP_TILE - 1) / CMP_TILE;
     v.damage_pending = v.cursor_dirty = 1;
-    // Sent when it CHANGES, as every server does. No object, no clipboard:
-    // the screen is still shared.
-    v.clip_ok = ushot_clip_open(&v.shot, RD_CLIP_MAX) == 0;
-    if (!v.clip_ok || ushot_clip_serial(&v.shot, &v.clip_seen) < 0) {
-        rd_log("remoted: vnc: %s: no clipboard to share\n", ip);
-        v.clip_ok = 0;
-    }
-    v.clip_now = v.clip_seen;
     v.st_t0 = now_ns();
     int ok = 1;
     while (ok) {

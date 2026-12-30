@@ -145,7 +145,7 @@
   - Only a process spawned from `/bin/remoted` may call it
   - A CHARACTER is typed on the ACTIVE layout
   - Injected buttons are a SEPARATE MASK
-  - Everything injected is tracked and released
+  - Everything injected is tracked PER VIEWER and released
 - [A BUTTON OR A KEY IS AN EDGE AND IS QUEUED; A POSITION IS A LEVEL AND IS SAMPLED](#a-button-or-a-key-is-an-edge-and-is-queued-a-position-is-a-level-and-is-sampled)
 - [A CONTROL TRANSFER ENDS AT ITS STATUS STAGE, NOT AT A SHORT DATA STAGE](#a-control-transfer-ends-at-its-status-stage-not-at-a-short-data-stage)
 - [A BULK ENDPOINT WHOSE PROTOCOL STALLS ON PURPOSE IS RECOVERED BY ITS DRIVER, BOTH HALVES](#a-bulk-endpoint-whose-protocol-stalls-on-purpose-is-recovered-by-its-driver-both-halves)
@@ -2052,9 +2052,12 @@ try (`docs/decisions/drivers.md` has why it is not the compositor's).
 - **Injected buttons are a SEPARATE MASK** (`mouse_inject_buttons()`)
   OR'd with the devices'. A new pointer source that reports a whole mask
   must not write the injected half.
-- **Everything injected is tracked and released** -- by
+- **Everything injected is tracked PER VIEWER and released** -- by
   `INPUT_INJECT_RELEASE` at a session's end and from `scheduler_on_exit()`
-  when the injector dies. A new kind of held input joins that tracking.
+  when the injector dies. A key or button is up once no viewer holds it:
+  one shared record let a viewer who left release the Ctrl another was
+  holding, and their paste typed a V. A new kind of held input joins that
+  tracking (`struct injector`).
 
 ## A BUTTON OR A KEY IS AN EDGE AND IS QUEUED; A POSITION IS A LEVEL AND IS SAMPLED
 

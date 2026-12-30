@@ -3356,7 +3356,7 @@ struct sys_rlimit {
 #define INPUT_INJECT_POINTER  4 // x, y: SCREEN pixels; code: the button
                                 // mask (bit0 left, bit1 right, bit2 middle)
 #define INPUT_INJECT_WHEEL    5 // x: notches, + = away from the user
-#define INPUT_INJECT_RELEASE  6 // let go of everything held
+#define INPUT_INJECT_RELEASE  6 // let go of everything THIS process holds
 #define INPUT_INJECT_E0 0x100
 
 struct input_inject {

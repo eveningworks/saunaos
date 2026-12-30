@@ -70,5 +70,4 @@ before writing a rate here, and before believing an old one.
 - [ ] **`desktop_entries_test`'S "NO FRAME WAS SLOW IN 'desktop_entries'" FAILED 4 TIMES IN ~280 RUNS** (last 2026-12-30, 80 ms with a dozen guests up) -- details in test-flakes-details.md
 - [ ] **`w16_gui_test`: ONE OF THREE CHECKS THAT CLICK OR TYPE FAILS IN ABOUT 1 RUN IN 30** (OK saves D:, Open the trace, Delta > Shorten; none since 2026-12-27) -- details in test-flakes-details.md
 - [ ] **`dos16_hostcheck.py`'s "voodoo drawn on its own thread" RUNS OUT ITS 5 s ON A BUSY HOST** (2026-12-26: 3 of 1000 runs on 7846a3cc9, 16-40 side by side; 0 of 40 alone; cause NOT established) -- details in test-flakes-details.md
-- [ ] **`vnc_test` FAILS ONE OF ITS TWO CLIPBOARD CHECKS EVERY RUN** (2026-12-30, 7 of 7, on 8ed8fbeca too) -- details in test-flakes-details.md
 - [ ] **`rename_migrate_test` AND `oom_test` WERE RED ON 2026-12-30 AND HAVE NOT BEEN READ** (1 of 1 and 2 of 2) -- details in test-flakes-details.md

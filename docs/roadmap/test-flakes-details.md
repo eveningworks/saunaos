@@ -98,10 +98,6 @@ By `test_history.py`, in 605 recorded runs to 2026-12-30: "OK saves D:'s Type an
 
 `tools/tests/sweep/multidisk_test.py` boots with a second TFS3 volume, the one guest where the `[fs]` KTEST "a committed transaction that cannot be applied stops the writes" does not skip. It logs `tfs3: journal barrier failed -- transaction abandoned, targets untouched`: the failure landed on the barrier BEFORE the commit point, where the test arms `fault_fail_block_flushes(1, 1)` for the one after it. So the flush it counts to is no longer the second of that commit -- another flush came first, or the first barrier is skipped -- and which is NOT established. 2026-12-30: 41 passed, 7 failed in the `fs` suite there, against none on one disk; the other six have not been read, and may follow from the volume the first left in another state than it expects. The path itself is therefore untested today.
 
-### `vnc_test` FAILS ONE OF ITS TWO CLIPBOARD CHECKS EVERY RUN
-
-2026-12-30, seven runs, 62 of 63 checks each: "pasted in the Terminal, it is UTF-8 on this machine" 5 times, "a viewer's copy reaches the other viewer, as Latin-1" twice; three of the runs on 8ed8fbeca, so not that day's change. In the first the shell's history ends in a line `V`: Ctrl+Shift+V sent as separate key events arrived as a typed V, so nothing was pasted. In the second the other viewer heard nothing for 10 s. Whether a person's paste over remote desktop fails the same way has NOT been tried.
-
 ### `rename_migrate_test` AND `oom_test` WERE RED ON 2026-12-30 AND HAVE NOT BEEN READ
 
 In the first on-demand sweep since October, beside other guests, so a red here may be load.
