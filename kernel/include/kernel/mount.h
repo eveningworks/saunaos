@@ -278,6 +278,10 @@ const struct mount *mount_resolve_lockless(const char *path, const char **out_su
 void mount_table_write_begin(void);
 void mount_table_write_end(void);
 
+// A mount's number, from 1: its slot's, so it is given again once the slot is
+// empty, as Linux's anonymous st_dev is. 0 for NULL.
+uint32_t mount_number(const struct mount *m);
+
 // The root mount, or NULL. What fs_backend_name()/fs_is_persistent()
 // answer for, since every caller that predates mounts means the root.
 const struct mount *mount_root(void);

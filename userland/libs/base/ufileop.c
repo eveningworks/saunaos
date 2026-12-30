@@ -110,32 +110,6 @@ static void set_folder_attrs(struct ufileop *s, const struct ufileop_policy *p,
     set_owner_mode(s, p, a, dst);
 }
 
-// Is no other disk mounted inside `s->tree`? AN INODE NUMBER NAMES A FILE
-// ON ONE DISK ONLY, and st_dev is always 0 here, so in a tree over two
-// disks a match may be another file altogether. Asked at the first file
-// with two names; "cannot tell" is no.
-static int on_one_disk(struct ufileop *s) {
-    if (s->one_disk) return s->one_disk > 0;
-    s->one_disk = -1;
-    char *root = realpath(s->tree, NULL);
-    if (!root) return 0;
-    size_t n = strlen(root);
-    while (n > 1 && root[n - 1] == '/') n--;
-    int inside = 0, seen = 0;
-    struct query_fsinfo fs;
-    QUERY_FOREACH(QUERY_FSINFO, fs, i) {
-        if (!(fs.flags & QUERY_FS_MOUNTED)) continue;
-        seen = 1;
-        size_t m = strlen(fs.point);
-        // A name cut at the record's length counts as inside.
-        if (n == 1 ? m > 1 : strncmp(fs.point, root, n) == 0 && fs.point[n] == '/') inside = 1;
-        if (m + 1 >= sizeof fs.point) inside = 1;
-    }
-    free(root);
-    if (seen && !inside) s->one_disk = 1;
-    return s->one_disk > 0;
-}
-
 static uint64_t inode_of(const char *path) {
     struct stat st;
     return stat(path, &st) == 0 ? st.st_ino : 0;
@@ -145,7 +119,7 @@ static uint64_t inode_of(const char *path) {
 // by the inode alone: a move has unlinked the names before this one.
 static struct ufileop_link *link_find(struct ufileop *s, const struct stat *st) {
     for (int i = 0; i < s->nlinks; i++)
-        if (s->links[i].ino == st->st_ino) return &s->links[i];
+        if (s->links[i].ino == st->st_ino && s->links[i].dev == st->st_dev) return &s->links[i];
     return 0;
 }
 
@@ -158,10 +132,11 @@ static void link_met(struct ufileop *s, struct ufileop_link *l) {
 }
 
 static void link_remember(struct ufileop *s, const struct stat *st, const char *dst) {
-    if (!on_one_disk(s) || !UGROW(s->links, s->links_cap, s->nlinks + 1)) return;   // the next name is a copy, then
+    // No st_dev, a kernel older than this: the number may be another disk's file.
+    if (!st->st_dev || !UGROW(s->links, s->links_cap, s->nlinks + 1)) return;   // the next name is a copy, then
     char *d = strdup(dst);
     if (!d) return;
-    s->links[s->nlinks++] = (struct ufileop_link){ st->st_ino, inode_of(dst), (unsigned)st->st_nlink - 1, d };
+    s->links[s->nlinks++] = (struct ufileop_link){ st->st_dev, st->st_ino, inode_of(dst), (unsigned)st->st_nlink - 1, d };
 }
 
 static void links_free(struct ufileop *s) {
@@ -180,20 +155,30 @@ char *ufileop_resolve_dest(const char *src, const char *dst) {
 }
 
 int ufileop_same(const char *a, const char *b) {
-    struct sys_stat x, y;
-    if (strcmp(a, b) == 0) return 1;
-    // Two names on a disk with inodes are two names, linked or not.
-    return strcasecmp(a, b) == 0 && sys_stat(a, &x) == 0 && sys_stat(b, &y) == 0 &&
-           !((x.flags | y.flags) & SYS_STAT_INODES) && x.ino == y.ino && x.is_dir == y.is_dir;
+    struct stat x, y;
+    if (strcmp(a, b) == 0 || upath_same(a, b)) return 1;
+    if (stat(b, &y) != 0 || stat(a, &x) != 0 || x.st_dev != y.st_dev || x.st_ino != y.st_ino ||
+        (x.st_mode & S_IFMT) != (y.st_mode & S_IFMT)) return 0;
+    if (!S_ISDIR(x.st_mode) && (!S_ISREG(x.st_mode) || x.st_nlink > 1)) return 0;
+    // No numbers to go by (a kernel from before st_dev, the root of a RAM
+    // disk): the names, A-Z folded.
+    return (x.st_dev && x.st_ino) || strcasecmp(a, b) == 0;
 }
 
 int ufileop_inside(const char *src, const char *dst) {
-    size_t n = strlen(src);
-    if (!n || strncasecmp(dst, src, n) != 0 || (dst[n] != '/' && dst[n] != '\0')) return 0;
-    if (strncmp(dst, src, n) == 0) return 1;
-    char *top = strndup(dst, n);
-    int inside = !top || ufileop_same(src, top);   // out of memory: refuse
-    free(top);
+    char *cwd = getcwd(0, 0);
+    char *s = cwd ? upath_resolve(cwd, src) : 0, *d = cwd ? upath_resolve(cwd, dst) : 0;
+    free(cwd);
+    int inside = !s || !d;   // out of memory: refuse
+    // `dst` and every folder above it but the root, each against `src`.
+    for (char *end = d ? d + strlen(d) : 0; !inside && end; end = strrchr(d, '/')) {
+        *end = '\0';
+        if (!*d) break;
+        inside = ufileop_same(s, d);
+    }
+    if (!inside && s && !strcmp(s, "/")) inside = 1;
+    free(s);
+    free(d);
     return inside;
 }
 
@@ -307,7 +292,7 @@ static int copy_file(struct ufileop *s, const struct ufileop_policy *p,
     if (in < 0) { report(s, p, src, sys_errno()); return 1; }
     struct ufileop_attr attr = read_attrs(s, p, src);
     struct stat id;
-    int linked = s->tree && stat(src, &id) == 0;
+    int linked = s->keep_links && stat(src, &id) == 0;
     struct ufileop_link *twin = linked ? link_find(s, &id) : 0;
 
     // A REPLACE SETS THE OLD FILE ASIDE rather than truncating it: a copy
@@ -454,8 +439,7 @@ static int make_folder(struct ufileop *s, const struct ufileop_policy *p,
 static int copy_tree(struct ufileop *s, const struct ufileop_policy *p,
                       const char *src, const char *dst, int move) {
     s->qhead = s->qtail = 0;
-    s->tree = p && (p->keep & UFILEOP_KEEP_LINKS) ? src : 0;
-    s->one_disk = 0;
+    s->keep_links = p && (p->keep & UFILEOP_KEEP_LINKS);
     struct ufileop_attr attr;
     if (!make_folder(s, p, src, dst, &attr)) return 1;
     char *dst_copy = strdup(dst);
@@ -571,7 +555,7 @@ static int finish(struct ufileop *s) {
 
 static void begin(struct ufileop *s) {
     s->cancelled = s->failed = 0;
-    s->tree = 0;
+    s->keep_links = 0;
 }
 
 int ufileop_copy(const char *src, const char *dst_arg, struct ufileop *s,
@@ -613,14 +597,14 @@ int ufileop_move(const char *src, const char *dst_arg, struct ufileop *s,
 
     // Its own name in another case: a rename, never a conflict with itself
     // or a move into itself.
-    if (strcmp(src, dst_arg) != 0 && ufileop_same(src, dst_arg)) {
+    if (!upath_same(src, dst_arg) && ufileop_same(src, dst_arg)) {
         if (sys_rename(src, dst_arg) == 0) landed(p, src, dst_arg);
         else report(s, p, src, sys_errno());
         return finish(s);
     }
     char *dst = ufileop_resolve_dest(src, dst_arg);
     if (!dst) report(s, p, dst_arg, ENOMEM);
-    else if (strcmp(src, dst) == 0) {}   // already there
+    else if (upath_same(src, dst)) {}   // already there
     else if (st.is_dir && ufileop_inside(src, dst)) report(s, p, dst, EINVAL);
     else move_to(src, &dst, st.is_dir, s, p);
     free(dst);

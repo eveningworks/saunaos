@@ -422,6 +422,7 @@ int fs_has(uint32_t cap);
 // question to ask before an op on /boot or /tmp. 0 for a bad path.
 int fs_path_has(const char *path, uint32_t cap);
 uint32_t fs_path_caps(const char *path);   // all of them; 0 for a path on no mount
+uint32_t fs_path_dev(const char *path);    // which mount holds it (struct sys_statx's `dev`); 0 for none
 
 // Hardlink: a second name for an existing file. Returns 1 on success,
 // 0 on failure -- including "the active filesystem has no hardlinks"

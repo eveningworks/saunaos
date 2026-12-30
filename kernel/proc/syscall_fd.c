@@ -1094,7 +1094,7 @@ static int sys_fstat_held(struct syscall_ctx *c, struct open_file *f) {
     return 0;
 }
 
-int fstat_fill(uint64_t pml4, int fd, struct sys_stat *out, uint32_t *uid, uint32_t *gid) {
+int fstat_fill(uint64_t pml4, int fd, struct sys_stat *out, uint32_t *uid, uint32_t *gid, uint32_t *dev) {
     int di;
     struct open_file *f = fd_get_held(pml4, fd, &di);
     if (!f) { fd_put(di); return -EBADF; }
@@ -1105,7 +1105,9 @@ int fstat_fill(uint64_t pml4, int fd, struct sys_stat *out, uint32_t *uid, uint3
     // anything else -- a pipe,
     // a socket, a terminal -- is the caller's own, as Linux's pipefs inode is.
     struct fs_stat_info st;
+    *dev = 0;
     if (f->ops == &file_fd_ops && fs_attrs(f->file.name, &st)) {
+        *dev = fs_path_dev(f->file.name);
         *uid = st.uid;
         *gid = st.gid;
         out->mode = st.mode;

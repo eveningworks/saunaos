@@ -1924,10 +1924,11 @@ static int fat32_stat(void *st, const char *path, struct fs_stat_info *out) {
     if (!lookup(sbi, path, &e)) return 0;
     if (!out) return 1;
     // NO REAL INODES (hence no FS_CAP_INODES): FAT has no inode number,
-    // so the first cluster is used as a stable-enough identity. It IS
-    // unique among files that have data, and it is 0 for every empty
-    // file -- which is exactly why the capability is not claimed.
-    out->ino = e.cluster;
+    // so the first cluster is used as a stable-enough identity. An empty
+    // file has none: where its entry is stands in (Linux's i_pos), above
+    // any cluster number, until its first byte -- so the capability is
+    // not claimed.
+    out->ino = e.cluster ? e.cluster : ~((uint64_t)e.loc.sector << 32 | e.loc.offset);
     out->created = fat_to_epoch(e.crt_date, e.crt_time);
     out->modified = fat_to_epoch(e.wrt_date, e.wrt_time);
     // NO PERMISSION BITS (hence no FS_CAP_MODE), but FAT does carry a

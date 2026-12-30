@@ -942,9 +942,10 @@ int sys_statx(struct syscall_ctx *c) {
         if (!path) { c->regs[14] = (uint64_t)(int64_t)-ENOMEM; return 0; }
         rc = resolve_user_path(c->pml4, c->a0, path, UNVEIL_R, FSP_ASK_SEARCH);
         if (!rc) rc = stat_fill(path, &out.st, &out.uid, &out.gid);
+        if (!rc) out.dev = fs_path_dev(path);
         kpath_put(path);
     } else {
-        rc = fstat_fill(c->pml4, (int)c->a1, &out.st, &out.uid, &out.gid);
+        rc = fstat_fill(c->pml4, (int)c->a1, &out.st, &out.uid, &out.gid, &out.dev);
     }
     if (!rc && !vmm_copy_to_user(c->pml4, c->a2, &out, sizeof out)) rc = -EFAULT;
     c->regs[14] = (uint64_t)(int64_t)rc;

@@ -231,7 +231,7 @@ def main():
         res.check("the guest reads back what it wrote",
                   f"{zlib.crc32(big)} {len(big)}" in back, back.strip()[-200:])
 
-        out = g.run("/tests/foldrename_test /mnt/h")
+        out = g.run("/tests/foldrename_test /mnt/h all")
         res.check("rename() to a name in another case, on exFAT", "foldrename_test: all checks passed" in out,
                   out.strip()[-600:])
         # Random writes, truncates, renames and replaces against a model;

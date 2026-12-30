@@ -88,6 +88,9 @@ LX_CALL(statx) {
     if (rc < 0) return rc;
     out->uid = h.stx_uid;
     out->gid = h.stx_gid;
+    unsigned type = h.stx_mode & S_IFMT;
+    if (a1 || type == S_IFREG || type == S_IFDIR)       // a pipe or a socket is on no disk
+        out->dev = h.stx_dev_major << 20 | h.stx_dev_minor;
     return 0;
 }
 

@@ -1250,6 +1250,11 @@ uint32_t fs_path_caps(const char *path) {
     return resolve(path, &r) ? r.m->fs->caps : 0;
 }
 
+uint32_t fs_path_dev(const char *path) {
+    struct resolved r;
+    return resolve(path, &r) ? mount_number(r.m) : 0;
+}
+
 int fs_path_has(const char *path, uint32_t cap) { return (fs_path_caps(path) & cap) == cap; }
 
 int fs_rename_replace(const char *oldpath, const char *newpath) {

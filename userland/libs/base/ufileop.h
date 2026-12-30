@@ -133,7 +133,7 @@ struct ufileop_attr {
 
 // The first copy of a file with several names, until all have been met.
 struct ufileop_link {
-    uint64_t ino, dst_ino;
+    uint64_t dev, ino, dst_ino;
     unsigned left;
     char *dst;
 };
@@ -155,10 +155,8 @@ struct ufileop {
     struct ufileop_attr *qattr;
     int qhead, qtail, qcap_src, qcap_dst, qcap_attr;
 
-    // UFILEOP_KEEP_LINKS, one operation's. `tree` is the source's root while
-    // its links may be told by inode, NULL otherwise.
-    const char *tree;
-    int one_disk;                 // of `tree`: 0 not asked yet
+    // UFILEOP_KEEP_LINKS, one operation's.
+    int keep_links;
     struct ufileop_link *links;
     int nlinks, links_cap;
 
@@ -216,12 +214,14 @@ int ufileop_name_ok(const char *name);
 // out of memory.
 char *ufileop_resolve_dest(const char *src, const char *dst);
 
-// Are the two one file under one name? `foo` and `Foo` are where names fold
-// case (FAT, exFAT), for A-Z; elsewhere only the same path is.
+// Do both paths, which may be relative, name one file or folder? `foo` and
+// `Foo` do where names fold case (FAT, exFAT), as a short name and its long
+// one do. Two hard links do not: they are two names, and one may replace the
+// other.
 int ufileop_same(const char *a, const char *b);
 
-// Is `dst` inside `src`, by ufileop_same()'s measure? Copying a directory into itself never
-// terminates; coreutils refuses it too, and finding out by filling the
+// Is `dst` inside `src` (or `src` itself), by ufileop_same()'s measure?
+// Copying a directory into itself never terminates; coreutils refuses it too, and finding out by filling the
 // disk is a bad way to learn.
 int ufileop_inside(const char *src, const char *dst);
 

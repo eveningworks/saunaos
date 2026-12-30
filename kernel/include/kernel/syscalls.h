@@ -523,7 +523,7 @@ int sys_statx(struct syscall_ctx *c);
 // SYS_STATX on a descriptor (kernel/proc/syscall_fd.c): SYS_FSTAT's record
 // and the owner. 0 or -EBADF.
 struct sys_stat;
-int fstat_fill(uint64_t pml4, int fd, struct sys_stat *out, uint32_t *uid, uint32_t *gid);
+int fstat_fill(uint64_t pml4, int fd, struct sys_stat *out, uint32_t *uid, uint32_t *gid, uint32_t *dev);
 int sys_ftruncate(struct syscall_ctx *c);
 int sys_utime(struct syscall_ctx *c);
 int sys_utimens(struct syscall_ctx *c);

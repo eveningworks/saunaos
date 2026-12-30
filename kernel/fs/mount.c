@@ -117,6 +117,11 @@ int mount_count(void) {
     return n;
 }
 
+uint32_t mount_number(const struct mount *m) {
+    for (int i = 0; m && i < mt_cap(); i++) if (mt(i) == m) return (uint32_t)i + 1;
+    return 0;
+}
+
 const struct mount *mount_at(int index) {
     int n = 0;
     for (int i = 0; i < mt_cap(); i++) {

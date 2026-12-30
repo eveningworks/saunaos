@@ -752,9 +752,9 @@ static int exfat_stat(void *st, const char *path, struct fs_stat_info *out) {
     struct exf_node n;
     if (!x->mounted || !exf_lookup(x, path, &n)) return 0;
     if (!out) return 1;
-    // No inodes, as FAT32: the first cluster stands in, and is 0 for every
-    // empty file -- which is why FS_CAP_INODES is not claimed.
-    out->ino = n.s.first;
+    // No inodes, as FAT32: the first cluster stands in, and for an empty
+    // file, which has none, where its entry is.
+    out->ino = n.s.first ? n.s.first : ~((uint64_t)n.loc.dir.first << 32 | (uint32_t)n.loc.index);
     out->created = to_epoch(n.crt, n.crt_10ms, n.crt_utc);
     out->modified = to_epoch(n.mod, n.mod_10ms, n.mod_utc);
     int ro = (n.attr & ATTR_RO) != 0;

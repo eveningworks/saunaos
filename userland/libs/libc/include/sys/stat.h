@@ -101,7 +101,7 @@ int fchmod(int fd, mode_t mode);
 #define S_ISVTX 01000
 
 struct stat {
-    dev_t     st_dev;      // always 0: st_ino alone does not name a file across two disks
+    dev_t     st_dev;      // which mounted disk; with st_ino it names one file. 0 on a kernel before 0.7.1
     ino_t     st_ino;      // the filesystem's own, where it has them
     mode_t    st_mode;     // type bits | permission bits
     nlink_t   st_nlink;

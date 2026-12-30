@@ -1,10 +1,11 @@
-// foldrename_test [DIR] -- rename() where names fold case: FAT and exFAT.
+// foldrename_test [DIR [all]] -- rename() where names fold case: FAT and exFAT.
 //
 // A folder renamed to its own name in another case "already exists" there,
 // and rename() cleared the empty folder in the way -- the one it was asked
 // to rename (2026-12-30). DIR is a folder on such a volume;
 // tools/tests/sweep/fat32_test.py and tools/hostchecks/exfat_hostcheck.py
-// give it one. With none it uses /tmp, where `Foo` and `foo` are two names
+// give it one; "all" where letters beyond A-Z fold too, which FAT32's driver
+// does not do. With none it uses /tmp, where `Foo` and `foo` are two names
 // and the empty one IS replaced.
 #include <dirent.h>
 #include <errno.h>
@@ -101,6 +102,29 @@ int main(int argc, char **argv) {
         utest_checkf(rc != UFILEOP_OK && stat(at("empty/in"), &st) != 0, "`cp -r empty EMPTY/in` copies nothing");
         rc = ufileop_copy(at("NOTE.txt"), at("note.txt"), &s, 0);
         utest_checkf(rc != UFILEOP_OK && holds("NOTE.txt", "two"), "`cp NOTE.txt note.txt` leaves the file");
+
+        // Two EMPTY files have no cluster to tell them apart by.
+        put("nil", "");
+        put("void", "");
+        utest_check(ufileop_same(at("nil"), at("NIL")), "an empty file is itself in another case");
+        utest_check(!ufileop_same(at("nil"), at("void")), "...and not another empty file");
+        rc = ufileop_copy(at("void"), at("nil"), &s, 0);
+        utest_checkf(rc == UFILEOP_OK, "...so one replaces the other (r=%d)", rc);
+        unlink(at("void"));
+        unlink(at("nil"));
+    }
+    if (argc > 2) {
+        static struct ufileop s;
+        mkdir(at("\xc3\xa4iti"), 0755);   // "äiti", "ÄITI"
+        put("\xc3\xa4iti/leaf", "leaf");
+        utest_checkf(stat(at("\xc3\x84ITI"), &st) == 0, "a letter beyond A-Z folds there");
+        rc = ufileop_copy(at("\xc3\xa4iti"), at("\xc3\x84ITI/in"), &s, 0);
+        utest_checkf(rc != UFILEOP_OK && stat(at("\xc3\xa4iti/in"), &st) != 0, "`cp -r \xc3\xa4iti \xc3\x84ITI/in` copies nothing");
+        rc = ufileop_move(at("\xc3\xa4iti"), at("\xc3\x84iti"), &s, 0);
+        utest_checkf(rc == UFILEOP_OK && listed("\xc3\x84iti") == 1 && holds("\xc3\xa4iti/leaf", "leaf"),
+                     "`mv \xc3\xa4iti \xc3\x84iti` changes the folder's case");
+        unlink(at("\xc3\xa4iti/leaf"));
+        rmdir(at("\xc3\xa4iti"));
     }
 
     unlink(at("empty/leaf"));

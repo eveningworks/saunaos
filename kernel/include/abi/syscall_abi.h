@@ -1612,13 +1612,17 @@ struct sys_stat {
     uint32_t modified_ns;
 };
 
-// SYS_STATX's record: SYS_STAT's, then who owns it. A file on a
+// SYS_STATX's record: SYS_STAT's, then who owns it and where it is. A file on a
 // filesystem without owners reports its mount's; a shared-memory object,
 // the uid that created it; a pipe or a terminal, the caller's own ids.
 struct sys_statx {
     struct sys_stat st;
     uint32_t uid, gid;
-    uint32_t reserved[4];   // 0; room for what comes next
+    // WHICH MOUNTED DISK, Linux's st_dev: `ino` names a file on one disk only,
+    // the two together on the machine. One number per mount, given again once
+    // it is unmounted; 0 for what is on none (a pipe, a shared-memory object).
+    uint32_t dev;
+    uint32_t reserved[3];   // 0; room for what comes next
 };
 
 // The inode number above is the filesystem's own, not a synthetic one.

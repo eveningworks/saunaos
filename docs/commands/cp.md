@@ -43,7 +43,9 @@ Six refusals, each deliberate:
 - **A directory without `-r`** is refused, not silently skipped.
   `-r` is how you say a tree was meant.
 - **Copying a directory into itself** (`cp -r /docs /docs/backup`) is
-  refused before it starts, rather than discovered when the disk fills.
+  refused before it starts, rather than discovered when the disk fills --
+  however it is spelled: `cd /docs; cp -r . backup`, or on a stick another
+  case of the name.
 - **Source and destination being the same file** is refused.
 - **Two sources with one name** (`cp a/x b/x dir`): the first is copied
   and the second refused, rather than put over it.
@@ -77,8 +79,8 @@ at DEST takes its source's date and permissions as well.
 - **Permissions and owner on FAT32 and exFAT**, which store neither. The
   date is kept -- to two seconds on FAT32, which has no finer.
 - **The date on a network share**, which cannot be told one.
-- **Hard links** on a disk without them (a stick, `/tmp`), or when another
-  disk is mounted inside the folder being copied: each name is a file.
+- **Hard links** on a disk without them (a stick, `/tmp`): each name is a
+  file.
 
 A copy of a file others may not read is closed to them from the start,
 not only once it is done.

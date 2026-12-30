@@ -4,11 +4,6 @@ Each entry of [bugs.md](bugs.md) longer than a line, in full, under a heading th
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
-### `cp -r` OF A FOLDER INTO ITSELF UNDER ANOTHER CASE OF A NON-ASCII NAME IS NOT REFUSED ON EXFAT.
-
-**`cp -r` OF A FOLDER INTO ITSELF UNDER ANOTHER CASE OF A NON-ASCII NAME IS NOT REFUSED ON EXFAT.** Found by reading, 2026-12-30, not run. `ufileop_same()` (`userland/libs/base/ufileop.c`) folds A-Z only, where exFAT folds every letter, so `cp -r /m/äiti /m/ÄITI/x` copies the folder into itself until a path is too long. A FAT short alias (`PROGRA~1`) gets past it the same way. A MOVE is safe: the kernel compares the entries and answers `-EINVAL`. The fix is asking the kernel, whose `fs_same_entry()` has no system call.
-
-
 ### `delay_test`'S DISK CHECK FAILS EVERY RUN ON THE X99
 
 **`delay_test`'S DISK CHECK FAILS EVERY RUN ON THE X99** (2026-11-23, 6 of 6 at 97f76a90 and on per-core run queues): `disk: the writes parked on the disk (+0 ms)` -- 2 MiB written and synced on its NVMe with no disk wait billed. The ASUS passes. Whether the writes never park (a completion found by the reap before the sleep) or park unbilled is NOT established.
@@ -194,4 +189,3 @@ SaunaOS pauses on the RETRY rather than from a quirk table: the first attempt st
 This also explains what the earlier theories did not: why a replug always works (one enumeration, on an idle machine, with nothing before it to poison it), why the fault is correlated within a boot but not total, and why QEMU never shows it (no device ever stumbles there). **Next: make a failed enumeration prove it cleans up** -- log the slot, command-ring and endpoint state after one, and see what differs from a clean start.
 
 **MEASURE THIS ON THE LENOVO, NOT THE ASUS, and the reason is structural.** The ASUS's only network is the USB adapter, so when this bug fires there it takes away the very instrument used to observe it -- the machine is healthy and unreachable, and recovering it needs somebody physically present to reconnect the adapter (three times in one session on 2026-09-06, at roughly 2 boots in 4). The Lenovo has an ONBOARD PCIe NIC (r8169), so USB can fail completely and its log is still readable over the network. Both machines show the fault, so there is no reason to pay the ASUS's cost for it. **AND THE FIRST CORRELATION ANYONE HAS FOR IT, from the maintainer watching the machine: the firmware splash stays up LONGER on the boots where USB is lost.** That is a pre-OS difference, so whatever goes wrong is at least partly decided before SaunaOS runs -- which makes the BIOS-to-OS xHCI handoff the first thing to look at (`docs/conventions/kernel-hardware.md`, "THE BIOS OWNS THE xHCI UNTIL YOU ASK FOR IT"): a firmware that spent longer on its own USB phase may hand over a controller in a state the handoff does not expect. NOT established -- it is an eyeball correlation over a handful of boots, and the obvious next step is to time the handoff and log the ownership semaphore's state on every boot, so the correlation becomes a number that can be compared
-

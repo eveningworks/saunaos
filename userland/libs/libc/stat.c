@@ -73,6 +73,7 @@ int stat(const char *path, struct stat *st) {
     struct sys_statx sx;
     if (statx_or_old(path, -1, &sx) < 0) return -1;   // errno set
     fill(st, &sx.st);
+    st->st_dev = sx.dev;
     st->st_uid = sx.uid;
     st->st_gid = sx.gid;
     return 0;
@@ -90,6 +91,7 @@ int fstat(int fd, struct stat *st) {
     if (statx_or_old(0, fd, &sx) < 0) return -1;
     struct sys_stat s = sx.st;
     fill(st, &s);
+    st->st_dev = sx.dev;
     st->st_uid = sx.uid;
     st->st_gid = sx.gid;
     // A pipe and a socket are not regular files either, and saying so is

@@ -215,8 +215,8 @@ __attribute__((noinline)) static void keeps_tree(void) {
     CHECK(code == 0 && old(T "/kp/two") && at(T "/kp/two").st_ino != at(T "/kp/sub/one").st_ino &&
           holds(T "/kp/two", "same"), "cp -rp makes them two");
 
-    // A RAM disk mounted inside the tree: an inode number says nothing
-    // across the two, so no name is linked to another -- and all are there.
+    // A RAM disk mounted inside the tree: its files' inode numbers are some
+    // of the first disk's, and no name is linked across the two.
     mkdir(T "/kt/disk", 0755);
     int up = run(A("mount", "-t", "ramfs", "none", T "/kt/disk"));
     for (int i = 0; i < 40; i++) {
@@ -225,6 +225,8 @@ __attribute__((noinline)) static void keeps_tree(void) {
         snprintf(text, sizeof text, "n%d", i);
         put(p, text, O_TRUNC);
     }
+    CHECK(at(T "/kt/disk").st_dev && at(T "/kt/disk").st_dev != at(T "/kt").st_dev &&
+          at(T "/kt/disk/f1").st_dev == at(T "/kt/disk").st_dev, "st_dev tells the two disks apart");
     code = run(A("cp", "-a", T "/kt", T "/kd"));
     int right = 0;
     for (int i = 0; i < 40; i++) {
@@ -233,8 +235,9 @@ __attribute__((noinline)) static void keeps_tree(void) {
         snprintf(text, sizeof text, "n%d", i);
         right += holds(p, text);
     }
-    CHECK(up == 0 && code == 0 && right == 40 && at(T "/kd/two").st_nlink == 1 && holds(T "/kd/two", "same"),
-          "cp -a over two disks links nothing, and every file is its own");
+    CHECK(up == 0 && code == 0 && right == 40 && at(T "/kd/two").st_nlink == 2 &&
+          at(T "/kd/two").st_ino == at(T "/kd/sub/one").st_ino && holds(T "/kd/two", "same"),
+          "cp -a over two disks keeps one disk's links, and every file is its own");
     run(A("umount", T "/kt/disk"));
 }
 

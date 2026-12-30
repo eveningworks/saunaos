@@ -10,6 +10,7 @@
 #include <string.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <sys/stat.h>
 #include "rt/sys.h"
 #include "base/utest.h"
 #include "base/ufileop.h"
@@ -98,6 +99,57 @@ static void links_after_replace(void) {
                  holds(DIR "/ld/ls/z", "mine"), "a second name is not linked to a copy since replaced (r=%d, asked %d)", r, g_asked);
 }
 
+// A FOLDER IS NOT COPIED OR MOVED INTO ITSELF, however the two are spelled:
+// the spellings alone were compared, and `cd a; cp -r . x` never ended
+// (2026-12-30). The policy ends one that starts, or a failure would fill
+// the disk.
+static int one_step(void *ctx, const char *path, uint64_t done, uint64_t total) {
+    (void)path; (void)done; (void)total;
+    return ++*(int *)ctx < 20;
+}
+
+static void into_itself(void) {
+    static const char *const how[][2] = {
+        { ".", "x" }, { ".", "k/x" }, { "../self", "x" }, { DIR "/self", "x" }, { "../self", "k/../x" },
+        { "../self", DIR "/self/k/x" }, { "../../ufo-test/self", "../self/x" },
+    };
+    char was[256];
+    sys_mkdir(DIR "/self");
+    sys_mkdir(DIR "/self/k");
+    sys_mkdir(DIR "/selfie");
+    make(DIR "/self/f", "one");
+    if (!getcwd(was, sizeof was) || chdir(DIR "/self") != 0) { utest_check(0, "into the folder"); return; }
+    for (unsigned i = 0; i < sizeof how / sizeof how[0]; i++) {
+        int steps = 0;
+        struct ufileop_policy p = { .on_progress = one_step, .ctx = &steps };
+        int r = ufileop_copy(how[i][0], how[i][1], &g_s, &p);
+        utest_checkf(r == UFILEOP_FAILED && !steps && !exists("x") && !exists("k/x"),
+                     "in the folder, `cp -r %s %s` copies nothing (r=%d, %d steps)", how[i][0], how[i][1], r, steps);
+        ufileop_remove("x", 1, &g_s, 0);
+        ufileop_remove("k/x", 1, &g_s, 0);
+        r = ufileop_move(how[i][0], how[i][1], &g_s, &p);
+        utest_checkf(r == UFILEOP_FAILED && holds(DIR "/self/f", "one"), "...and `mv` moves nothing (r=%d)", r);
+    }
+    // What is NOT inside: a folder whose name only starts the same, and a
+    // way out through the folder itself.
+    utest_check(ufileop_copy(DIR "/self", "k/../../selfie/c", &g_s, 0) == UFILEOP_OK && holds(DIR "/selfie/c/f", "one"),
+                "a neighbour named alike takes the copy, by a path through the folder");
+    utest_check(ufileop_same("f", "../self/f") && !ufileop_same("f", DIR "/selfie/c/f"),
+                "one file by two paths is the same, its copy is not");
+    int linked = link("f", "f2");
+    utest_check(linked == 0 && !ufileop_same("f", "f2"), "two hard links are two names");
+    chdir(was);
+
+    struct stat here, up;
+    int fd = open(DIR "/self/f", O_RDONLY);
+    struct stat byfd = { 0 };
+    int ok = stat(DIR "/self/f", &here) == 0 && stat(DIR, &up) == 0 && fstat(fd, &byfd) == 0;
+    close(fd);
+    utest_checkf(ok && here.st_dev && here.st_dev == up.st_dev && byfd.st_dev == here.st_dev,
+                 "st_dev is one number on one disk, by path and by descriptor (%llu, %llu, %llu)", (unsigned long long)up.st_dev,
+                 (unsigned long long)here.st_dev, (unsigned long long)byfd.st_dev);
+}
+
 int main(void) {
     utest_begin("ufileop_test", "tree walks past 64 folders, move-with-replace, name checks",
                 UTEST_VERDICT_FILE);
@@ -174,6 +226,7 @@ int main(void) {
                  "a tree of %d folders moves whole (r=%d, %d files)", DIRS, r, n);
 
     links_after_replace();
+    into_itself();
 
     static const struct { const char *name; int ok; } names[] = {
         { "a.txt", 1 }, { ".hidden", 1 }, { "a..b", 1 }, { "", 0 }, { ".", 0 },
