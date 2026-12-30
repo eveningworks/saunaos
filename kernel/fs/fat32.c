@@ -63,7 +63,9 @@
 // garbage. When a file SHRINKS the order reverses: the directory entry
 // stops referencing the clusters before they are freed, which is the
 // same rule tfs3.c's truncate follows and the same one
-// docs/conventions/storage.md states.
+// docs/conventions/storage.md states. A NEW NAME follows it too: its
+// entry is written once and whole, over clusters already on the disk --
+// an entry filled in by a second write is an empty file between the two.
 #include "fs.h"
 #include "fs_ops.h"
 #include "errno.h"   // ECANCELED, a check stopped on request
@@ -1013,9 +1015,11 @@ static int dir_find_run(struct fat32_state *sbi, uint32_t dir_cluster, int need,
 // and the 8.3 entry is last. Writing them the other way round produces
 // a name every other driver reads backwards -- which is exactly what
 // this did on its first outing, and what mtools would have shown.
+//
+// `moved` is the file a rename gives this name to: its write time.
 static int dir_write_set(struct fat32_state *sbi, uint32_t sector, uint32_t off, const uint8_t *raw11,
                          uint8_t nt_flags, const uint16_t *longname, int namelen, int lfn_entries,
-                         uint8_t attr, uint32_t cluster, uint32_t size) {
+                         uint8_t attr, uint32_t cluster, uint32_t size, const struct dirent_info *moved) {
     uint8_t sum = short_name_checksum(raw11);
     uint16_t date, time;
     now_fat(&date, &time);
@@ -1055,8 +1059,8 @@ static int dir_write_set(struct fat32_state *sbi, uint32_t sector, uint32_t off,
     wr16(e + 14, time);
     wr16(e + 16, date);
     wr16(e + 18, date);   // last-access date
-    wr16(e + 22, time);
-    wr16(e + 24, date);
+    wr16(e + 22, moved ? moved->wrt_time : time);
+    wr16(e + 24, moved ? moved->wrt_date : date);
     ent_set_cluster(sbi, e, cluster);
     wr32(e + 28, size);
     return dir_put(sbi, sector, sbi->tmpsec) ? 1 : 0;
@@ -1146,9 +1150,10 @@ static int make_alias(struct fat32_state *sbi, uint32_t dir_cluster, const char 
 // first cluster is allocated and seeded with `.`/`..` here) or
 // ATTR_ARCHIVE for a file (which starts with no clusters at all --
 // FAT's own representation of an empty file, and what makes `touch`
-// free).
+// free). With `moved`, a second name for that file or directory instead,
+// complete from its first write.
 static int dir_create(struct fat32_state *sbi, uint32_t dir_cluster, const char *name, uint8_t attr,
-                      struct dirent_info *out) {
+                      const struct dirent_info *moved) {
     if (!name || !name[0]) return 0;
     int namelen = (int)k_strlen(name);
     if (namelen > FAT_NAME_MAX) return 0;
@@ -1173,27 +1178,10 @@ static int dir_create(struct fat32_state *sbi, uint32_t dir_cluster, const char 
     }
 
     uint32_t first = 0;
-    if (attr & ATTR_DIRECTORY) {
+    if ((attr & ATTR_DIRECTORY) && !moved) {
         first = cluster_alloc(sbi, 0);
         if (!first) return 0;
         if (!cluster_zero(sbi, first)) return 0;
-    }
-
-    uint32_t sector, off;
-    if (!dir_find_run(sbi, dir_cluster, lfn_entries + 1, &sector, &off)) {
-        if (first) chain_free(sbi, first);
-        return 0;
-    }
-    if (!dir_write_set(sbi, sector, off, raw11, nt_flags, name16, units, lfn_entries, attr, first, 0)) {
-        // A HALF-WRITTEN SET IS WORSE THAN NO SET: the LFN entries
-        // without their short entry are an orphan run that every reader
-        // has to skip, and this one reported as a nameless file.
-        dir_free_run(sbi, sector, off, lfn_entries + 1);
-        if (first) chain_free(sbi, first);
-        return 0;
-    }
-
-    if (attr & ATTR_DIRECTORY) {
         // `.` and `..`, which every FAT directory but the root carries.
         // `..` pointing at the root is stored as 0, not as the root's
         // cluster number -- a rule that exists because FAT12/16 roots
@@ -1216,20 +1204,32 @@ static int dir_create(struct fat32_state *sbi, uint32_t dir_cluster, const char 
         if (!dir_put(sbi, cluster_first_sector(sbi, first), sbi->tmpsec)) return 0;
     }
 
-    // CREATED MEANS FINDABLE, and it is worth reading back to say so.
-    // The caller's `out->loc` has to be the entry's REAL location -- the
-    // short entry may have crossed into the next sector, or the next
-    // cluster -- and a caller that patched a guessed location would
-    // rewrite whatever is actually there. fat32_rename() does exactly
-    // that patch, which is what makes this a correctness check rather
-    // than a nicety.
+    uint32_t sector, off;
+    if (!dir_find_run(sbi, dir_cluster, lfn_entries + 1, &sector, &off)) {
+        if (first) chain_free(sbi, first);
+        return 0;
+    }
+    // The new directory's cluster is marked used before a name leads to it:
+    // the other way round a crash gives the next file the same cluster.
+    if (first && !fat_flush(sbi)) return 0;
+    if (!dir_write_set(sbi, sector, off, raw11, nt_flags, name16, units, lfn_entries, attr,
+                       moved ? moved->cluster : first, moved ? moved->size : 0, moved)) {
+        // A HALF-WRITTEN SET IS WORSE THAN NO SET: the LFN entries
+        // without their short entry are an orphan run that every reader
+        // has to skip, and this one reported as a nameless file.
+        dir_free_run(sbi, sector, off, lfn_entries + 1);
+        if (first) chain_free(sbi, first);
+        return 0;
+    }
+
+    // CREATED MEANS FINDABLE, and it is worth reading back to say so: a
+    // rename erases the old name next.
     struct dirent_info again;
     if (!dir_find(sbi, dir_cluster, name, &again)) {
         dir_free_run(sbi, sector, off, lfn_entries + 1);
         if (first) chain_free(sbi, first);
         return 0;
     }
-    if (out) *out = again;
     return 1;
 }
 
@@ -2034,10 +2034,10 @@ static int fat32_write(void *st, const char *path, const char *data, int append)
     if (!append && e.size) {
         // Overwrite means the old contents go, not "the first N bytes
         // change and the tail survives".
-        if (!chain_free(sbi, e.cluster)) return 0;
         uint16_t date, time;
         now_fat(&date, &time);
         if (!ent_patch(sbi, &e.loc, 0, 0, &date, &time)) return 0;
+        if (!chain_free(sbi, e.cluster)) return 0;
         if (!fat_flush(sbi)) return 0;
         if (!lookup(sbi, path, &e)) return 0;
     }
@@ -2174,21 +2174,13 @@ static int fat32_rename(void *st, const char *oldpath, const char *newpath) {
     struct dirent_info clash;
     if (dir_find(sbi, newdir, newleaf, &clash)) return 0; // destination taken
 
-    // CREATE THE NEW NAME FIRST, then remove the old one. Both point at
-    // the same clusters in between, which is a moment of two names for
-    // one chain -- harmless, and strictly safer than the alternative,
-    // where a failure halfway leaves the file with no name at all.
-    struct dirent_info made;
-    if (!dir_create(sbi, newdir, newleaf, src.attr, &made)) return 0;
-
-    // The fresh entry owns a cluster if it is a directory; hand it the
-    // ORIGINAL chain and release the one dir_create() just made.
-    uint32_t stray = made.cluster;
-    uint16_t date = src.wrt_date, time = src.wrt_time;
-    if (!ent_patch(sbi, &made.loc, src.cluster, src.size, &date, &time)) return 0;
-    if ((src.attr & ATTR_DIRECTORY) && cluster_valid(sbi, stray) && stray != src.cluster) {
-        if (!chain_free(sbi, stray)) return 0;
-    }
+    // CREATE THE NEW NAME FIRST, then remove the old one: a failure
+    // halfway leaves the file with two names, never with none. Two names
+    // are one chain, so deleting either then frees the other's clusters --
+    // FAT has no journal to close that.
+    if (!dir_create(sbi, newdir, newleaf, src.attr, &src)) return 0;
+    // The folder's new cluster, if the name needed one, is linked before
+    // the old name goes.
     if (!fat_flush(sbi)) return 0;
 
     if (!ent_erase(sbi, &src.loc)) return 0;

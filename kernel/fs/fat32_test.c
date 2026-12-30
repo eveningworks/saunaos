@@ -59,9 +59,15 @@ static int img_read(const struct block_device *self, uint64_t lba, int count, vo
     return 1;
 }
 
+// The writes the device still takes before its power goes, or -1 for no
+// cut. A lost write reports success: the guest never learns of a cut.
+static int g_cut = -1;
+
 static int img_write(const struct block_device *self, uint64_t lba, int count, const void *buf) { (void)self;
     if (!g_img || count <= 0) return 0;
     if ((uint64_t)lba + (uint64_t)count > g_img_sectors) return 0;
+    if (g_cut == 0) return 1;
+    if (g_cut > 0) g_cut--;
     k_memcpy(g_img + (uint64_t)lba * 512, buf, (uint32_t)count * 512);
     return 1;
 }
@@ -454,6 +460,152 @@ KTEST("fat32", "directories nest, refuse deletion while occupied, and survive a 
 
     KTEST_ASSERT(F()->del(ST, "/a"));     // empty now
     restore();
+}
+
+// ---- a power cut after every write of one operation ---------------------
+
+#define CUT_BYTES 1500u   // three clusters: a chain to lose, not one entry
+static uint8_t cut_byte(uint32_t i) { return (uint8_t)(1u + (i * 7u + i / 512u * 31u) % 251u); }
+
+// `path` holds the file, all of it (1), is not there (0), or is something
+// else (-1): the empty file a half-made entry reads as. A folder is asked
+// for its child.
+static int cut_state(const char *path, int dir) {
+    char at[80];
+    uint8_t got[64];
+    if (!F()->exists(ST, path)) return 0;
+    if (dir) {
+        if (!F()->is_dir(ST, path)) return -1;
+        k_snprintf(at, sizeof at, "%s/leaf", path);
+        path = at;
+    }
+    if (F()->size(ST, path) != CUT_BYTES) return -1;
+    for (uint32_t off = 0; off < CUT_BYTES; off += sizeof got) {
+        uint32_t want = CUT_BYTES - off < sizeof got ? CUT_BYTES - off : (uint32_t)sizeof got;
+        if (F()->read_range(ST, path, off, got, want) != want) return -1;
+        for (uint32_t i = 0; i < want; i++) if (got[i] != cut_byte(off + i)) return -1;
+    }
+    return 1;
+}
+
+static int cut_put(const char *path) {
+    uint8_t *b = kmalloc(CUT_BYTES);
+    if (!b) return 0;
+    for (uint32_t i = 0; i < CUT_BYTES; i++) b[i] = cut_byte(i);
+    int ok = F()->write_range(ST, path, 0, b, CUT_BYTES);
+    kfree(b);
+    return ok;
+}
+
+struct cut_move { const char *from, *to; int dir; };
+
+// Renames with the power going after `cut` writes, then mounts what the
+// device holds. 1: the file is whole under one name or both; 0: it is
+// not; 2: the rename ended before the cut; -1: the set-up failed.
+static int cut_rename(const struct cut_move *m, const struct block_device *dev, int cut) {
+    if (!fresh()) return -1;
+    F()->umount(ST, &IMG_DEV);
+    if (F()->init(ST, dev, 0) != 1) return -1;
+    if (!F()->mkdir(ST, "/one") || !F()->mkdir(ST, "/two")) return -1;
+    // Twelve of a sector's sixteen entries, so a long name's set crosses
+    // into a directory sector that does not exist yet.
+    for (int i = 0; i < 10; i++) {
+        char n[16];
+        k_snprintf(n, sizeof n, "/fill%d", i);
+        if (!F()->touch(ST, n)) return -1;
+    }
+    char leaf[80];
+    if (m->dir) {
+        if (!F()->mkdir(ST, m->from)) return -1;
+        k_snprintf(leaf, sizeof leaf, "%s/leaf", m->from);
+    }
+    if (!cut_put(m->dir ? leaf : m->from) || !F()->sync(ST)) return -1;
+
+    g_cut = cut;
+    int renamed = F()->rename(ST, m->from, m->to) && F()->sync(ST);
+    int over = g_cut != 0;
+    g_cut = 0;                       // what the unmount would write is lost too
+    F()->umount(ST, dev);
+    g_cut = -1;
+    // A rename the cut landed in may fail -- it reads back what was lost.
+    if ((over && !renamed) || F()->init(ST, dev, 0) != 1) return -1;
+
+    int a = cut_state(m->from, m->dir), b = cut_state(m->to, m->dir);
+    if (over) return a == 0 && b == 1 ? 2 : 0;
+    return a >= 0 && b >= 0 && a + b >= 1;
+}
+
+KTEST("fat32", "a rename cut by a power loss at any write leaves the file whole") {
+    static const struct cut_move MOVES[] = {
+        { "/tmp", "/c12", 0 },                                       // one directory sector
+        { "/tmp", "/a name long enough for five entries, and more.txt", 0 },  // grows the folder
+        { "/one/tmp", "/two/c12", 0 },                               // two folders
+        { "/dir", "/two/moved", 1 },
+    };
+    if (!fresh()) { KTEST_SKIP("could not allocate a 512 KiB test volume"); }
+    struct block_device stick = IMG_DEV;   // a directory sector is held there (dir_put())
+    stick.removable = 1;
+    int first_bad = -1, failed_setup = 0, cuts = 0;
+    for (int r = 0; r < 2; r++) {
+        for (int i = 0; i < (int)(sizeof MOVES / sizeof MOVES[0]); i++) {
+            for (int cut = 0; cut < 64; cut++) {
+                int got = cut_rename(&MOVES[i], r ? &stick : &IMG_DEV, cut);
+                cuts++;
+                if (got == 0) {
+                    klog_printf("fat32 cut: %s -> %s, removable %d, cut after %d writes: not whole\n",
+                                MOVES[i].from, MOVES[i].to, r, cut);
+                    if (first_bad < 0) first_bad = r * 10000 + i * 100 + cut;
+                }
+                if (got < 0) failed_setup++;
+                if (got < 0 || got == 2) break;
+                if (cut == 63) failed_setup++;   // never reached the rename's end
+            }
+        }
+    }
+    restore();
+    KTEST_ASSERT_EQ(failed_setup, 0);
+    KTEST_ASSERT(cuts > 16);          // the cut did land inside the renames
+    KTEST_ASSERT_EQ(first_bad, -1);
+}
+
+// A folder on the disk before its cluster is marked used is a folder the
+// next file is written over.
+KTEST("fat32", "a mkdir cut by a power loss at any write leaves no folder a file can land in") {
+    if (!fresh()) { KTEST_SKIP("could not allocate a 512 KiB test volume"); }
+    struct block_device stick = IMG_DEV;
+    stick.removable = 1;
+    int first_bad = -1, failed_setup = 0, ended = 0;
+    for (int r = 0; r < 2; r++) {
+        const struct block_device *dev = r ? &stick : &IMG_DEV;
+        for (int cut = 0, over = 0; cut < 64 && !over; cut++) {
+            if (!fresh()) { failed_setup++; break; }
+            F()->umount(ST, &IMG_DEV);
+            if (F()->init(ST, dev, 0) != 1) { failed_setup++; break; }
+            g_cut = cut;
+            (void)(F()->mkdir(ST, "/new") && F()->sync(ST));
+            over = g_cut != 0;
+            g_cut = 0;
+            F()->umount(ST, dev);
+            g_cut = -1;
+            if (F()->init(ST, dev, 0) != 1) { failed_setup++; break; }
+            int there = F()->exists(ST, "/new");
+            int ok = there ? F()->is_dir(ST, "/new") : !over;
+            // The child first: the file then takes the next free cluster.
+            if (there && !F()->touch(ST, "/new/child")) ok = 0;
+            if (!cut_put("/after")) failed_setup++;
+            if (there && !F()->exists(ST, "/new/child")) ok = 0;
+            if (cut_state("/after", 0) != 1) ok = 0;
+            if (!ok) {
+                klog_printf("fat32 cut: mkdir, removable %d, cut after %d writes\n", r, cut);
+                if (first_bad < 0) first_bad = r * 100 + cut;
+            }
+            ended += over;
+        }
+    }
+    restore();
+    KTEST_ASSERT_EQ(failed_setup, 0);
+    KTEST_ASSERT_EQ(ended, 2);
+    KTEST_ASSERT_EQ(first_bad, -1);
 }
 
 // A directory OUTGROWING ITS FIRST CLUSTER. At 512-byte clusters that

@@ -626,7 +626,7 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
   stale bytes in the tail of its old last cluster (zero_past_eof(),
   docs/conventions/storage.md). **WHAT A CUT DOES NOT MODEL**: a drive
   that loses writes it had not flushed -- QEMU's writes reach the host's
-  page cache, which outlives QEMU. ~10 minutes under TCG; needs sfdisk,
+  page cache, which outlives QEMU. ~2 minutes under TCG; needs sfdisk,
   mkfs.fat, fsck.fat and mtools. Run it after touching tfs3, fat32,
   ramfs, the journal or the block cache.
 - **`frame_balance.py`** -- does a process's teardown balance? Spawns a

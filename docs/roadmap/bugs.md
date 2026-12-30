@@ -61,7 +61,6 @@ it has exonerated one this session and convicted another.
 ## Seen once, cause never established
 - [ ] **A REMOTE SHELL LINE LOST 12 BYTES ON THE ASUS AT `syscall_irq=on`, ONCE.** -- details in bugs-details.md
 - [ ] **A KVM GUEST SLOWS DOWN OVER HOURS OF COMPILING: THE SAME LIBSTDC++ TESTS BUILD AT 1.8 s EACH ON A FRESH GUEST AND ~14 s LATE IN A LONG RUN.** -- details in bugs-details.md
-- [ ] **`fstorture_test.py`: AFTER A FAT32 POWER CUT A REPLACED FILE READ BACK 0 BYTES, WHICH NO VERSION WAS** (`/mnt/fst/cut-23530604/c12`, seed 235306, cut 4) -- details in bugs-details.md
 - [ ] **w16: DK'S TIEDE DID NOT QUIT FROM THE CONTROL MENU, ONCE, ON THE ASUS AT 1615174c** (2026-11-01, boot 864) -- details in bugs-details.md
 - [ ] **`update` OVER A TELNET SESSION HUNG AFTER FETCHING THE NOTES, IN `block(tty)`, FOR OVER TEN MINUTES.** -- details in bugs-details.md
 - [ ] **A DESKTOP CUBE CAPTURE SHOWED THE SAVER'S OWN "Cube" TASKBAR BUTTON** -- details in bugs-details.md
