@@ -1,8 +1,9 @@
 # Roadmap details: The GUI -- w16, DOS and Retro Launcher
 
 The long form of the open items in [roadmap.md](../roadmap.md)'s **The GUI**
-section, its three retro subsections: *Running 16-bit Windows programs (w16)*,
-*Running DOS programs (the DOS layer)* and *w16, DOS and Retro Launcher on Linux*.
+section, its four retro subsections: *Running 16-bit Windows programs (w16)*,
+*Running DOS programs (the DOS layer)*, *w16, DOS and Retro Launcher on Linux* and
+*A retro games PC on a CRT*.
 Each block is under a heading that is its item's title, and a new item's details
 in those subsections go here too; the rest of the GUI is [gui.md](gui.md), and
 [roadmap-details.md](../roadmap-details.md) is the index over this folder.
@@ -188,3 +189,81 @@ start on real 3.11" first.
 - [x] ~~**SMP review minor findings.**~~ DONE 2026-11-20. (1) `mmap_fault_in()`'s and `uheap_fault()`'s "not served" line is one function, `mm_fault_unserved()`, at most a line a second with a count of what it held back; (2) `mmap_fault_try()` hands back the reason for each 0 it answers (out of memory, a shared object with no such page, an FS_OP, a file gone or unread, a region changed) instead of a global read after the unlock; (3) `acpi` says `(smp=park)` only when the command line has it, and otherwise that the kernel could not start the other cores scheduling; (4) `bkl_enter()` stores the slot it ran from its own struct (`bkl_slot`), resolved to a pid only by a lockup report or `cpus`; (5) `this_cpu_read()`/`this_cpu_write()` in `percpu.h`, which `SCHED_HERE_GET/SET`, `spin_cpu_index()` and `this_cpu_raw()` use. KTESTs in `mm_test.c` for (1) and (2), each red with its fix taken out; (3) was checked by hand on a default and an `smp=park` boot -- no QEMU setup parks a core under `smp=run`, so its third case has no test.
 
 - [x] ~~**The ATA fault-injection KTESTs leak a failed write into the NEXT test.**~~ DONE 2026-11-21 -- there was no leak. `[atac]`'s injected failure recovers and passes; the later `atac: FLUSH FAILED` was a REAL cache flush that outran its bound. A flush from a caller that cannot park (the kernel context -- the failing run's was `service stop logd` from the debug console) got -1 from `sleep_dma_irq()` at once, and the poll after it had only `wait_not_busy()`'s 1 s pre-command bound, while a guest flush is a host `fdatasync` on a zstd-compressed btrfs `disk.img` (no `+C`, whatever `ata.c` claimed). tfs3 then stops `/` on the failed flush, as it should. Reproduced on the first `ktest_run.py --suite fs` run with a host `dd ... conv=fsync` loop on the same volume (`ata: cache flush FAILED after 101 ticks (still busy, status 0xc0, slept)`); with `FLUSH_WAIT_TICKS` (15 s, one deadline whether it slept or polled; libata's flush bound) 6 of 6 stressed runs passed, two of them with flushes of 104 and 116 ticks that the old bound would have failed. `ata: cache flush took N ticks` now names a slow one. The other two kernel-suite reds of those 20 preflights were not this (a spin lockup and a poll-for-exit check).
+
+### CRT: the i7-6700's own graphics (Skylake) in the Intel driver, with 640x400 at 70 Hz as a first test picture
+
+The maintainer's idea, 2026-12-30: an old 15" CRT (1024x768 at most) on the
+i7-6700 PC (MSI B150M Mortar, GTX 970), for DOS games. A CRT shows any mode
+within its limits natively, where a flat panel scales; MAME's Switchres does
+the same for arcade games.
+
+**Which output.** Nothing here has been tried on the PC yet:
+
+- **GTX 970**: SaunaOS cannot set a mode on an NVIDIA card (`vesafb`), so the
+  CRT gets the one the firmware chose, probably 1024x768 at 60 Hz. The
+  maintainer has an active DP-to-VGA adapter; a passive one fits only a DVI-I
+  port. The fallback, at one fixed size.
+- **The motherboard's VGA port**: MSI lists VGA, HDMI and DVI-D for the board
+  (the Arctic version has no VGA). The way to try first: no adapter, and
+  DisplayPort has no lower limit on the pixel clock. The BIOS has to start on
+  the integrated graphics.
+- **HDMI through an active HDMI-to-VGA adapter**: `intel_gen9_modeset.c` sets
+  HDMI modes already, on the Kaby Lake desktop. But 640x400 at 70 Hz is
+  25.175 MHz, just above HDMI's lowest clock (25 MHz), and an adapter may
+  refuse it.
+
+`intel_gen9.c` claims Kaby Lake's PCI ids alone; Skylake's display engine is
+the same generation, to be checked against i915 before its ids are added.
+
+### CRT: mode changes on the motherboard's VGA port -- probably DisplayPort to a converter chip, where gen9 only sets HDMI and DVI
+
+That the port is DisplayPort inside is an inference (the CPU's generation has
+no analog output): the driver's readout of the DDIs says what it is, and is
+the first thing to read on the PC. `intel_gen9_modeset.c` refuses a pipe that
+is not HDMI or DVI. Gen8's eDP modeset (`intel_modeset.c`, `intel_aux.c`) has
+the AUX channel, the link's M/N values and the training to start from. If the
+link can stay up, a new mode is the transcoder's timing and M/N alone.
+"Intel modesetting: external outputs on DDI B-D" in the Hardware section is
+the general form of this.
+
+### CRT: the standard VGA and VESA timings at 70-75 Hz, offered only inside the limits the monitor reports
+
+`edid.c`'s table has 60 Hz timings alone, which flicker on a CRT. To add:
+640x350, 640x400 and 720x400 at 70 Hz (VGA's own), and 640x480, 800x600 and
+1024x768 at 70-75 Hz (VESA DMT). An old monitor can be harmed by a signal past
+its limits: a timing is offered only within the EDID's range limits, or, for a
+monitor that reports none, from a list the person chose.
+
+### CRT: a full-screen DOS or Windows 3.x game shown in its own video mode, a new mode followed once it has settled
+
+| The game's mode | The CRT's |
+|---|---|
+| 320x200 | 640x400 at 70 Hz, each line twice, as a VGA card sent it |
+| text | 720x400 at 70 Hz |
+| 640x350 | 640x350 at 70 Hz |
+| 320x240, 640x480, Windows 3.x, most 3dfx games | 640x480 at 60 Hz |
+| 800x600, 1024x768 | the same, at 70-75 Hz where the monitor can |
+
+A CRT goes black for a moment at each change, and some games go from text to
+an intro to the game within seconds, so a mode is followed once it has stayed.
+The desktop's own size comes back when the game ends or leaves full screen.
+
+### CRT: the emulated VGA's retrace follows the monitor's, so each of a game's pictures is shown exactly once
+
+The DOS machine's retrace comes from emulated time at 70 Hz and the screen has
+a rate of its own, so a scrolling game now and then shows a picture twice or
+drops one. With both at 70 Hz the machine's clock can follow the display's
+blank. The sound's clock has to follow along, or the two drift apart.
+
+### Retro Launcher full screen: big pictures, all of it from the keyboard, a pointer only once a mouse moves -- mockups first
+
+SteamOS' shape: arrows choose, Enter plays, Esc goes back, and a game that
+ends returns to the list. Readable at 1024x768 on a 15" CRT. Part of the
+installed system, not a version of its own. A gamepad is "A USB gamepad for
+DOOM" in the Hardware section.
+
+### A "SaunaOS Retro" boot entry: signs in and opens Retro Launcher full screen, with ways to the desktop and to turn off
+
+A second entry in the boot menu on the same installation, beside the ordinary
+one. The compositor runs as ever, with no taskbar over the launcher; "Go to
+desktop" is there without a restart.
