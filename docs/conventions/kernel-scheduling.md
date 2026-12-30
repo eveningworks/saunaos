@@ -727,8 +727,12 @@ animation held the pointer still for 170 to 220 ms (2026-12-30), the other
 three cores idle. `scheduler_idle_kick()`, which `input_note_activity()`
 calls, gives the loop ONE pass ahead of every class, as Linux's threaded
 interrupts outrank a realtime compositor. **Work added to `scheduler_idle()`
-that a person or a peer waits for needs a kick of its own**: `net_poll()`
-has none, so a received frame can still wait out an animation. The turn is
+that a person or a peer waits for needs a kick of its own, or another
+context that does it**: `net_poll()` has the second. `net_rx()` wakes every
+program parked on the network, on any core, and each runs the stack itself,
+so a ping every 5 ms was answered within 2 ms while windows opened and
+closed on the ASUS (2026-12-30, 10,402 pings). Only a machine where NO
+program waits on the network leaves a frame to the loop's fair turn. The turn is
 spent at the switch, not when the loop comes round, since the kernel context
 may be anywhere. KTEST `[sched]` "waiting input brings the kernel's loop
 ahead of a realtime process, for one pass".
