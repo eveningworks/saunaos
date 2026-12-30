@@ -610,12 +610,22 @@ def icon_tb_pane():
     p = _Pen(); p.rrect(3.5, 5, 17, 14, 2); p.line((14.5, 5), (14.5, 19)); return p.done()
 
 
+def _nav_arrow(tip, tail):
+    # BACK AND FORWARD: bolder than the set's other lines and short in the
+    # shaft. They are the one pair always on show, half of it greyed, and
+    # on a thin line the blue and the grey look alike.
+    p = _Pen(); p.w *= 1.6
+    back = 9 if tail > tip else -9
+    p.line((tail, 12), (tip, 12)); p.line((tip + back, 3), (tip, 12), (tip + back, 21))
+    return p.done()
+
+
 def icon_tb_back():
-    p = _Pen(); _arrow(p, 19.5, 12, 4.5, 12, 6.5); return p.done()
+    return _nav_arrow(2, 22)
 
 
 def icon_tb_forward():
-    p = _Pen(); _arrow(p, 4.5, 12, 19.5, 12, 6.5); return p.done()
+    return _nav_arrow(22, 2)
 
 
 def icon_tb_up():
