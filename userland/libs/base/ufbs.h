@@ -55,6 +55,10 @@ int ufbs_rearm(void);
 // (set by someone, rather than left at its built-in default). The wizard
 // skips those pages, and the file goes when setup ends.
 //
+// A PERSON'S SETTING COUNTS TOO, FROM THEIR ~/.config: the installer runs
+// as root, which has no person's layer (base/uconf.h), so it looks in the
+// home of the person at the desktop -- which the install copies as well.
+//
 // WRITTEN BY THE INSTALL, NEVER WORKED OUT AT BOOT: a machine somebody
 // has used has stored settings everywhere, and `fbs again` there must
 // still ask everything.
@@ -70,8 +74,12 @@ enum ufbs_page {
 const char *ufbs_page_id(int page);
 // "Region & formats", "Keyboard", ... -- what a person reads.
 const char *ufbs_page_title(int page);
-// Is one of `page`'s settings stored on THIS machine?
+// Is one of `page`'s settings stored on THIS machine, or by the person?
 int ufbs_page_stored(int page);
+// Does `home`'s ~/.config hold the setting `m` describes? 0 for one that
+// is not a person's.
+struct setting_msg;
+int ufbs_person_stored(const char *home, const struct setting_msg *m);
 // The pages stored here, a bit per page.
 unsigned ufbs_stored(void);
 // Write `root`UFBS_ANSWERED naming the pages in `pages` (nothing when it

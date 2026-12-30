@@ -8,6 +8,8 @@
 
 #include "base/ufbs.h"
 #include "base/ubootcfg.h"   // ubootcfg_cmdline()
+#include "base/uconf.h"
+#include "base/udirs.h"      // udir_home(): the person's, for a root installer too
 #include "base/udiskscan.h"  // udisk_live_root()
 #include "base/usetting.h"
 
@@ -84,11 +86,21 @@ const char *ufbs_page_title(int page) {
     return page >= 0 && page < UFBS_PAGES ? PAGES[page].title : "";
 }
 
+int ufbs_person_stored(const char *home, const struct setting_msg *m) {
+    if (!(m->sflags & SETTING_ABI_SF_PERSON)) return 0;
+    const char *base = strrchr(m->file, '/');
+    if (!base) return 0;
+    char path[320], value[SETTING_ABI_VALUE_MAX];
+    if (snprintf(path, sizeof path, "%s/.config%s", home, base) >= (int)sizeof path) return 0;
+    return uconf_get(path, m->name, value, sizeof value) && value[0];
+}
+
 int ufbs_page_stored(int page) {
     if (page < 0 || page >= UFBS_PAGES) return 0;
     for (int i = 0; i < 6 && PAGES[page].settings[i]; i++) {
         static struct setting_msg m;   // ~1 KB: never on a 2 KiB frame
-        if (usetting_find(PAGES[page].settings[i], &m) >= 0 && m.stored[0]) return 1;
+        if (usetting_find(PAGES[page].settings[i], &m) < 0) continue;
+        if (m.stored[0] || ufbs_person_stored(udir_home(), &m)) return 1;
     }
     return 0;
 }

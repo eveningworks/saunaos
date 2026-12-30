@@ -173,9 +173,10 @@ once (`installer=on`) with the launcher already on the desktop behind it, so
 
 ## What a live session's settings do
 
-**They go with the install.** The copy takes `/etc`, so what was set while
-trying the live session -- the keyboard, the region, the computer's name --
-is what the new machine starts with. It also writes
+**They go with the install.** The copy takes `/etc` and the home folders, so
+what was set while trying the live session -- the keyboard, the region, the
+computer's name -- is what the new machine starts with, whether it is the
+machine's or the person's own (`~/.config`). It also writes
 `/var/lib/fbs/answered` on the target, naming each First-boot setup page one of
 whose settings the session set, and the new machine's First-boot setup skips
 those pages and asks the rest. `--ask-all` (or the window's "Ask every

@@ -24,6 +24,7 @@
 #include "base/ufile.h"
 #include "base/uhostname.h"
 #include "base/utest.h"
+#include "setting_abi.h"
 
 static int marker_exists(void) {
     struct stat st;
@@ -85,6 +86,25 @@ int main(void) {
                 "no pages: no file at all");
     utest_check(!strcmp(ufbs_page_id(UFBS_PAGE_KEYBOARD), "keyboard") &&
                 !strcmp(ufbs_page_title(UFBS_PAGE_TIME), "Time zone"), "page ids and titles");
+
+    // A person's setting, from their home: the installer is root, whose own
+    // settings hold none of it.
+    mkdir("/tmp/fbs_root/.config", 0755);
+    static struct setting_msg m;
+    strlcpy(m.name, "region", sizeof m.name);
+    strlcpy(m.file, "/etc/locale.conf", sizeof m.file);
+    m.sflags = SETTING_ABI_SF_PERSON;
+    FILE *f = fopen("/tmp/fbs_root/.config/locale.conf", "w");
+    int put = f && fputs("region=fi\n", f) >= 0;
+    if (f && fclose(f) != 0) put = 0;
+    utest_check(put, "a person's locale.conf is written");
+    utest_check(ufbs_person_stored("/tmp/fbs_root", &m), "a setting in the person's file is stored");
+    utest_check(!ufbs_person_stored("/tmp/fbs_root/none", &m), "...and not in a home without one");
+    strlcpy(m.name, "time_format", sizeof m.name);
+    utest_check(!ufbs_person_stored("/tmp/fbs_root", &m), "...nor a key the file does not have");
+    strlcpy(m.name, "region", sizeof m.name);
+    m.sflags = 0;
+    utest_check(!ufbs_person_stored("/tmp/fbs_root", &m), "a machine's setting is never read from a home");
 
     // This machine's own list, put back as it was after.
     unsigned before = ufbs_answered();

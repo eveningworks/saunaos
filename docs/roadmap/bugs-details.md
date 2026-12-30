@@ -194,6 +194,3 @@ This also explains what the earlier theories did not: why a replug always works 
 
 One ring-3 write is one run of characters against a preemption on its own core (`klog_write_n()`, `kernel/lib/klog.c`), but nothing serializes it with a line written on ANOTHER core: the ring has no cross-core lock. Seen as `uterm_test` dying on `ValueError: invalid literal for int() with base 10: 'syscall:'`, a `syscall: ... rejected` line read where `uterm: layout menu.title` should end, in 4 of 371 runs from 2026-11-24 to 2026-12-08 and in none of 101 since. A lock must not be taken where a panic or an NMI writes, which is why it is not a one-line fix.
 
-### THE INSTALLER DOES NOT CARRY THE REGION CHOSEN IN THE LIVE SESSION: FIRST-BOOT SETUP ASKS FOR IT AGAIN
-
-`installer_test.py` sets the computer's name and `locale.region` in the live session, installs, and boots the result: `fbs` there lists only "Computer name" as not asked, 2 of 2 runs on 2026-12-30. The likely cause, read and not proven: the region is a `Scope=user` setting since users stage D1b, so it is written to the person's `~/.config`, while the installer decides what to carry with `ufbs_stored()` (`userland/libs/base/ufbs.c`), which asks the settings registry for the MACHINE's stored value. Whatever else is per person there (the time format) would be lost the same way.
