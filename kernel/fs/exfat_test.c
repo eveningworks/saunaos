@@ -15,22 +15,30 @@
 #include "string.h"
 #include "mount.h"
 #include "exfat_internal.h"   // the corrupt-volume tests reach inside
+#include "kfmt.h"
+#include "power_cut_test.h"
 
 #define EX_SECTORS (64u * 2048u)   // 64 MiB: 4 KiB clusters
 static uint8_t *g_img;
 static uint32_t g_reads;   // device reads, for a walk that must stop early
 
-static uint64_t ex_count(const struct block_device *self) { (void)self; return EX_SECTORS; }
+static uint32_t g_secs = EX_SECTORS;   // the volume's size, inside g_img
+static int g_cut = -1, g_refuse;       // power_cut_test.h's: writes left before the cut, the write refused
+
+static uint64_t ex_count(const struct block_device *self) { (void)self; return g_secs; }
 static int ex_read(const struct block_device *self, uint64_t lba, int count, void *buf) {
     (void)self;
     g_reads++;
-    if (!g_img || count <= 0 || lba + (uint64_t)count > EX_SECTORS) return 0;
+    if (!g_img || count <= 0 || lba + (uint64_t)count > g_secs) return 0;
     k_memcpy(buf, g_img + lba * 512, (uint32_t)count * 512);
     return 1;
 }
 static int ex_write(const struct block_device *self, uint64_t lba, int count, const void *buf) {
     (void)self;
-    if (!g_img || count <= 0 || lba + (uint64_t)count > EX_SECTORS) return 0;
+    if (!g_img || count <= 0 || lba + (uint64_t)count > g_secs) return 0;
+    if (g_refuse && !--g_refuse) return 0;
+    if (g_cut == 0) return 1;
+    if (g_cut > 0) g_cut--;
     k_memcpy(g_img + lba * 512, buf, (uint32_t)count * 512);
     return 1;
 }
@@ -49,10 +57,11 @@ static struct fs_scratch g_sc;
 #define ST g_sc.st
 
 // Formatted and mounted, or 0 (a SKIP: no 64 MiB to spare).
-static int fresh(void) {
+static int fresh_sized(uint32_t sectors) {
     if (!g_img) g_img = kmalloc(EX_SECTORS * 512u);
     if (!g_img) return 0;
-    k_memset(g_img, 0xA5, EX_SECTORS * 512u);   // not zeros: an unwritten byte must not pass for one
+    g_secs = sectors;
+    k_memset(g_img, 0xA5, (size_t)sectors * 512u);   // not zeros: an unwritten byte must not pass for one
     if (!mount_scratch_begin(F(), &g_sc)) return 0;
     if (!F()->format(ST, &EX_DEV) || F()->probe(ST, &EX_DEV) != 1 || F()->init(ST, &EX_DEV, 0) != 1) {
         mount_scratch_end(&g_sc);
@@ -60,6 +69,8 @@ static int fresh(void) {
     }
     return 1;
 }
+
+static int fresh(void) { return fresh_sized(EX_SECTORS); }
 
 static void done(void) {
     F()->umount(ST, &EX_DEV);
@@ -70,6 +81,12 @@ static int clean(void) {
     struct fs_check_result r;
     k_memset(&r, 0, sizeof r);
     return F()->check(ST, 0, &r, 0) == 1 && r.leaked == 0 && r.double_allocated == 0;
+}
+
+static int no_double(void) {   // clusters lost to a cut are allowed
+    struct fs_check_result r;
+    k_memset(&r, 0, sizeof r);
+    return F()->check(ST, 0, &r, 0) == 1 && !r.double_allocated && !r.referenced_but_free;
 }
 
 struct listing { int n, saw_dir, saw_name; };
@@ -350,4 +367,215 @@ KTEST("exfat", "a root whose cluster chain loops is walked to an end, not foreve
     // ...and fsck names it: a chain that reaches a cluster it holds.
     KTEST_ASSERT_EQ(verdict, 1);   // checked: what it found is in the counts
     KTEST_ASSERT(r.double_allocated > 0);
+}
+
+// ---- a power cut after every write of one operation (power_cut_test.h) ---
+
+static int g_cut_up;   // the cut volume is mounted
+static void cut_done(void) {
+    if (g_cut_up) done();
+    g_cut_up = 0;
+}
+static int cut_fresh(void) {   // 1 MiB: one is made for every cut
+    cut_done();
+    return g_cut_up = fresh_sized(2048);
+}
+
+// A short name's set is three entries and a sector holds sixteen, so each
+// layout starts the names under test at another entry of a sector: with
+// their File entry last in one, too, where no other entry of the set is.
+static int cut_fill(int layout) {
+    if (!F()->mkdir(ST, "/one") || !F()->mkdir(ST, "/two")) return 0;
+    for (int i = 0; i < layout; i++) {
+        char n[16];
+        k_snprintf(n, sizeof n, "/fill%d", i);
+        if (!F()->touch(ST, n)) return 0;
+        k_snprintf(n, sizeof n, "/two/fill%d", i);
+        if (!F()->touch(ST, n)) return 0;
+    }
+    return 1;
+}
+
+static void *cut_st(void) { return ST; }
+static const struct cut_rig RIG = {
+    .ops = &exfat_ops, .st = cut_st, .dev = &EX_DEV, .fresh = cut_fresh, .fill = cut_fill,
+    .cut = &g_cut, .refuse = &g_refuse, .bytes = 5000, .layouts = 6,   // two clusters
+};
+
+KTEST("exfat", "a rename cut by a power loss at any write leaves the file whole") {
+    static const struct cut_move MOVES[] = {
+        { "/tmp", "/c12", 0, 0 },
+        { "/tmp", "/a name long enough for five entries, and more than that, over a sector.txt", 0, 0 },
+        { "/one/tmp", "/two/c12", 0, 0 },
+        { "/dir", "/two/moved", 1, 0 },
+    };
+    if (!cut_fresh()) KTEST_SKIP("no 64 MiB for a test volume");
+    int bad = cut_renames(&RIG, MOVES, 4);
+    cut_done();
+    KTEST_ASSERT_EQ(bad, 0);
+}
+
+KTEST("exfat", "a replace cut by a power loss at any write leaves the old file or the new one") {
+    static const struct cut_move MOVES[] = {
+        { "/tmp", "/c12", 0, 0 },
+        { "/one/tmp", "/two/c12", 0, 0 },
+        { "/one/tmp", "/two/a name long enough for five entries, and more than that, over a sector.txt", 0, 0 },
+    };
+    if (!cut_fresh()) KTEST_SKIP("no 64 MiB for a test volume");
+    int bad = cut_replaces(&RIG, MOVES, 3);
+    cut_done();
+    KTEST_ASSERT_EQ(bad, 0);
+}
+
+KTEST("exfat", "a rename one refused write fails can be cleaned up after, and the file is whole") {
+    if (!cut_fresh()) KTEST_SKIP("no 64 MiB for a test volume");
+    int failed = 0, bad = refuse_renames(&RIG, &failed);
+    cut_done();
+    KTEST_ASSERT(failed >= 8);
+    KTEST_ASSERT_EQ(bad, 0);
+}
+
+KTEST("exfat", "a mkdir cut by a power loss at any write leaves no folder a file can land in") {
+    if (!cut_fresh()) KTEST_SKIP("no 64 MiB for a test volume");
+    int bad = cut_mkdir(&RIG);
+    cut_done();
+    KTEST_ASSERT_EQ(bad, 0);
+}
+
+KTEST("exfat", "a delete, truncate or overwrite cut at any write leaves no name on freed clusters") {
+    if (!cut_fresh()) KTEST_SKIP("no 64 MiB for a test volume");
+    int bad = cut_frees(&RIG);
+    cut_done();
+    KTEST_ASSERT_EQ(bad, 0);
+}
+
+// Two names in one directory sector change in one write: no cut shows both.
+KTEST("exfat", "names in one directory sector are renamed and replaced in one write") {
+    static const struct cut_move M = { "/tmp", "/c12", 0, 1 };
+    if (!cut_fresh()) KTEST_SKIP("no 64 MiB for a test volume");
+    struct cut_rig one = RIG;
+    one.layouts = 1;                       // entries 9 to 14: all in the first sector
+    int bad = cut_replaces(&one, &M, 1);
+    cut_done();
+    KTEST_ASSERT_EQ(bad, 0);
+}
+
+// ANOTHER SYSTEM'S FILE whose File entry is the last in its sector: the
+// checksum is in one sector and all it covers in the next, so rewriting it
+// in place is two writes with no file between them. This driver places none
+// so; `/f` is moved back onto such an entry here.
+static int put_split(const char *path) {
+    struct exfat_state *x = ST;
+    struct exf_node n;
+    if (!exf_lookup(x, path, &n)) return 0;
+    uint8_t set[4 * 32];
+    k_memset(set, 0, sizeof set);
+    if (n.loc.index % 16 == 0)
+        for (int i = 0; i < 3; i++)
+            if (!exf_dir_entry(x, &n.loc.dir, n.loc.index + (uint32_t)i, set + i * 32)) return 0;
+    if (n.loc.index % 16 == 0 && !exf_dir_put_set(x, &n.loc.dir, n.loc.index - 1, set, 4)) return 0;
+    return exf_lookup(x, path, &n) && n.loc.index % 16 == 15;
+}
+static int split_setup(const struct cut_rig *rig, const struct cut_move *m) {
+    return cut_put(rig, "/f", 2) && put_split("/f") && (!m || cut_put(rig, m->from, 1));
+}
+static int grow_act(const struct cut_rig *rig, const struct cut_move *m) { (void)m; return F()->write_range(ST, "/f", rig->bytes, "x", 1); }
+static int grow_whole(const struct cut_rig *rig, const struct cut_move *m, int over) {
+    (void)m;
+    uint8_t first[2] = { 0, 0 }, now[2];
+    uint32_t got = F()->read_range(ST, "/f", 0, first, 2);
+    if (F()->size(ST, "/f") != rig->bytes + 1u && (over || cut_state(rig, "/f", 2) != 1)) return 0;
+    return cut_put(rig, "/after", 3) && got == 2 && F()->read_range(ST, "/f", 0, now, 2) == 2 &&
+           !k_memcmp(first, now, 2);
+}
+static int split_act(const struct cut_rig *rig, const struct cut_move *m) {
+    (void)rig;
+    return F()->rename_replace && F()->rename_replace(ST, m->from, m->to);
+}
+static int split_whole(const struct cut_rig *rig, const struct cut_move *m, int over) {
+    if (!cut_put(rig, "/after", 3) || cut_state(rig, "/after", 3) != 1) return 0;
+    int new = cut_state(rig, m->to, 1) == 1, old = cut_state(rig, m->to, 2) == 1;
+    return over ? new && !F()->exists(ST, m->from) : new || (old && cut_state(rig, m->from, 1) == 1);
+}
+// After any cut in the move: the file deleted is gone, once, and the next
+// file is not on clusters a second entry of that name still holds.
+static int gone_whole(const struct cut_rig *rig, const struct cut_move *m, int over) {
+    (void)m; (void)over;
+    return F()->del(ST, "/f") && !F()->exists(ST, "/f") && cut_put(rig, "/after", 3) &&
+           cut_state(rig, "/after", 3) == 1 && no_double();
+}
+static int split_fill(int layout) { (void)layout; return cut_fill(2); }   // the next set starts at 15 or 16
+
+KTEST("exfat", "a file another system put across two sectors survives a cut in an update or a replace") {
+    static const struct cut_case GROW = { "grow split", split_setup, grow_act, grow_whole };
+    static const struct cut_case REPLACE = { "replace split", split_setup, split_act, split_whole };
+    static const struct cut_case TWIN = { "delete after", split_setup, grow_act, gone_whole };
+    static const struct cut_move M = { "/one/tmp", "/f", 0, 0 };
+    if (!cut_fresh()) KTEST_SKIP("no 64 MiB for a test volume");
+    struct cut_rig rig = RIG;
+    rig.layouts = 1;
+    rig.fill = split_fill;
+    int grow = cut_everywhere(&rig, &GROW, 0), replace = cut_everywhere(&rig, &REPLACE, &M),
+        twin = cut_everywhere(&rig, &TWIN, 0);
+    cut_done();
+    KTEST_ASSERT_EQ(grow, 0);
+    KTEST_ASSERT_EQ(replace, 0);
+    KTEST_ASSERT_EQ(twin, 0);
+}
+
+static void spelled_cb(void *ctx, const char *name, uint32_t size, int is_dir) {
+    (void)size; (void)is_dir;
+    if (!k_strcmp(name, "ReadMe.Text")) *(int *)ctx = 1;
+}
+
+KTEST("exfat", "a replace frees the old file, keeps the name, and refuses a folder") {
+    if (!cut_fresh()) KTEST_SKIP("no 64 MiB for a test volume");
+    if (!F()->rename_replace) { cut_done(); KTEST_ASSERT(!"no rename_replace"); }
+    uint64_t before = 0, after = 0, total = 0;
+    int spelled = 0, still = 0;
+    int put = cut_put(&RIG, "/new", 1) && F()->disk_usage(ST, &before, &total) && cut_put(&RIG, "/ReadMe.Text", 2);
+    int r = F()->rename_replace(ST, "/new", "/readme.text");
+    int took = !F()->exists(ST, "/new") && cut_state(&RIG, "/ReadMe.Text", 1) == 1;
+    F()->disk_usage(ST, &after, &total);
+    F()->list(ST, "/", spelled_cb, &spelled);
+    // The same file by another spelling is renamed, not freed under itself.
+    int again = F()->rename_replace(ST, "/ReadMe.Text", "/README.TEXT") && cut_state(&RIG, "/readme.text", 1) == 1;
+    F()->list(ST, "/", spelled_cb, &still);
+    int dir = F()->mkdir(ST, "/dir");
+    int refused = !F()->rename_replace(ST, "/dir", "/readme.text") && !F()->rename_replace(ST, "/readme.text", "/dir") &&
+                  !F()->rename(ST, "/dir", "/readme.text");
+    int kept = cut_state(&RIG, "/readme.text", 1) == 1, ok = clean();
+    cut_done();
+    KTEST_ASSERT(put && r && took);
+    KTEST_ASSERT_EQ(after, before);
+    KTEST_ASSERT(spelled && again && !still);
+    KTEST_ASSERT(dir && refused && kept);
+    KTEST_ASSERT(ok);
+}
+
+KTEST("exfat", "a folder renamed to its own name in another case stays, and is one entry with it") {
+    if (!cut_fresh()) KTEST_SKIP("no 64 MiB for a test volume");
+    int spelled = 0;
+    int made = F()->mkdir(ST, "/readme.text") && F()->mkdir(ST, "/other");
+    int one = F()->same_entry(ST, "/readme.text", "/ReadMe.Text"), two = F()->same_entry(ST, "/other", "/ReadMe.Text");
+    int r = F()->rename(ST, "/readme.text", "/ReadMe.Text"), taken = F()->rename(ST, "/other", "/README.text");
+    F()->list(ST, "/", spelled_cb, &spelled);
+    int there = F()->is_dir(ST, "/README.TEXT"), ok = clean();
+    cut_done();
+    KTEST_ASSERT(made && one && !two);
+    KTEST_ASSERT(r && spelled && there && !taken);
+    KTEST_ASSERT(ok);
+}
+
+KTEST("exfat", "a write at FS_OFFSET_END appends, which is every O_APPEND write") {
+    if (!cut_fresh()) KTEST_SKIP("no 64 MiB for a test volume");
+    char got[16] = { 0 };
+    int w = F()->write_range(ST, "/log", FS_OFFSET_END, "one,", 4) && F()->write_range(ST, "/log", FS_OFFSET_END, "two", 3);
+    uint32_t n = F()->read_range(ST, "/log", 0, got, sizeof got - 1);
+    int ok = clean();
+    cut_done();
+    KTEST_ASSERT(w);
+    KTEST_ASSERT_EQ(n, 7u);
+    KTEST_ASSERT(!k_strcmp(got, "one,two"));
+    KTEST_ASSERT(ok);
 }

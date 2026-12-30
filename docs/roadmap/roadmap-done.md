@@ -1117,6 +1117,7 @@ them by title.
 - [x] ~~Batch TFS3's allocation bitmap into the deferred transaction~~ done -- 1138 -> 623 write commands per 64 MiB
 - [x] ~~Reuse the read/write bounce buffer instead of a `kmalloc` per syscall~~ DONE 2026-11-01 -- 4x at 64 KiB in KVM, none on the ASUS
 - [x] ~~A delete joins the batched transaction~~ DONE 2026-11-02 -- frees wait for the commit; ASUS 2.6 ms -> 38 us a file
+- [x] `rename()` that replaces its destination on exFAT -- one sector write, as on FAT32 (2026-12-30)
 
 ### NVMe / modern storage
 
@@ -1352,6 +1353,7 @@ them by title.
 - [x] ~~Filesystem torture against a model, and power cuts~~ DONE 2026-11-03 -- `fstorture_test.py`; found a FAT32 hole bug
 - [x] ~~UBSAN in both rings: `-fsanitize=undefined` with our own handlers~~ DONE 2026-09-28 -- `make UBSAN=1`, `sanitize_run.py`
 - [x] ~~KASAN: shadow memory over the kernel's heap, frames, stacks and globals~~ DONE 2026-09-28 -- `make KASAN=1`
+- [x] `fstorture` on exFAT -- 2000 operations in `exfat_hostcheck.py`; a share is read-only (2026-12-30)
 
 ### Observability
 

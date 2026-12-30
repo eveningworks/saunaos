@@ -104,8 +104,8 @@ int fs_rename(const char *oldpath, const char *newpath);
 // fs_rename(), except that an existing FILE at `newpath` is replaced --
 // POSIX rename(2), and the write-`.new`-then-rename shape an updater
 // needs. On a backend with FS_CAP_REPLACE the swap is ONE journal
-// transaction (TFS3) or one sector write (FAT): a crash leaves the old
-// file or the new one under `newpath`, never neither. On FAT it may leave
+// transaction (TFS3) or one sector write (FAT, exFAT): a crash leaves the
+// old file or the new one under `newpath`, never neither. On those two it may leave
 // `oldpath` as well, when the two names are in different sectors. Without the cap an existing
 // destination is refused, never emulated with delete-then-rename:
 // a caller that accepts that window says so by doing it itself.
@@ -117,6 +117,11 @@ int fs_rename(const char *oldpath, const char *newpath);
 // its not-yet-touched pages from the NEW file. docs/design/update-design.md
 // is why /bin/update stages a library replacement for the next boot.
 int fs_rename_replace(const char *oldpath, const char *newpath);
+
+// 1 when the two paths are one entry under two spellings: `foo` and `Foo`
+// on FAT or exFAT. A caller about to clear `newpath` out of a rename's way
+// asks first, or it deletes what it was going to rename. Not hard links.
+int fs_same_entry(const char *a, const char *b);
 
 // Sets a file's size exactly, ftruncate(2)-style. Shrinking frees the
 // blocks past the new end; growing extends the file with zeros and

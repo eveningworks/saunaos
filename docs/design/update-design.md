@@ -233,8 +233,8 @@ destination ("an atomic replace is ... a separate decision"). That
 decision is `fs_rename_replace()` and `SYS_RENAME2(RENAME2_REPLACE)`:
 one journal transaction repoints the destination's dirent at the new
 inode and frees the old one after the commit. libc's `rename()` uses it
-(POSIX), `sys_rename()` still refuses (`mv`, the File Manager), FAT32
-replaces in one sector write, and exFAT refuses rather than emulate it
+(POSIX), `sys_rename()` still refuses (`mv`, the File Manager), and FAT32
+and exFAT replace in one sector write
 (`docs/conventions/storage.md`).
 
 **The kernel refuses the WHOLE update when GRUB has no menu.** The

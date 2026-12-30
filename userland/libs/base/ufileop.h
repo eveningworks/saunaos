@@ -216,7 +216,11 @@ int ufileop_name_ok(const char *name);
 // out of memory.
 char *ufileop_resolve_dest(const char *src, const char *dst);
 
-// Is `dst` inside `src`? Copying a directory into itself never
+// Are the two one file under one name? `foo` and `Foo` are where names fold
+// case (FAT, exFAT), for A-Z; elsewhere only the same path is.
+int ufileop_same(const char *a, const char *b);
+
+// Is `dst` inside `src`, by ufileop_same()'s measure? Copying a directory into itself never
 // terminates; coreutils refuses it too, and finding out by filling the
 // disk is a bad way to learn.
 int ufileop_inside(const char *src, const char *dst);

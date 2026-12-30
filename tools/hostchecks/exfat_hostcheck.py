@@ -231,6 +231,15 @@ def main():
         res.check("the guest reads back what it wrote",
                   f"{zlib.crc32(big)} {len(big)}" in back, back.strip()[-200:])
 
+        out = g.run("/tests/foldrename_test /mnt/h")
+        res.check("rename() to a name in another case, on exFAT", "foldrename_test: all checks passed" in out,
+                  out.strip()[-600:])
+        # Random writes, truncates, renames and replaces against a model;
+        # fsck.exfat below has the last word on what they leave.
+        out = g.run("mkdir /mnt/h/fst", "/tests/fstorture run /mnt/h/fst 7 2000 64")
+        res.check("fstorture: 2000 random operations match the model", "fstorture: PASSED run" in out,
+                  out.strip()[-600:])
+
         g.run("mkfs -t exfat usb1 confirm", "mkdir /mnt/g", "mount usb1 /mnt/g",
               "cp /bin/dash /mnt/g/dash.bin", "write /mnt/g/x.txt guest-made")
         g.run("umount /mnt/h", "umount /mnt/g")

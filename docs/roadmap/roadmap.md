@@ -33,13 +33,13 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 11 |
 | [Storage](#storage) | 98 | 88 |
 | [The GUI](#the-gui) | 272 | 475 |
-| [Hardware](#hardware) | 133 | 211 |
-| [Tooling and docs](#tooling-and-docs) | 61 | 113 |
+| [Hardware](#hardware) | 132 | 212 |
+| [Tooling and docs](#tooling-and-docs) | 60 | 114 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **715** | **1215** |
+| **Total** | **713** | **1217** |
 <!-- END at-a-glance -->
 
 
@@ -971,7 +971,6 @@ run on, not by order.
 - [ ] Bigger batches: tfs3 commits carry ~2 targets, so NCQ overlaps little -- the per-command cost is still ~6x virtio
 - [ ] An asynchronous `block_device` submit/complete split, which NCQ, readahead and writeback all wait on
 - [ ] A VFS inode cache -- tfs3 caches DIRECTORY inodes itself since 2026-09-28; the VFS-level one is still not worth the refactor
-- [ ] `rename()` that replaces its destination on exFAT -- the one writable disk format that still refuses
 - [ ] Path watches for any process, not just the compositor -- polled per-directory counters exist (`SYS_FS_GENERATION_OF`); events do not
 - [ ] Batch the dirty POINTER TABLES too -- blocked on `g_mcache` needing to flush a second mount's dirty entry rather than discard it
 - [ ] Remove one of the file path's two copies -- scatter/gather the PRDT over the kernel buffer instead of the driver's bounce
@@ -984,7 +983,7 @@ run on, not by order.
 - [ ] Hot-plug detect + surprise-removal handling
 - [ ] Port multiplier awareness (detect and report, not necessarily support)
 
-*19 done -- [roadmap-done.md](roadmap-done.md#ahcisata-driver)*
+*20 done -- [roadmap-done.md](roadmap-done.md#ahcisata-driver)*
 
 ### NVMe / modern storage
 
@@ -1205,7 +1204,6 @@ split. One line per pair here; the site lists are in roadmap-details.
 - [ ] A syscall fuzzer
 - [ ] Pointer-argument torture specifically: unmapped, kernel-space, straddling a page boundary, NULL, misaligned
 - [ ] A TFS image fuzzer
-- [ ] `fstorture` on exFAT and an SMB share -- the two writable backends it does not cover yet
 - [ ] Power cuts that lose a drive's unflushed writes -- QEMU's `blkdebug`, since a killed QEMU's writes survive in the host's cache
 - [ ] Property tests for `kernel/lib/`: `k_snprintf` never overruns
 - [ ] A seeded PRNG so a failing case is reproducible from its seed alone, plus a way to replay one
@@ -1215,7 +1213,7 @@ split. One line per pair here; the site lists are in roadmap-details.
 - [ ] Run it in CI on a time budget, not to completion
 - [ ] AddressSanitizer for ring 3: a shadow per process, and libc's malloc poisoning it as the kernel heap does
 
-*3 done -- [roadmap-done.md](roadmap-done.md#fuzzing--property-based-testing)*
+*4 done -- [roadmap-done.md](roadmap-done.md#fuzzing--property-based-testing)*
 
 ### Observability
 

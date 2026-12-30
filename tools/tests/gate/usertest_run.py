@@ -240,6 +240,9 @@ TESTS = [
     # ...an unveil entry holds whatever case a path is spelled in (FAT32's
     # /boot folds names). SPAWNED: the sandbox is a child's.
     ("unveilcase_test", None, None, None),
+    # rename() to the same name in another case: on /tmp two names. FAT32
+    # and exFAT, where it is one, are fat32_test.py's and exfat_hostcheck.py's.
+    ("foldrename_test", None, None, None),
     # Two directory listings at once, each getting its own entries:
     # SYS_LISTDIR's state was global and a lister that waited with the
     # mount lock dropped got the other's. SPAWNED: it runs three threads.

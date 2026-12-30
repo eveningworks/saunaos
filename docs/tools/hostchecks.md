@@ -568,7 +568,9 @@ the rest in the sweep. Each stays a standalone script with its own
 - **`exfat_hostcheck.py`** -- SaunaOS's exFAT judged by the HOST: a
   stick formatted by `mkfs.exfat` and one the guest formats itself
   (`mkfs -t exfat`), each written by the guest (a directory, a file several
-  clusters long, a non-ASCII name, a rename, a delete, a truncate), then
+  clusters long, a non-ASCII name, a rename, a delete, a truncate,
+  `foldrename_test`'s renames by case, 2000 of `fstorture run`'s random
+  operations), then
   `fsck.exfat -n` on each image and a reader written in Python from the
   specification -- no code shared with the kernel -- that must find the
   same files byte for byte, and every name's hash right for the volume's

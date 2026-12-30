@@ -22,7 +22,7 @@ extern "C" {
 int ureplace_begin(const char *path, const struct stat *st, const char *prefix, char **tmp);
 
 // `tmp` becomes `path`, over what is there. 0, or -1 with errno. Where a
-// rename cannot replace a file (exFAT, a share) the text is written into the old
+// rename cannot replace a file (ENOTSUP) the text is written into the old
 // one, and there a failure can leave `path` half written -- `tmp` is whole.
 int ureplace_end(const char *tmp, const char *path);
 

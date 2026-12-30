@@ -6,7 +6,8 @@
 // one with the InUse bit and the checksum. A pull or a crash before that
 // leaves entries nothing points at and a bitmap with a few clusters set,
 // which another system's check reclaims; it never leaves a file whose
-// entry names clusters that were not yet written.
+// entry names clusters that were not yet written. FREEING GOES THE OTHER
+// WAY: the entry lets go of the clusters on the disk, then they are freed.
 //
 // A FILE'S CLUSTERS ARE CONTIGUOUS WHEN THEY CAN BE (NoFatChain, as
 // Windows writes them) and grow in place; when the next cluster is
@@ -19,6 +20,7 @@
 #include "kfmt.h"
 #include "errno.h"
 #include "caltime.h"
+#include "kpath.h"   // k_path_basename
 
 // ---- the allocation bitmap ------------------------------------------------
 
@@ -45,8 +47,8 @@ static int bm_put(struct exfat_state *x, uint32_t c, int used) {
     uint64_t sector = exf_cluster_sector(x, clus) + ((off % x->cluster_bytes) >> x->bps_shift);
     uint32_t n = x->bitmap_bytes - (uint32_t)off < x->bps ? x->bitmap_bytes - (uint32_t)off : x->bps;
     if (n < x->bps) {   // the bitmap's last sector: keep what follows it as it is
-        if (!exf_read_sector(x, sector, x->sec)) return 0;
         x->sec_valid = 0;
+        if (!exf_read_sector(x, sector, x->sec)) return 0;
         k_memcpy(x->sec, x->bitmap + off, n);
         return exf_write_sector(x, sector, x->sec);
     }
@@ -175,8 +177,87 @@ static int shrink(struct exfat_state *x, struct exf_stream *s, uint32_t keep) {
 
 // ---- entry sets -------------------------------------------------------------
 
+// A run of `count` free entries in `dir` as it is, that a set may start at:
+// never exf_split(). The first index; -1 when there is none, -2 on an error.
+//
+// PAST THE FIRST END ENTRY EVERYTHING IS FREE, whatever it holds: a reader
+// stops there, and a create cut by a pull leaves entries after it. So a set
+// goes at that END or right behind it, never after what follows.
+static int64_t free_run(struct exfat_state *x, struct exf_stream *dir, int count) {
+    uint8_t e[32];
+    int64_t end = -1;
+    uint32_t at = 0;
+    int run = 0;
+    for (uint32_t i = 0; exf_dir_entry(x, dir, i, e); i++) {
+        if (e[0] == ET_END && end < 0) end = i;
+        if (end < 0 && (e[0] & ET_INUSE)) { run = 0; continue; }
+        if (!run && exf_split(i)) continue;
+        if (!run++) at = i;
+        if (run < count) continue;
+        if (end < 0) return at;
+        // What the set does not cover is made to say what it is: the END it
+        // was moved off is no end now, and the entry behind it is one.
+        int next = exf_dir_entry(x, dir, i + 1, e) && e[0] != ET_END;
+        k_memset(e, 0, sizeof e);
+        if (next && !exf_dir_put(x, dir, i + 1, e)) return -2;
+        e[0] = ET_UNUSED;
+        if (end < at && !exf_dir_put(x, dir, (uint32_t)end, e)) return -2;
+        return at;
+    }
+    return -1;
+}
+
+// Clears the InUse bits of entries `from` up to `to` of a set.
+static int clear_entries(struct exfat_state *x, struct exf_loc *loc, int from, int to) {
+    uint8_t e[32];
+    for (int i = from; i < to; i++) {
+        if (!exf_dir_entry(x, &loc->dir, loc->index + (uint32_t)i, e)) return 0;
+        e[0] &= (uint8_t)~ET_INUSE;
+        if (!exf_dir_put(x, &loc->dir, loc->index + (uint32_t)i, e)) return 0;
+    }
+    return 1;
+}
+
+// A set's entries are free; its clusters are the caller's to free AFTER. The
+// name is gone with the File entry's sector, in one write with whatever is
+// held for that sector -- and once it is, the rest failing is only entries
+// nobody reads.
+static int unlink_set(struct exfat_state *x, struct exf_loc *loc) {
+    int per = (int)(x->bps / 32), first = per - (int)(loc->index % (uint32_t)per);
+    if (first > loc->count) first = loc->count;
+    x->holding = 1;
+    int ok = clear_entries(x, loc, 0, first) && exf_held_out(x);
+    if (ok) (void)(clear_entries(x, loc, first, loc->count) && exf_held_out(x));
+    x->holding = 0;
+    exf_held_drop(x);
+    return ok;
+}
+
+// `set` written at `at` in `dir`, a free run, and the set at `old` gone: the
+// file has a new entry set. The new one is whole on the disk before the old
+// goes, so a cut may leave both, never neither; in one sector it is one
+// write. A FAILURE LEAVES THE OLD ONE ONLY: the caller may delete it next,
+// and two sets on the same clusters would lose the file.
+static int swap_set(struct exfat_state *x, const struct exf_stream *dir, uint32_t at, const uint8_t *set,
+                    int count, struct exf_loc *old, struct exf_loc *fresh) {
+    struct exf_loc made = { .dir = *dir, .index = at, .count = count };
+    made.dir.cur_clus = made.dir.cur_idx = 0;
+    x->holding = 1;
+    int ok = exf_dir_put_set(x, &made.dir, at, set, count) && unlink_set(x, old);
+    x->holding = 0;
+    if (!ok) {
+        exf_held_drop(x);
+        unlink_set(x, &made);
+        return 0;
+    }
+    *fresh = made;
+    return 1;
+}
+
 // A node's File and Stream fields written back into its set, the
-// checksum recomputed. The root has no set.
+// checksum recomputed. The root has no set. A set that is exf_split(),
+// another system's, moves to where one write updates it, when its folder
+// has the room: `n->loc` is new then.
 static int store(struct exfat_state *x, struct exf_node *n) {
     if (!n->loc.count) return 1;
     uint8_t *set = x->uset;
@@ -184,9 +265,12 @@ static int store(struct exfat_state *x, struct exf_node *n) {
         if (!exf_dir_entry(x, &n->loc.dir, n->loc.index + (uint32_t)i, set + i * 32)) return 0;
     if (set[0] != ET_FILE || set[32] != ET_STREAM) return 0;
     exf_put16(set + 4, n->attr);
+    exf_put32(set + 8, n->crt);
     exf_put32(set + 12, n->mod);
     exf_put32(set + 16, n->mod);   // accessed: written as modified
+    set[20] = n->crt_10ms;
     set[21] = n->mod_10ms;
+    set[22] = n->crt_utc;
     set[23] = n->mod_utc;
     set[24] = n->mod_utc;
     uint8_t *s = set + 32;
@@ -195,32 +279,52 @@ static int store(struct exfat_state *x, struct exf_node *n) {
     exf_put32(s + 20, n->s.first);
     exf_put64(s + 24, n->s.length);
     exf_put16(set + 2, exf_set_checksum(set, n->loc.count));
+    if (exf_split(n->loc.index)) {
+        int64_t at = free_run(x, &n->loc.dir, n->loc.count);
+        if (at == -2) return 0;
+        if (at >= 0) {
+            struct exf_loc old = n->loc;
+            return swap_set(x, &old.dir, (uint32_t)at, set, old.count, &old, &n->loc);
+        }
+    }
     return exf_dir_put_set(x, &n->loc.dir, n->loc.index, set, n->loc.count);
+}
+
+// exf_lookup() for a call that changes what it finds. A CUT IN store()'s
+// MOVE LEFT TWO SETS OF ONE NAME ON THE SAME CLUSTERS: the second goes here,
+// or a delete frees them under it. Only a volume that came dirty has one.
+static int lookup_change(struct exfat_state *x, const char *path, struct exf_node *n) {
+    if (!exf_lookup(x, path, n)) return 0;
+    if (!x->was_dirty || !n->loc.count || !n->s.first) return 1;
+    const char *leaf = k_path_basename(path);
+    struct exf_node twin;
+    struct exf_loc from = n->loc;
+    from.index += (uint32_t)from.count;
+    if (exf_find_from(x, &from.dir, from.index, leaf, &twin) && twin.s.first == n->s.first)
+        return unlink_set(x, &twin.loc);
+    return 1;
 }
 
 static void touch_times(struct exf_node *n) { n->mod = exf_now(&n->mod_10ms, &n->mod_utc); }
 
 // ---- directories -------------------------------------------------------------
 
-// A run of `count` free entries in `dir`, growing it by a zeroed cluster
-// when it has none. Returns the first index, or -1.
+// free_run(), `dir` growing by a zeroed cluster when it has none. The
+// first index, or negative.
 static int64_t find_slots(struct exfat_state *x, struct exf_node *dir, int count) {
-    uint8_t e[32];
-    uint32_t run = 0, i = 0;
-    for (;; i++) {
-        if (!exf_dir_entry(x, &dir->s, i, e)) break;   // past the end of its clusters
-        if (e[0] & ET_INUSE) { run = 0; continue; }
-        if (++run == (uint32_t)count) return (int64_t)(i - (uint32_t)count + 1);
-    }
+    int64_t at = free_run(x, &dir->s, count);
+    if (at != -1) return at;
     // Grow: one more cluster, zeroed (all END entries).
-    uint32_t have = dir->s.first ? (dir->s.length ? exf_stream_clusters(x, &dir->s) : i * 32 / x->cluster_bytes) : 0;
     struct exf_stream s = dir->s;
     if (!dir->loc.count) {   // the root: a chain with no length to keep
+        uint32_t have = 0;
+        while (exf_stream_cluster(x, &dir->s, (uint64_t)have * x->cluster_bytes)) have++;
         s.length = (uint64_t)have * x->cluster_bytes;
         if (!grow(x, &s, have + 1, 1)) return -1;
         dir->s.first = s.first;
         dir->s.cur_clus = dir->s.cur_idx = 0;
     } else {
+        uint32_t have = dir->s.first ? exf_stream_clusters(x, &dir->s) : 0;
         if (!grow(x, &s, have + 1, 1)) return -1;
         s.length = s.valid = (uint64_t)(have + 1) * x->cluster_bytes;
         dir->s = s;
@@ -289,18 +393,6 @@ static int place_set(struct exfat_state *x, struct exf_node *dir, int count, str
     loc->dir.cur_clus = loc->dir.cur_idx = 0;
     loc->index = (uint32_t)at;
     loc->count = count;
-    return 1;
-}
-
-// Clears every InUse bit of a set: the entries are free, its clusters are
-// the caller's to free first.
-static int unlink_set(struct exfat_state *x, struct exf_loc *loc) {
-    uint8_t e[32];
-    for (int i = 0; i < loc->count; i++) {
-        if (!exf_dir_entry(x, &loc->dir, loc->index + (uint32_t)i, e)) return 0;
-        e[0] &= (uint8_t)~ET_INUSE;
-        if (!exf_dir_put(x, &loc->dir, loc->index + (uint32_t)i, e)) return 0;
-    }
     return 1;
 }
 
@@ -393,6 +485,7 @@ int exfat_write_range(void *st, const char *path, uint64_t offset, const void *b
         if (create(x, path, 0, &n) != 1) return 0;
     }
     if (n.is_dir) return 0;
+    if (offset == FS_OFFSET_END) offset = n.s.length;   // under the mount's lock
     uint64_t end = offset + len;
     if (end < offset || end > exf_max_bytes(x)) return 0;
     uint32_t need = (uint32_t)((end + x->cluster_bytes - 1) / x->cluster_bytes);
@@ -456,11 +549,13 @@ int exfat_write(void *st, const char *path, const char *data, int append) {
 int exfat_truncate(void *st, const char *path, uint64_t size) {
     struct exfat_state *x = st;
     struct exf_node n;
-    if (!x->mounted || !exf_lookup(x, path, &n) || n.is_dir) return 0;
+    if (!x->mounted || !lookup_change(x, path, &n) || n.is_dir) return 0;
     if (size > exf_max_bytes(x)) return 0;   // the cast below would wrap
     uint32_t keep = (uint32_t)((size + x->cluster_bytes - 1) / x->cluster_bytes);
-    if (size < n.s.length) {
-        if (!shrink(x, &n.s, keep)) return 0;
+    struct exf_stream was = n.s;
+    int shorter = size < n.s.length;
+    if (shorter) {
+        if (!keep) n.s.first = n.s.nofat = 0;
         if (n.s.valid > size) n.s.valid = size;
     } else if (size > n.s.length) {
         // Allocated but not written: past the valid length it reads as
@@ -469,7 +564,7 @@ int exfat_truncate(void *st, const char *path, uint64_t size) {
     }
     n.s.length = size;
     touch_times(&n);
-    return store(x, &n);
+    return store(x, &n) && (!shorter || shrink(x, &was, keep));
 }
 
 int exfat_set_mtime(void *st, const char *path, uint64_t epoch, uint32_t nsec) {
@@ -498,7 +593,7 @@ static int dir_empty(struct exfat_state *x, struct exf_node *d) {
 int exfat_del(void *st, const char *path) {
     struct exfat_state *x = st;
     struct exf_node n;
-    if (!x->mounted || !exf_lookup(x, path, &n) || !n.loc.count) return 0;
+    if (!x->mounted || !lookup_change(x, path, &n) || !n.loc.count) return 0;
     if (n.is_dir && !dir_empty(x, &n)) return 0;
     // The entries first: a pull between the two leaves clusters marked
     // used that nothing names (space, not a file pointing at freed data).
@@ -520,34 +615,74 @@ static int into_itself(struct exfat_state *x, const struct exf_node *d, const ch
         k_memcpy(p, newpath, i);
         p[i] = 0;
         struct exf_node a;
-        inside = exf_lookup(x, p, &a) && a.loc.count && a.loc.index == d->loc.index &&
-                 a.loc.dir.first == d->loc.dir.first;
+        inside = exf_lookup(x, p, &a) && a.loc.count && exf_same(&a, d);
     }
     kfree(p);
     return inside;
 }
 
-int exfat_rename(void *st, const char *oldpath, const char *newpath) {
-    struct exfat_state *x = st;
-    struct exf_node n, parent, existing;
-    const char *leaf;
-    if (!x->mounted || !exf_lookup(x, oldpath, &n) || !n.loc.count) return 0;
-    if (n.is_dir && into_itself(x, &n, newpath)) return 0;
-    if (!exf_parent(x, newpath, &parent, &leaf)) return 0;
-    if (exf_find(x, &parent.s, leaf, &existing)) {
-        // Only a change of case to the SAME entry is a rename onto itself.
-        if (existing.loc.index != n.loc.index || existing.loc.dir.first != n.loc.dir.first) return 0;
-    }
+// `src` gets the name `leaf` in `parent`, where nothing else has it.
+static int move_entry(struct exfat_state *x, struct exf_node *src, struct exf_node *parent, const char *leaf) {
     uint16_t *name = x->name16;
     int len = exf_utf8_to16(leaf, name, NAME_MAX16);
     if (!name_ok(name, len)) return 0;
-    int count = build_set(x, name, len, n.attr, &n.s, n.crt, n.crt_10ms, n.crt_utc);
+    int count = build_set(x, name, len, src->attr, &src->s, src->crt, src->crt_10ms, src->crt_utc);
     // Its modified time is the file's, not now: a rename is not a write.
-    exf_put32(x->nset + 12, n.mod);
-    x->nset[21] = n.mod_10ms;
-    x->nset[23] = n.mod_utc;
+    exf_put32(x->nset + 12, src->mod);
+    x->nset[21] = src->mod_10ms;
+    x->nset[23] = src->mod_utc;
     exf_put16(x->nset + 2, exf_set_checksum(x->nset, count));
-    struct exf_loc old = n.loc, fresh;
-    if (!place_set(x, &parent, count, &fresh)) return 0;
-    return unlink_set(x, &old);
+    int64_t at = find_slots(x, parent, count);
+    struct exf_loc fresh;
+    return at >= 0 && swap_set(x, &parent->s, (uint32_t)at, x->nset, count, &src->loc, &fresh);
+}
+
+// `dst`'s set, its name kept, takes `src`'s clusters, size and dates in one
+// write; then src's set goes, then dst's old clusters. Linux adds a second
+// set of the same name and then deletes the old one instead.
+//
+// A WRITE THAT FAILS PUTS `dst` BACK, for swap_set()'s reason.
+static int replace_entry(struct exfat_state *x, struct exf_node *src, struct exf_node *dst, struct exf_node *parent) {
+    if (exf_split(dst->loc.index)) {
+        // Another system's: store() moves it, given the room.
+        if (find_slots(x, parent, dst->loc.count) < 0) return 0;
+        dst->loc.dir = parent->s;
+        if (!store(x, dst) || exf_split(dst->loc.index)) return 0;
+    }
+    struct exf_node now = *src;
+    now.loc = dst->loc;
+    x->holding = 1;
+    int ok = store(x, &now) && unlink_set(x, &src->loc);
+    x->holding = 0;
+    if (!ok) {
+        exf_held_drop(x);
+        store(x, dst);
+        return 0;
+    }
+    // ONE CHAIN UNDER BOTH NAMES is what a cut in an earlier rename leaves:
+    // it is the file, and nothing is free. A free that fails is lost space;
+    // the file is replaced, and the caller is told so.
+    if (dst->s.first != src->s.first && !shrink(x, &dst->s, 0))
+        klog_write(KLOG_ERR "exfat: a replaced file's clusters could not be freed\n");
+    return 1;
+}
+
+static int rename_common(struct exfat_state *x, const char *oldpath, const char *newpath, int replace) {
+    struct exf_node n, parent, there;
+    const char *leaf;
+    if (!x->mounted || !lookup_change(x, oldpath, &n) || !n.loc.count) return 0;
+    if (n.is_dir && into_itself(x, &n, newpath)) return 0;
+    if (!exf_parent(x, newpath, &parent, &leaf)) return 0;
+    // The same entry by another spelling is a rename onto itself: a move.
+    if (exf_find(x, &parent.s, leaf, &there) && !exf_same(&there, &n) && lookup_change(x, newpath, &there))
+        return replace && !n.is_dir && !there.is_dir && replace_entry(x, &n, &there, &parent);
+    return move_entry(x, &n, &parent, leaf);
+}
+
+int exfat_rename(void *st, const char *oldpath, const char *newpath) {
+    return rename_common(st, oldpath, newpath, 0);
+}
+
+int exfat_rename_replace(void *st, const char *oldpath, const char *newpath) {
+    return rename_common(st, oldpath, newpath, 1);
 }

@@ -740,14 +740,31 @@ int sys_mkdir(struct syscall_ctx *c) {
     return 0;
 }
 
+// Whether `to` is inside the folder `from`, however either is spelled: the
+// caller must hear EINVAL, since EIO is what `mv` copies instead for.
+static int into_itself(const char *from, const char *to) {
+    char *up = kpath_get();
+    if (!up) return 0;   // the backend refuses it as well
+    int inside = 0;
+    for (size_t i = 1; to[i] && !inside; i++) {
+        if (to[i] != '/') continue;
+        k_strlcpy(up, to, i + 1);
+        inside = fs_same_entry(from, up);
+    }
+    kpath_put(up);
+    return inside;
+}
+
 // What a rename answers, once both paths are known to be good. Early
 // returns rather than an else-if ladder: each refusal is independent.
 static int64_t rename_errno(const char *from, const char *to, uint64_t flags) {
     if (!fs_exists(from)) return -ENOENT;
     if (flags & ~(uint64_t)RENAME2_REPLACE) return -EINVAL;
     if (!k_strcmp(from, to)) return 0;   // POSIX: the same file, nothing to do
+    if (fs_is_dir(from) && into_itself(from, to)) return -EINVAL;
     int over_dir = 0;
-    if (fs_exists(to)) {
+    // `Foo` is there when `foo` is renamed to it on FAT: nothing in the way.
+    if (fs_exists(to) && !fs_same_entry(from, to)) {
         if (!(flags & RENAME2_REPLACE)) return -EEXIST;
         int fdir = fs_is_dir(from), tdir = fs_is_dir(to);
         if (fdir != tdir) return tdir ? -EISDIR : -ENOTDIR;

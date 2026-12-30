@@ -56,7 +56,7 @@ static int refuse(const char *src, const char *dst) {
     // check is policy; the backstop is the engine's.
     char *dest = ufileop_resolve_dest(src, dst);
     if (!dest) return 0;
-    int same = strcmp(src, dest) == 0, inside = !same && st.is_dir && ufileop_inside(src, dest);
+    int same = ufileop_same(src, dest), inside = !same && st.is_dir && ufileop_inside(src, dest);
     if (same) cmd_fail_msg("cp", src, "source and destination are the same file");
     if (inside) cmd_fail_msg("cp", dest, "cannot copy a directory into itself");
     free(dest);

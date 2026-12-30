@@ -25,6 +25,7 @@
 #define ET_STREAM       0xC0
 #define ET_NAME         0xC1
 #define ET_INUSE        0x80
+#define ET_UNUSED       (ET_FILE & ~ET_INUSE)   // deleted: skipped, where ET_END ends the folder
 
 #define ATTR_RO         0x01
 #define ATTR_DIR        0x10
@@ -63,6 +64,12 @@ struct exf_loc {
     int count;            // entries in the set, File included
 };
 
+// The File entry -- the checksum's -- alone at the end of a sector, the
+// Stream entry it covers in the next: a change to them is two writes, and a
+// cut between them is a checksum that is wrong, which is no file at all.
+// Counted in 512 bytes, the least a disk writes whole, for any sector size.
+static inline int exf_split(uint32_t index) { return index % 16 == 15; }
+
 struct exf_node {
     int is_dir;
     uint16_t attr;
@@ -71,6 +78,10 @@ struct exf_node {
     uint8_t crt_10ms, mod_10ms, crt_utc, mod_utc;
     struct exf_loc loc;   // index 0 / count 0 for the root
 };
+
+static inline int exf_same(const struct exf_node *a, const struct exf_node *b) {
+    return a->loc.index == b->loc.index && a->loc.dir.first == b->loc.dir.first;
+}
 
 struct exfat_state {
     const struct block_device *dev;
@@ -104,6 +115,10 @@ struct exfat_state {
     // runs under this mount's lock, and kernel frames are 1 KiB.
     uint8_t *sec;   uint64_t sec_lba;  int sec_valid;
     uint8_t *fsec;  uint64_t fsec_lba; int fsec_valid;
+    // While `holding`, a changed directory sector stays in `sec` (`held`)
+    // until another sector is wanted, so two names in one sector change in
+    // ONE write. Nothing else may use `sec` as a buffer meanwhile.
+    int holding, held;
     uint8_t set[SET_MAX * 32];         // the set a lookup last read
     uint8_t nset[SET_MAX * 32];        // a set being built to write
     // store()'s own: a directory growing in the middle of a create
@@ -128,9 +143,12 @@ uint32_t exf_stream_cluster(struct exfat_state *x, struct exf_stream *s, uint64_
 uint32_t exf_stream_clusters(struct exfat_state *x, const struct exf_stream *s);
 int exf_dir_entry(struct exfat_state *x, struct exf_stream *dir, uint32_t index, uint8_t *e32);
 int exf_dir_put(struct exfat_state *x, struct exf_stream *dir, uint32_t index, const uint8_t *e32);
+// The held sector written; or forgotten, the disk's left as it was.
+int exf_held_out(struct exfat_state *x);
+void exf_held_drop(struct exfat_state *x);
 // A whole entry set, ONE write per sector it covers, the File entry's
-// sector last -- so a pull mid-update never leaves a set whose checksum
-// is stale (which a reader drops, file and all).
+// sector last. Over a set already there this is safe from a cut only when
+// the entries that change are in one sector (exf_split()).
 int exf_dir_put_set(struct exfat_state *x, struct exf_stream *dir, uint32_t index,
                     const uint8_t *set, int count);
 uint16_t exf_set_checksum(const uint8_t *set, int count);
@@ -138,6 +156,9 @@ uint16_t exf_name_hash(struct exfat_state *x, const uint16_t *name, int len);
 int exf_lookup(struct exfat_state *x, const char *path, struct exf_node *out);
 int exf_parent(struct exfat_state *x, const char *path, struct exf_node *dir, const char **leaf);
 int exf_find(struct exfat_state *x, struct exf_stream *dir, const char *name, struct exf_node *out);
+// ...looking from entry `index` on.
+int exf_find_from(struct exfat_state *x, struct exf_stream *dir, uint32_t index, const char *name,
+                  struct exf_node *out);
 int exf_utf8_to16(const char *in, uint16_t *out, int cap);
 void exf_node_from_set(struct exf_node *n, const uint8_t *set);
 struct rtc_time;
@@ -160,6 +181,7 @@ int exfat_mkdir(void *st, const char *path);
 int exfat_del(void *st, const char *path);
 int exfat_write_range(void *st, const char *path, uint64_t offset, const void *buf, uint32_t len);
 int exfat_rename(void *st, const char *oldpath, const char *newpath);
+int exfat_rename_replace(void *st, const char *oldpath, const char *newpath);
 int exfat_set_mtime(void *st, const char *path, uint64_t epoch, uint32_t nsec);
 int exfat_truncate(void *st, const char *path, uint64_t size);
 

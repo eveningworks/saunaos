@@ -84,8 +84,8 @@ backslash. The empty pattern, `//`, is the last one used. `\n`, `\t`,
 
 **`-i` writes a new file and puts it in the old one's place** when it is
 whole, so a full disk leaves the old file. It keeps the file's mode, and its
-owner where it may. On exFAT and a network share, where a rename cannot replace a file,
-the new text is written into the old one. A `*` in SUFFIX is the file's name: `-i'old/*'`.
+owner where it may. Where a rename cannot replace a file, the new text is written into
+the old one. A `*` in SUFFIX is the file's name: `-i'old/*'`.
 
 **Exit status**: 0; 1 for a wrong script; 2 when a FILE could not be read (the
 others still are) and for a wrong option; 4 when writing failed; or what `q`

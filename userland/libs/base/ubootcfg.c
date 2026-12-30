@@ -926,7 +926,7 @@ static int copy_of(const char *from, const char *to) {
 }
 
 // `from` takes the name `to`, over what is there: in one step on /boot. A
-// file edited on a disk that cannot (exFAT) goes the two-step way.
+// file edited on a disk that cannot (ENOTSUP) goes the two-step way.
 static int put_over(const char *from, const char *to) {
     if (rename(from, to) == 0) return 0;
     if (errno != ENOTSUP || unlink(to) < 0) return -1;

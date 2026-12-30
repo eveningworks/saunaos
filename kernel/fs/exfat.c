@@ -51,17 +51,40 @@ int exf_read_sector(struct exfat_state *x, uint64_t sector, void *buf) {
 }
 
 int exf_write_sector(struct exfat_state *x, uint64_t sector, const void *buf) {
+    int ok = 1;
     if (x->mounted && !x->dirtied && sector != 0) {
         x->dirtied = 1;
-        if (!exf_set_dirty(x, 1)) return 0;
+        ok = exf_set_dirty(x, 1);
     }
     if (x->sec_valid && x->sec_lba == sector && buf != x->sec) k_memcpy(x->sec, buf, x->bps);
     if (x->fsec_valid && x->fsec_lba == sector && buf != x->fsec) k_memcpy(x->fsec, buf, x->bps);
-    return blkdev_write_sectors(x->dev, sector * x->dev_per_sec, (int)x->dev_per_sec, buf);
+    if (ok && blkdev_write_sectors(x->dev, sector * x->dev_per_sec, (int)x->dev_per_sec, buf)) return 1;
+    // Refused: the caches say what the disk does not.
+    if (x->sec_lba == sector) x->sec_valid = 0;
+    if (x->fsec_lba == sector) x->fsec_valid = 0;
+    return 0;
+}
+
+int exf_held_out(struct exfat_state *x) {
+    if (!x->held) return 1;
+    x->held = 0;
+    return exf_write_sector(x, x->sec_lba, x->sec);
+}
+
+void exf_held_drop(struct exfat_state *x) {
+    if (x->held) x->sec_valid = 0;
+    x->held = 0;
+}
+
+// A directory sector, as x->sec has it now: written, or held.
+static int dir_sector_out(struct exfat_state *x) {
+    if (x->holding) return x->held = 1;
+    return exf_write_sector(x, x->sec_lba, x->sec);
 }
 
 static uint8_t *cached(struct exfat_state *x, uint64_t sector) {
     if (x->sec_valid && x->sec_lba == sector) return x->sec;
+    if (!exf_held_out(x)) return 0;
     x->sec_valid = 0;
     if (!exf_read_sector(x, sector, x->sec)) return 0;
     x->sec_lba = sector;
@@ -175,7 +198,7 @@ int exf_dir_put(struct exfat_state *x, struct exf_stream *dir, uint32_t index, c
     uint8_t *s = cached(x, sector);
     if (!s) return 0;
     k_memcpy(s + off, e32, 32);
-    return exf_write_sector(x, sector, s);
+    return dir_sector_out(x);
 }
 
 int exf_dir_put_set(struct exfat_state *x, struct exf_stream *dir, uint32_t index,
@@ -194,7 +217,7 @@ int exf_dir_put_set(struct exfat_state *x, struct exf_stream *dir, uint32_t inde
             if (--i < 0 || off < 32) break;
             off -= 32;
         }
-        if (!exf_write_sector(x, sector, s)) return 0;
+        if (!dir_sector_out(x)) return 0;
     }
     return 1;
 }
@@ -320,11 +343,15 @@ static int names_equal(struct exfat_state *x, const uint16_t *a, const uint16_t 
 }
 
 int exf_find(struct exfat_state *x, struct exf_stream *dir, const char *name, struct exf_node *out) {
+    return exf_find_from(x, dir, 0, name, out);
+}
+
+int exf_find_from(struct exfat_state *x, struct exf_stream *dir, uint32_t index, const char *name,
+                  struct exf_node *out) {
     uint16_t *want = x->want16;
     int wlen = exf_utf8_to16(name, want, NAME_MAX16);
     if (wlen <= 0) return 0;
     uint16_t hash = exf_name_hash(x, want, wlen);
-    uint32_t index = 0;
     int count;
     while ((count = next_set(x, dir, &index))) {
         const uint8_t *s = x->set + 32;
@@ -611,6 +638,7 @@ static int exfat_init(void *st, const struct block_device *dev, uint64_t size_by
     count_free(x);
     x->was_dirty = (x->vol_flags & 2) != 0;
     x->dirtied = 0;
+    x->alloc_hint = 0;
     x->mounted = 1;
     x->writable = 1;
     if (x->was_dirty)
@@ -633,6 +661,12 @@ static void exfat_umount(void *st, const struct block_device *dev) {
 static int exfat_exists(void *st, const char *path) {
     struct exf_node n;
     return ((struct exfat_state *)st)->mounted && exf_lookup(st, path, &n);
+}
+
+static int exfat_same_entry(void *st, const char *a, const char *b) {
+    struct exf_node n, m;
+    return ((struct exfat_state *)st)->mounted && exf_lookup(st, a, &n) && exf_lookup(st, b, &m) &&
+           exf_same(&n, &m);
 }
 
 static int exfat_is_dir(void *st, const char *path) {
@@ -890,7 +924,7 @@ static void exfat_state_free(void *st) {
 const struct fs_ops exfat_ops = {
     .name = "exfat",
     .attrs_local = 0,   // names fold case: one folder, several cached paths (kernel/dirattr.h)
-    .caps = 0,                // no inodes, links, modes or epoch times -- FAT32's answer
+    .caps = FS_CAP_REPLACE,   // no inodes, links, modes or epoch times -- FAT32's answer
     .volume_relative = 1,
     .max_mounts = FS_MOUNTS_ANY,
     .state_alloc = exfat_state_alloc,
@@ -913,6 +947,8 @@ const struct fs_ops exfat_ops = {
     .read_range_begin = exfat_read_range_begin,
     .read_range_step = exfat_read_range_step,
     .rename = exfat_rename,
+    .rename_replace = exfat_rename_replace,   // FS_CAP_REPLACE
+    .same_entry = exfat_same_entry,
     .set_mtime = exfat_set_mtime,
     .truncate = exfat_truncate,
     .is_dir = exfat_is_dir,

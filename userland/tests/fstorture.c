@@ -160,7 +160,7 @@ struct mfile {
 static struct mfile g_files[NFILES];
 static const char *g_dir;
 static size_t g_max;
-static int g_nonatomic;   // the volume refuses rename over an existing file (exFAT)
+static int g_nonatomic;   // the volume refuses rename over an existing file
 static uint8_t *g_buf;    // WRITE_MAX, and g_max for a full-file read
 
 static void path_of(char *out, size_t cap, int i) {

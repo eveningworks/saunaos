@@ -810,11 +810,18 @@ static int dir_find(struct fat32_state *sbi, uint32_t dir_cluster, const char *n
 
 // ---- path resolution ---------------------------------------------------
 
+static int same_loc(const struct dirent_info *a, const struct dirent_info *b) {
+    return a->loc.sector == b->loc.sector && a->loc.offset == b->loc.offset;
+}
+
 // Splits `path` into the parent's cluster and the final component.
 // Returns 0 if any intermediate component is missing or is not a
 // directory. `path` is a normalized absolute path (see api/fs.h), so
-// there are no `.`/`..` components to handle.
-static int resolve_parent(struct fat32_state *sbi, const char *path, uint32_t *out_dir, const char **out_leaf) {
+// there are no `.`/`..` components to handle. A path that goes through the
+// entry `outside` (or 0) is refused: a folder is not moved into itself, and
+// only the entry says so where names fold case.
+static int resolve_outside(struct fat32_state *sbi, const char *path, const struct dirent_info *outside,
+                           uint32_t *out_dir, const char **out_leaf) {
     if (!path || path[0] != '/') return 0;
     const char *p = path + 1;
     uint32_t dir = sbi->v.root_cluster;
@@ -829,7 +836,7 @@ static int resolve_parent(struct fat32_state *sbi, const char *path, uint32_t *o
         seg[len] = '\0';
         struct dirent_info e;
         if (!dir_find(sbi, dir, seg, &e)) return 0;
-        if (!(e.attr & ATTR_DIRECTORY)) return 0;
+        if (!(e.attr & ATTR_DIRECTORY) || (outside && same_loc(&e, outside))) return 0;
         // A subdirectory whose first cluster is 0 is `..` pointing at
         // the root, which FAT encodes as 0 rather than as the root's
         // real cluster number.
@@ -840,6 +847,10 @@ static int resolve_parent(struct fat32_state *sbi, const char *path, uint32_t *o
     *out_dir = dir;
     *out_leaf = p;
     return 1;
+}
+
+static int resolve_parent(struct fat32_state *sbi, const char *path, uint32_t *out_dir, const char **out_leaf) {
+    return resolve_outside(sbi, path, 0, out_dir, out_leaf);
 }
 
 // The entry `path` names. Returns 0 for the root, which has no entry of
@@ -2170,6 +2181,12 @@ static int fat32_set_mtime(void *st, const char *path, uint64_t epoch, uint32_t 
     return fat_sync(sbi) ? 0 : -EIO;
 }
 
+static int fat32_same_entry(void *st, const char *a, const char *b) {
+    struct fat32_state *sbi = st;
+    struct dirent_info ea, eb;
+    return sbi->v.mounted && lookup(sbi, a, &ea) && lookup(sbi, b, &eb) && same_loc(&ea, &eb);
+}
+
 // The entry `leaf` in `dir` that is NOT the one at `but`.
 static int lookup_other(struct fat32_state *sbi, uint32_t dir, const char *leaf, const struct dirloc *but,
                         struct dirent_info *out) {
@@ -2235,7 +2252,11 @@ static int replace_entry(struct fat32_state *sbi, const struct dirent_info *src,
     // ONE CHAIN UNDER BOTH NAMES is what a power cut in an earlier rename
     // leaves: it is the file, and nothing is free.
     if (dst->cluster == src->cluster) return 1;
-    return !cluster_valid(sbi, dst->cluster) || chain_free(sbi, dst->cluster);
+    // The file is replaced whatever the free does: failing now would tell
+    // the caller its new file is not there. The clusters are only lost space.
+    if (cluster_valid(sbi, dst->cluster) && !chain_free(sbi, dst->cluster))
+        klog_write(KLOG_ERR "fat32: a replaced file's clusters could not be freed\n");
+    return 1;
 }
 
 static int rename_common(struct fat32_state *sbi, const char *oldpath, const char *newpath, int replace) {
@@ -2244,12 +2265,12 @@ static int rename_common(struct fat32_state *sbi, const char *oldpath, const cha
     if (!lookup(sbi, oldpath, &src)) return 0;
     uint32_t newdir;
     const char *newleaf;
-    if (!resolve_parent(sbi, newpath, &newdir, &newleaf) || !newleaf[0]) return 0;
+    if (!resolve_outside(sbi, newpath, &src, &newdir, &newleaf) || !newleaf[0]) return 0;
 
     int taken = dir_find(sbi, newdir, newleaf, &dst);
     // The same file by another spelling (`readme` over `README`): a move.
-    int same = taken && dst.loc.sector == src.loc.sector && dst.loc.offset == src.loc.offset;
-    if (taken && !replace) return 0;
+    int same = taken && same_loc(&dst, &src);
+    if (taken && !same && !replace) return 0;
     if (taken && !same && ((src.attr | dst.attr) & ATTR_DIRECTORY)) return 0;
 
     sbi->renaming = 1;
@@ -2480,6 +2501,7 @@ const struct fs_ops fat32_ops = {
     .read_range_step = fat32_read_range_step,
     .rename = fat32_rename,
     .rename_replace = fat32_rename_replace,   // FS_CAP_REPLACE
+    .same_entry = fat32_same_entry,
     .set_mtime = fat32_set_mtime,
     .truncate = fat32_truncate,
     .is_dir = fat32_is_dir,
@@ -2521,6 +2543,7 @@ const struct fs_ops fat_ops = {
     .read_range_step = fat32_read_range_step,
     .rename = fat32_rename,
     .rename_replace = fat32_rename_replace,   // FS_CAP_REPLACE
+    .same_entry = fat32_same_entry,
     .set_mtime = fat32_set_mtime,
     .truncate = fat32_truncate,
     .is_dir = fat32_is_dir,

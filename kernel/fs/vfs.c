@@ -1265,6 +1265,13 @@ int fs_rename_replace(const char *oldpath, const char *newpath) {
     return ok;
 }
 
+int fs_same_entry(const char *a, const char *b) {
+    struct resolved ra, rb;
+    if (!resolve(a, &ra) || !resolve(b, &rb) || ra.m != rb.m) return 0;
+    if (!ra.m->fs->same_entry) return !k_strcmp(ra.sub, rb.sub);
+    return FS_OP(ra.m, ra.gen, same_entry, ra.sub, rb.sub);
+}
+
 int fs_truncate(const char *path, uint64_t size) {
     struct resolved r;
     if (!resolve(path, &r) || !writable(&r, "truncate", path)) return 0;

@@ -2,6 +2,7 @@
 #include "base/ufileop.h"
 #include "kpath.h"   // k_path_join/_basename -- the kernel's, KTESTed
 #include <string.h>
+#include <strings.h>
 #include <stdio.h>
 #include <stdlib.h>   // malloc -- the copy buffer, sized to the file
 #include <errno.h>
@@ -178,10 +179,22 @@ char *ufileop_resolve_dest(const char *src, const char *dst) {
     return strdup(dst);
 }
 
+int ufileop_same(const char *a, const char *b) {
+    struct sys_stat x, y;
+    if (strcmp(a, b) == 0) return 1;
+    // Two names on a disk with inodes are two names, linked or not.
+    return strcasecmp(a, b) == 0 && sys_stat(a, &x) == 0 && sys_stat(b, &y) == 0 &&
+           !((x.flags | y.flags) & SYS_STAT_INODES) && x.ino == y.ino && x.is_dir == y.is_dir;
+}
+
 int ufileop_inside(const char *src, const char *dst) {
     size_t n = strlen(src);
-    if (strncmp(dst, src, n) != 0) return 0;
-    return dst[n] == '/' || (dst[n] == '\0' && n > 0);
+    if (!n || strncasecmp(dst, src, n) != 0 || (dst[n] != '/' && dst[n] != '\0')) return 0;
+    if (strncmp(dst, src, n) == 0) return 1;
+    char *top = strndup(dst, n);
+    int inside = !top || ufileop_same(src, top);   // out of memory: refuse
+    free(top);
+    return inside;
 }
 
 int ufileop_name_ok(const char *name) {
@@ -571,7 +584,7 @@ int ufileop_copy(const char *src, const char *dst_arg, struct ufileop *s,
     char *dst = ufileop_resolve_dest(src, dst_arg);
     if (!dst) {
         report(s, p, dst_arg, ENOMEM);
-    } else if (strcmp(src, dst) == 0) {
+    } else if (ufileop_same(src, dst)) {
         report(s, p, src, EINVAL);
     } else if (st.is_dir && ufileop_inside(src, dst)) {
         report(s, p, dst, EINVAL);
@@ -598,6 +611,13 @@ int ufileop_move(const char *src, const char *dst_arg, struct ufileop *s,
     struct sys_stat st;
     if (sys_stat(src, &st) != 0) { report(s, p, src, sys_errno()); return finish(s); }
 
+    // Its own name in another case: a rename, never a conflict with itself
+    // or a move into itself.
+    if (strcmp(src, dst_arg) != 0 && ufileop_same(src, dst_arg)) {
+        if (sys_rename(src, dst_arg) == 0) landed(p, src, dst_arg);
+        else report(s, p, src, sys_errno());
+        return finish(s);
+    }
     char *dst = ufileop_resolve_dest(src, dst_arg);
     if (!dst) report(s, p, dst_arg, ENOMEM);
     else if (strcmp(src, dst) == 0) {}   // already there
@@ -637,6 +657,12 @@ static void move_to(const char *src, char **dstp, int is_dir,
     // that one case fails with EIO -- and a person dragging a folder
     // should not be told about journal credits. Copy, then delete.
     int rc = sys_errno();
+    if (rc == EINVAL) {   // into itself: a copy would never end
+        if (aside) sys_rename(aside, dst);
+        free(aside);
+        report(s, p, dst, rc);
+        return;
+    }
     if (is_dir) {
         // File by file: what landed leaves the source, what was skipped
         // or failed stays there, and the emptied folders go.

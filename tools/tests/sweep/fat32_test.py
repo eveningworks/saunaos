@@ -282,6 +282,9 @@ def main():
         g.sh(f"cp -r /boot/{UHOST} /boot/{UGUEST}")
         g.sh("sync")
 
+        out = g.sh(f"/tests/foldrename_test /boot/{SCRATCH}")
+        check("rename() to a name in another case, on FAT32", "foldrename_test: all checks passed" in out, out.strip()[-600:])
+
         ls = g.sh(f"rescue ls /boot/{SCRATCH}")
         check("the long name is listed as itself", longname in ls, ls.strip()[:160])
         check("the binary is there and the right size", "185" in ls or "ls.copy" in ls,

@@ -418,6 +418,12 @@ struct fs_ops {
     // VFS only calls it when `newpath` exists.
     int (*rename_replace)(void *st, const char *oldpath, const char *newpath);
 
+    // OPTIONAL: do two paths that exist name ONE directory entry? For a
+    // writable backend whose names fold case or have a short alias, where
+    // `Foo` "already exists" when `foo` is renamed to it. NULL: a name is
+    // its spelling.
+    int (*same_entry)(void *st, const char *a, const char *b);
+
     // ---- per-object locks inside a volume (fslock stage 4) ----
     //
     // OPTIONAL, and only a backend that drops the volume lock mid-call

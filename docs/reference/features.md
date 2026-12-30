@@ -259,7 +259,8 @@ blocks back to the host -- a deleted file's from a background thread, with the
 volume's lock dropped, before they can be reused -- and refuses to touch a disk whose superblock
 could not be read rather than destroying a possibly-good filesystem.
 exFAT is the third — read-write, Unicode names, contiguous files kept
-contiguous, judged against the host's `fsck.exfat` and an independent
+contiguous, a save leaving the old file or the new one if the power goes,
+judged against the host's `fsck.exfat` and an independent
 reader — so a stick from another computer mounts whatever its size.
 A **CD image** (an `.iso`, ISO 9660 with Joliet's long names, or a raw
 image of 2352-byte sectors -- a `.cue`'s `.bin`, told by its sync bytes) mounts
