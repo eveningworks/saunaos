@@ -14,6 +14,10 @@ int nvidia_readout_state(void);
 // Asks each connected DisplayPort channel for its DPCD and EDID, and logs
 // them. 1 when a monitor answered.
 int nvidia_readout_monitor(void);
+// Saves the video BIOS image and logs the registers a mode change uses. The
+// image is NVIDIA's: for the machine's owner to look at, never to publish.
+#define NVIDIA_VBIOS_PATH "/var/tmp/nvidia-vbios.rom"
+int nvidia_readout_bios(void);
 // Does this NV_PMC_BOOT_0 value name a GM200, GM204 or GM206?
 int nvidia_readout_is_gm20x(uint32_t boot0);
 // Does this AUX status register say a display is plugged in?

@@ -974,8 +974,8 @@ static const struct setting intel_cycle_setting = {
 static void nvidia_read_get(char *out, uint32_t cap) { k_strlcpy(out, "off", cap); }
 
 static int nvidia_read_choice(int index, char *out, uint32_t cap) {
-    static const char *const names[] = { "off", "state", "monitor" };
-    if (index < 0 || index > 2) return 0;
+    static const char *const names[] = { "off", "state", "monitor", "bios" };
+    if (index < 0 || index > 3) return 0;
     k_strlcpy(out, names[index], cap);
     return 1;
 }
@@ -988,6 +988,7 @@ static int nvidia_read_apply(const char *value) {
     if (k_strcmp(value, "off") == 0) return SETTING_SAVED;
     if (k_strcmp(value, "state") == 0) return nvidia_readout_state() ? SETTING_SAVED : SETTING_INVALID;
     if (k_strcmp(value, "monitor") == 0) return nvidia_readout_monitor() ? SETTING_SAVED : SETTING_INVALID;
+    if (k_strcmp(value, "bios") == 0) return nvidia_readout_bios() ? SETTING_SAVED : SETTING_INVALID;
     return SETTING_INVALID;
 }
 

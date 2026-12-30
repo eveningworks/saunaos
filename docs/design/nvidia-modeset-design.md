@@ -2,7 +2,7 @@
 
 **Status: Partly built**
 
-Step 1 (the readout) is built; the rest is planned.
+Steps 1 and 2 (what the card is doing, read) are built; the rest is planned.
 
 For the roadmap's "A retro games PC on a CRT": DOS games in their own video
 modes on the i7-6700 PC, whose CRT hangs off the GTX 970 through a DisplayPort
@@ -47,11 +47,9 @@ fallback is the Intel graphics.
 1. **Read the timing and the monitor.** BUILT 2026-12-30
    (`nvidia_readout.c`, `kernel.nvidia_read`).
 2. **Read the rest, still changing nothing on the screen**: the video BIOS
-   image, the PLL's present numbers, the core channel's state, whether the
-   video BIOS still owns the display (`0x6100ac` bit 8). The image is worked on
-   on the development host, never committed (it is NVIDIA's). Done when our
-   PLL arithmetic gives the firmware's own numbers for 56.25 MHz, and the
-   scripts for this output are listed command by command.
+   image, the PLL's present numbers, the core channel's state. BUILT 2026-12-30
+   (`kernel.nvidia_read bios`; the findings are below). The image is worked on
+   on the development host, never committed (it is NVIDIA's).
 3. **The same mode again.** Take the channel over and set 800x600 at 85 Hz
    anew, all three stops answered. Done when the readout says the same before
    and after, and the picture is steady.
@@ -59,6 +57,31 @@ fallback is the Intel graphics.
    seconds.
 5. **A display driver**: `set_mode` behind `display.h`, only modes inside the
    monitor's limits, and `vesafb` when anything is not as expected.
+
+## What step 2 found
+
+On the i7-6700 PC's card (an ASUS Turbo GTX 970), started by UEFI:
+
+- **The clock.** VPLL0 is at `0x614140`: P 21, N 43, M 1, fraction `0x0800`.
+  `gt215_pll_calc()` with the BIOS's limits (27 MHz reference, VCO 600-1200 MHz,
+  P 1-63) gives the same four numbers for 56.25 MHz. For 25.175 MHz (640x400 at
+  70 Hz) it gives P 47, N 43, M 1, `0x0a57`, which is 25.17498 MHz.
+- **The output** is the DisplayPort connector on pads 1, link B, routed to SOR 1
+  (`0x612488`), link rate 1.62 Gb/s.
+- **Its scripts need no interpreter.** Both "off" scripts and the last "on" one
+  do nothing here but clear bit 0 of `0x616600` (head). The "on" script copies
+  the link's lanes and framing from `0x61c10c` into `0x616600`, loads the
+  output's power sequencer (sixteen words at `0x61c040`) and sets bit 5 of VGA
+  register CR E8h. The rest of it is for a laptop's built-in panel.
+- **The channel is free.** The firmware has stopped it (put and get are 0) and
+  the video BIOS does not own the display (`0x6100ac` bit 8 is clear). The
+  armed state names its picture `core`, the firmware's own handle, so step 3
+  needs an instance block, a hash table and a DMA object of its own.
+- **The BIOS image** is read from the ROM chip (`0x300000`): a UEFI start leaves
+  no copy in the card's memory.
+- **The card has an analog output**, DVI-I (DAC 1), whose scripts are all empty.
+  A passive adapter there would leave out DisplayPort altogether; whether the
+  firmware lights it has not been tried.
 
 ## Rules
 

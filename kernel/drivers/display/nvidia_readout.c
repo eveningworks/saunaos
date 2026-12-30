@@ -3,12 +3,15 @@
 // a modeset would start from, before anything here sets one. vesafb
 // drives the picture; this never touches it.
 //
-// Two steps, `kernel.nvidia_read`'s words:
+// Three steps, `kernel.nvidia_read`'s words:
 //   state   -- reads alone: each head's timing and measured refresh, the
 //              outputs, the DisplayPort channels with something plugged in;
 //   monitor -- one AUX transaction after another on those channels: the
 //              adapter's DPCD and the monitor's EDID. This WRITES the
-//              AUX engine's registers, never the display engine's.
+//              AUX engine's registers, never the display engine's;
+//   bios    -- the video BIOS image into NVIDIA_VBIOS_PATH, and the
+//              registers a mode change goes through. Its one write lets
+//              the ROM chip be read, and is put back after.
 //
 // Offsets and fields are nouveau's (nvkm/engine/disp/gf119.c, gm200.c,
 // subdev/i2c/auxgm200.c; MIT, Red Hat Inc.; LICENSE, "Adapted code").
@@ -25,6 +28,7 @@
 #include "klog.h"
 #include "kfmt.h"
 #include "string.h"
+#include "fs.h"
 #include "ktest.h"
 
 // driver-none: a readout beside vesafb, which drives the card
@@ -250,6 +254,49 @@ int nvidia_readout_monitor(void) {
         }
     }
     return found > 0;
+}
+
+// --- the video BIOS --------------------------------------------------------
+
+#define NV_PROM        0x300000        // the ROM chip, once it is not shadowed
+#define NV_PCI_ROM     0x088050        // PCI config 50h: bit 0 shadows it
+#define VBIOS_BYTES    0x80000         // the chip, whole: its images are found on the host
+
+// From the ROM chip: a UEFI start leaves no copy in the card's memory.
+static int save_vbios(void) {
+    static uint32_t page[1024];
+    uint32_t shadow = rd(NV_PCI_ROM), first = 0;
+    int ok = fs_write(NVIDIA_VBIOS_PATH, "", 0);
+    wr(NV_PCI_ROM, shadow & ~1u);
+    for (uint32_t off = 0; ok && off < VBIOS_BYTES; off += sizeof page) {
+        for (uint32_t i = 0; i < sizeof page / 4; i++) page[i] = rd(NV_PROM + off + i * 4);
+        if (!off) first = page[0];
+        ok = fs_write_range(NVIDIA_VBIOS_PATH, off, page, sizeof page);
+    }
+    wr(NV_PCI_ROM, shadow);
+    klog_printf("nvidia: video BIOS (first word %#x): %s\n", first, ok ? NVIDIA_VBIOS_PATH : "could not be written");
+    return ok;
+}
+
+int nvidia_readout_bios(void) {
+    if (!attach() || rd(NV_DISP_UNITS) == 0xFFFFFFFFu) return 0;
+    // What a mode change reads or writes for head 0 and SOR 1 (nouveau).
+    static const struct { uint32_t reg; const char *what; } REGS[] = {
+        { 0x610490, "core channel" }, { 0x610494, "core push" }, { 0x640000, "core put" }, { 0x640004, "core get" },
+        { 0x610010, "instance" }, { 0x610088, "intr" }, { 0x6100ac, "intr super" }, { 0x6100b0, "intr mask" },
+        { 0x6101d0, "super" }, { 0x6101d4, "head super" }, { 0x6194e8, "vbios owner" }, { 0x612200, "head clock" },
+        { 0x614100, "vpll-40" }, { 0x614140, "vpll+00" }, { 0x614144, "vpll+04" }, { 0x614148, "vpll+08" },
+        { 0x61414c, "vpll+0c" }, { 0x614150, "vpll+10" }, { 0x614154, "vpll+14" }, { 0x612b00, "sor clock" },
+        { 0x612308, "route 0" }, { 0x612388, "route 1" }, { 0x612408, "route 2" }, { 0x612488, "route 3" },
+        { 0x612508, "route 4" }, { 0x612588, "route 5" }, { 0x612608, "route 6" }, { 0x612688, "route 7" },
+        { 0x61c90c, "dp A" }, { 0x61c98c, "dp B" }, { 0x61c910, "dp pattern" }, { 0x616610, "dp watermark" },
+        { 0x616620, "dp hblank" }, { 0x616624, "dp vblank" }, { 0x640460, "fb offset" }, { 0x640468, "fb size" },
+        { 0x64046c, "fb storage" }, { 0x640470, "fb format" }, { 0x640474, "fb dma" }, { 0x6404b8, "view in" },
+        { 0x6404c0, "view out" }, { 0x640424, "blank2" }, { 0x640454, "clock conf" }, { 0x640458, "clock max" },
+    };
+    for (unsigned i = 0; i < sizeof REGS / sizeof REGS[0]; i++)
+        klog_printf("nvidia: %06x %08x %s\n", REGS[i].reg, rd(REGS[i].reg), REGS[i].what);
+    return save_vbios();
 }
 
 KTEST("nvidia", "only a GM20x is read, and a card off the bus is none") {

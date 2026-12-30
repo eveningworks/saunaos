@@ -72,8 +72,9 @@ the DDI buffer, `native` the PLL too);
 `kernel.nvidia_read` logs what an NVIDIA GM20x card's firmware left on the
 screen (`nvidia_readout.c`; read it with `dmesg`): `state` the timing, the
 measured refresh rate and the outputs, by reads alone; `monitor` the
-DisplayPort adapter's DPCD and the monitor's EDID with its sync limits.
-Neither touches the picture.
+DisplayPort adapter's DPCD and the monitor's EDID with its sync limits;
+`bios` the registers a mode change goes through, with the video BIOS saved
+in `/var/tmp/nvidia-vbios.rom`. None of them touches the picture.
 
 `kernel.crash` is the destructive one: `config set kernel.crash gp-fault`
 panics the machine the named way -- Linux's sysrq `c` -- with the kinds
