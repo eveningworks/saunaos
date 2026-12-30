@@ -31,9 +31,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
+from boot_entry_test import reboot, wait_back  # noqa: E402
 from harness import copy_disk  # noqa: E402
 
 HERE = toolpath.TOOLS
@@ -63,27 +63,6 @@ def body(out):
     return out.split("\n", 1)[1] if out.startswith("---") else out
 
 
-def wait_back(inst, want, deadline=240):
-    """Poll until the guest answers again and `want` is in `ps`, bounded."""
-    t0 = time.monotonic()
-    while time.monotonic() - t0 < deadline:
-        try:
-            out = vm(inst, "exec", "ps", "bootcfg", timeout=20)
-        except subprocess.TimeoutExpired:
-            continue
-        if want in out:
-            return out
-        time.sleep(2)
-    return ""
-
-
-def reboot(inst):
-    try:
-        vm(inst, "exec", "reboot", timeout=30)
-    except subprocess.TimeoutExpired:
-        pass
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--instance", type=int, default=0)
@@ -96,7 +75,7 @@ def main():
     try:
         print("bootcfg_test: booting a guest that will reboot")
         out = vm(inst, "--disk", disk, "--reboot", "start", timeout=300)
-        if "ready" not in out:
+        if "vm: ready" not in out:   # "already running" holds "ready"
             print(f"bootcfg_test: guest did not boot\n{out}")
             return 1
 
@@ -130,7 +109,7 @@ def main():
         r.check("a trial is saved and chosen for the next boot",
                 "next boot only" in out and "(trial)" in out, out[-400:])
         reboot(inst)
-        out = wait_back(inst, "booted")
+        out = wait_back(inst, "booted", "ps", "bootcfg")
         r.check("the machine came back into the trial", bool(out), out[-400:])
         r.check("the trial's words took effect (target=text: no toywm)",
                 bool(out) and "toywm" not in out, out[-400:])
@@ -138,7 +117,7 @@ def main():
                 "bootcfg.trial" in out and "This boot came from the trial" in out, out[-500:])
 
         reboot(inst)
-        out = wait_back(inst, "toywm")
+        out = wait_back(inst, "toywm", "ps", "bootcfg")
         r.check("the reboot after is the default again (toywm up)", "toywm" in out, out[-400:])
         r.check("and the trial is waiting, not booted",
                 "A trial entry is waiting" in out, out[-400:])

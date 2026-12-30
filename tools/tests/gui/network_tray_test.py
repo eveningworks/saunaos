@@ -424,6 +424,8 @@ def connecting(qmp, dbg, dev, shot):
               not m["connecting"] and m["asking"] and m["asking_ms"] >= 30000,
               f"connecting={m['connecting']} asking={m['asking']} ip={m['ip']} "
               f"asking_ms={m['asking_ms']}")
+        # The tray looks once a second, so its icon stops up to one later than this read said so.
+        wait_for(lambda m: m["asking_ms"] >= 32000 or not m["asking"], 10)
         n = tray_pictures(dbg, 1.5)
         check("...one picture again", n == 1, f"{n} pictures")
     finally:

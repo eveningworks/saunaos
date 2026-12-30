@@ -48,14 +48,15 @@ static int seen_contains(uint64_t phys) {
 }
 
 // THE WHOLE MACHINE'S FREE FRAMES, and the hold stops only the live walk:
-// another core may take or free a few between two reads. What a walk isolates
-// is whole blocks, so one it kept is PAGE_REPORT_BLOCK_FRAMES at least.
-#define SLACK 16
+// another core may take or free some between two reads -- the kernel heap
+// grows HEAP_MIN_GROW_PAGES at a time. What a walk isolates is whole blocks,
+// so one it kept is PAGE_REPORT_BLOCK_FRAMES at least: under half is not it.
+#define SLACK 16   // marks, below: one allocation clears one
 
 static int all_back(uint64_t before, uint64_t after) {
     int64_t d = (int64_t)after - (int64_t)before;
     if (d) klog_printf("page-report-ktest: %ld frames free more than before the walk\n", (long)d);
-    return d >= -SLACK && d <= SLACK;
+    return d > -PAGE_REPORT_BLOCK_FRAMES / 2 && d < PAGE_REPORT_BLOCK_FRAMES / 2;
 }
 
 KTEST("page-report", "a walk hands out isolated whole blocks and gives every frame back") {

@@ -72,7 +72,7 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 from qmp_test import launch_qemu_cmd          # noqa: E402
 from harness import Results  # noqa: E402
 
-BOOT_TIMEOUT_S = 40.0
+BOOT_TIMEOUT_S = 150.0   # GRUB reads the whole image off the CD first: 40 s on 2026-12-30
 PROMPT = "dbg> "
 
 
@@ -285,9 +285,9 @@ def main():
     # NO DISK. launch_qemu_cmd(disk=None) omits -drive entirely.
     cmd = launch_qemu_cmd(iso=args.iso, disk=None, serial_log=serial,
                           qmp_port=4499, vnc_display=9, pidfile=pidfile)
-    # A unix SOCKET rather than the helper's log file: this test drives
-    # the console interactively, and `-serial file:` is write-only.
-    cmd = cmd.replace(f"-serial file:{serial}", f"-serial unix:{sock},server,nowait")
+    # COM2 AS WELL, a unix socket: the debug console is there once a machine
+    # has one, and COM1 is the kernel's log alone.
+    cmd = cmd.replace(f"-serial file:{serial}", f"-serial file:{serial} -serial unix:{sock},server,nowait")
     subprocess.run(cmd, shell=True, check=True)
 
     sh = None

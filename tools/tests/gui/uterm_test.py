@@ -1590,6 +1590,7 @@ def check_tab_order(dbg, qmp, res):
     dbg.logs("uterm: layout tabslot ", clear=True)
     dbg.click(*centre(win, plus))
     wait_until(lambda: tab_count(dbg) == 3)
+    wait_until(lambda: len(tab_order(dbg)) == 3)   # a line a tab, after the count's
     dbg.settle()
     after = tab_order(dbg)
     res.check("c21. the new tab is at the RIGHT END, not in the freed hole",

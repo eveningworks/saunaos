@@ -90,12 +90,14 @@ def wait_window(dbg, present, timeout=10.0):
 
 def wait_ready(dbg, timeout=10.0):
     """Listed is not shown: the WM has the window before its fullscreen
-    proposal lands and before the client has drawn (and reported) a
-    control. Waits for both, bounded; the window dict, or None."""
+    proposal lands, before the client has drawn (and reported) a control,
+    and at the size its first small buffer had. Waits for all three,
+    bounded; the window dict, or None."""
+    screen = dbg.state()["screen"]
     end = time.time() + timeout
     while time.time() < end:
         w = window(dbg)
-        if w and w["state"] == "fullscreen" and "next" in dbg.widgets(TITLE):
+        if w and w["state"] == "fullscreen" and w["w"] >= screen["w"] and "next" in dbg.widgets(TITLE):
             return w
         time.sleep(0.3)
     return window(dbg)

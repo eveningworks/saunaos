@@ -61,18 +61,31 @@ def vm(inst, *args, timeout=180):
     return p.stdout + p.stderr
 
 
-def wait_back(inst, want, deadline=240):
-    """Poll until the guest answers `ps` again, bounded. The debug console
-    comes back with the machine; a reboot is the one thing that closes it."""
+BEFORE = "/tmp/before-the-reboot"     # /tmp is a ramfs: no boot inherits it
+
+
+def reboot(inst, cmd="reboot"):
+    """Ask for a reboot, having left a file only THIS boot has."""
+    vm(inst, "exec", f"touch {BEFORE}")
+    try:
+        vm(inst, "exec", cmd, timeout=30)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def wait_back(inst, want, *cmds, deadline=240):
+    """What `cmds` say once the NEXT boot answers with `want` among it, bounded.
+    The boot going down answers too, for the seconds its services take to stop."""
     t0 = time.monotonic()
     while time.monotonic() - t0 < deadline:
         try:
-            out = vm(inst, "exec", "ps", "cat /boot/grub/grubenv", timeout=20)
+            old = vm(inst, "exec", f"ls {BEFORE}", timeout=20)
+            out = vm(inst, "exec", *cmds, timeout=20) if "no such file" in old else ""
         except subprocess.TimeoutExpired:
             continue
         if want in out:
             return out
-        time.sleep(2)
+        time.sleep(1)
     return ""
 
 
@@ -88,7 +101,7 @@ def main():
     try:
         print("boot_entry_test: booting a guest that may reboot")
         out = vm(inst, "--disk", disk, "--reboot", "start", timeout=300)
-        if "ready" not in out:
+        if "vm: ready" not in out:   # "already running" holds "ready"
             print(f"boot_entry_test: guest did not boot\n{out}")
             return 1
 
@@ -145,22 +158,17 @@ def main():
         vm(inst, "exec", "umount /boot", f"mount {dev} /boot",
            "cp /tmp/core.modules.keep /boot/grub/core.modules", "umount /boot", f"mount -r {dev} /boot")
 
-        try:
-            vm(inst, "exec", f'reboot --entry "{TEST_TITLE}"', timeout=30)
-        except subprocess.TimeoutExpired:
-            pass
-        out = wait_back(inst, "next_entry")
+        env = ("ps", "cat /boot/grub/grubenv")
+        reboot(inst, f'reboot --entry "{TEST_TITLE}"')
+        out = wait_back(inst, "next_entry", *env)
         r.check("the machine came back after the one-shot reboot", bool(out))
         r.check("it booted the chosen entry (target=text: no toywm)",
                 bool(out) and "toywm" not in out, out[-400:])
         r.check("GRUB cleared the choice before booting it",
                 "next_entry=\n" in out.replace("\r", ""), out[-300:])
 
-        try:
-            vm(inst, "exec", "reboot", timeout=30)
-        except subprocess.TimeoutExpired:
-            pass
-        out = wait_back(inst, "toywm")
+        reboot(inst)
+        out = wait_back(inst, "toywm", *env)
         r.check("the next plain reboot takes the default again (toywm up)",
                 "toywm" in out, out[-400:])
     finally:

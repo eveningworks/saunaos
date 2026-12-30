@@ -180,13 +180,13 @@ def main():
     kinds = ("gpt", "mbr") if args.kind == "both" else (args.kind,)
 
     for kind in kinds:
-        # 2 GiB image, a 256 MiB partition 1 and the rest in partition 2.
+        # 2 GiB image, a 640 MiB partition 1 (it holds the whole system) and the rest in partition 2.
         # The two sizes must be FAR APART and neither may be the image's,
         # or "df reports the partition" cannot be told from "df reports
         # the disk".
         img = f"{os.path.splitext(args.work)[0]}_{kind}.img"
         print(f"partition_test: building a {kind.upper()} image ({img})")
-        plan = build_image(img, 2 * 1024 ** 3, kind, "256M,rest", args.seed)
+        plan = build_image(img, 2 * 1024 ** 3, kind, "640M,rest", args.seed)
         if not plan:
             print("partition_test: FAIL -- could not build the image")
             return 1

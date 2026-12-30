@@ -149,6 +149,7 @@ int ugfx_px(int px) { return px; }
 const struct ugfx_font *ugfx_set_font(const struct ugfx_font *f)
 { static struct ugfx_font one = { .char_w = 8, .char_h = 16, .line_h = 16 }; (void)f; return &one; }
 uint32_t utheme_action(int role) { return (uint32_t)role; }
+uint32_t utheme_on_selection(uint32_t ink) { return ink; }
 #include "base/usyntax.h"
 void usyntax_begin(struct usyn_scan *sc, int start, int end, int state)
 { (void)start; (void)state; sc->pos = sc->end = end; }

@@ -917,7 +917,8 @@ def _exec_one(command, timeout=15.0, keep_escapes=False):
         if command == "":
             return ""
 
-        s.sendall((command + "\n").encode())
+        from gui_debug import send_line   # here: every other command does without it
+        send_line(s, SERIAL_SOCK, command)
         buf = ""
         dec = codecs.getincrementaldecoder("utf-8")(errors="replace")
         deadline = time.time() + timeout

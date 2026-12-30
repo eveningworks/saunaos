@@ -471,14 +471,17 @@ def main():
         c.ok("reboot --soft is taken by init", "init is stopping everything" in out, out.strip())
         log, deadline = "", time.time() + 120
         while time.time() < deadline:
-            log = sh.run("dmesg", timeout=30)
+            # ONLY dmesg'S OWN LINES, which are stamped: the console also gets
+            # each kernel line as it is written, and one that arrives before
+            # the listing puts the first boot's "startup finished" after it.
+            log = "\n".join(ln for ln in sh.run("dmesg", timeout=30).splitlines() if ln.lstrip().startswith("["))
             after = log.split("init: soft restart -- starting init again", 1)
             if len(after) == 2 and "init: startup finished" in after[1]:
                 break
         after = log.split("poweroff: soft restart", 1)
         good = (len(after) == 2 and "applied 1 staged file" in after[1]
                 and "init: startup finished" in after[1])
-        # Which program init is waiting for, and in what state (test-flakes.md).
+        # Which program init is waiting for, and in what state.
         c.ok("the soft restart applies the list and starts init again", good,
              log.strip()[-400:] + ("" if good else "\n" + sh.run("ps", timeout=30)))
         c.ok("...without restarting the machine (QEMU runs with -no-reboot)",

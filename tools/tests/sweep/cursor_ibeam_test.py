@@ -276,10 +276,16 @@ def main():
     # arrow is 19px tall and drawn downwards, so a probe against the last
     # rows of the screen measures a clipped sprite and reads as neither
     # shape.
-    b = pr.sprite(c["x"] + 200, bar["y"] + 2)
+    #
+    # AND ON NO BUTTON: one lights under the pointer, and the probe would
+    # measure the light. The gap before the tray is over the window.
+    after = max([b["x"] + b["w"] for b in bar["buttons"]] + [p["x"] + p["w"] for p in bar.get("pins", [])])
+    free = max(after + 45, c["x"] + 10)
+    b = pr.sprite(free, bar["y"] + 2)
     check("the taskbar is not the client's either, with a window under it",
           covers and is_arrow(b),
-          f"content covers the strip: {covers}; {shape(b)}")
+          f"content covers the strip: {covers}; {shape(b)} at x {free}, window {c['x']}+{c['w']}, "
+          f"buttons end {after}, tray {bar.get('tray_x')}")
 
     # An OVERLAY covers the frame's edges too: the Start menu over a
     # window's left border must not show that border's resize arrow. The
@@ -359,18 +365,18 @@ def main():
     # The control is the empty LEFT end of the button row -- no hover, no
     # text, and two rows clear of the field: the probe diffs a box 40 px
     # each way, and the label beside the field caught its caret's blink.
-    field, label = fd_rect("name"), fd_rect("buttons")
-    if dlg and field and label:
+    field, ok = fd_rect("name"), fd_rect("ok")
+    if dlg and field and ok:
         dc = dlg["content"]
         x, y, w, h = field
         b = pr.sprite(dc["x"] + x + w // 2, dc["y"] + y + h // 2)
         check("the Save-as field shows an I-beam", is_ibeam(b), shape(b))
-        x, y, w, h = label
-        b = pr.sprite(dc["x"] + x + 12, dc["y"] + y + h // 2)
+        x, y, w, h = ok
+        b = pr.sprite(dc["x"] + 12, dc["y"] + y + h // 2)
         check("the dialog's own panel does not", is_arrow(b), shape(b))
     else:
         check("the Save-as chooser opened and reported its field", False,
-              f"dialog={bool(dlg)} name={field} buttons={label}")
+              f"dialog={bool(dlg)} name={field} ok={ok}")
     dbg.send("gui key 27")  # Esc closes the dialog
     dbg.settle()
     close_all(dbg)

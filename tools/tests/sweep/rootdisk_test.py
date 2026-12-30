@@ -35,7 +35,7 @@ THE BOOTS, and what a broken version would still pass
      must flip the root to virtio -- which is what proves bootpart= is
      the thing deciding, rather than the content rule agreeing with it.
   D. An OLD install's grub.cfg (no probe, no word): `install --bootloader`
-     must report what it will add, add it to both entries, find nothing
+     must report what it will add, add it to all three entries, find nothing
      to add a second time -- and the next boot must carry bootpart=.
   E. The ISO booted as a CD beside a system disk: GRUB's probe has no
      partition to name and answers `none` -- the boot must reach the
@@ -279,10 +279,10 @@ def phase_refresh(res, tmp):
         res.check("the old grub.cfg passes no bootpart=", "bootpart=" not in log, fs_lines(log))
         dry = shell.run("install --bootloader")
         res.check("the dry run says grub.cfg would gain it",
-                  "bootpart= added to 2 entries" in dry, dry.strip()[-400:])
+                  "bootpart= added to 3 entries" in dry, dry.strip()[-400:])
         out = shell.run("install --bootloader confirm")
-        res.check("`install --bootloader confirm` adds it to both entries",
-                  "2 grub.cfg entries now pass bootpart=" in out and "FAILED" not in out,
+        res.check("`install --bootloader confirm` adds it to all three entries",
+                  "3 grub.cfg entries now pass bootpart=" in out and "FAILED" not in out,
                   out.strip()[-400:])
         again = shell.run("install --bootloader")
         res.check("...and a second run has nothing to add",

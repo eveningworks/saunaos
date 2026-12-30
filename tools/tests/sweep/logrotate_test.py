@@ -67,14 +67,6 @@ def listed_boots(out):
     return nums
 
 
-def log_line(out):
-    """The last line of `out` that is actually a log line, or ""."""
-    for ln in reversed(out.splitlines()):
-        if ln.startswith("["):
-            return ln.strip()
-    return ""
-
-
 def kept_logs(inst):
     out = guest(inst, "ls " + BOOT_DIR)
     return [ln.strip() for ln in out.splitlines()
@@ -128,19 +120,16 @@ def run(inst, res, control):
               nums[-1] - nums[0] == len(nums) - 1,
               f"listed {nums}")
 
-    # `-p N` MUST LAND ON THE RIGHT BOOT. Each boot log's LAST line
-    # differs (the machine is up for a different length of time), so
-    # asking for two different depths must give two different answers --
-    # a resolver that ignored N would give the same one twice.
-    # BOTH MUST BE REAL LOG LINES, not merely different text: a depth
-    # that resolves to a file which is not there prints an error, and
-    # "an error differs from a line" would satisfy a weaker check while
-    # proving nothing about the resolver.
-    a = log_line(guest(inst, "log -p 1 -n 1"))
-    b = log_line(guest(inst, "log -p 3 -n 1"))
-    res.check("log -p N reaches different boots for different N",
-              bool(a) and bool(b) and a != b,
-              f"-p 1 -> {a!r}, -p 3 -> {b!r}")
+    # `-p N` MUST LAND ON THE RIGHT BOOT, which each log names in its
+    # header: a resolver that ignored N would name one boot twice, and a
+    # depth that resolves to no file prints an error and names none.
+    def boot_named(depth):
+        m = re.search(r"boot (\d+) started", guest(inst, f"log -p {depth}"))
+        return int(m.group(1)) if m else None
+    a, b = boot_named(1), boot_named(3)
+    res.check("log -p N reaches the boot N back",
+              a == nums[-1] - 1 and b == nums[-1] - 3,
+              f"this boot is {nums[-1:]}, -p 1 names {a}, -p 3 names {b}")
 
     # THE HEADER IS THE BOOT'S IDENTITY INSIDE THE FILE. Without it a
     # log that has been copied anywhere says nothing about which boot it

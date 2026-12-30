@@ -31,23 +31,35 @@ KTEST("mm", "pmm contiguous alloc/free (legacy selftest)") {
 // spaces (docs/design/fork-design.md): the last owner's free is the one that
 // frees. The double-free at the end is the case that was silent before
 // the count existed.
+//
+// THE FREE COUNT IS THE WHOLE MACHINE'S: a kmalloc() from an interrupt or
+// another core that finds the heap dry takes HEAP_MIN_GROW_PAGES in the
+// middle. So a round's counts are judged only over rounds: one that nobody
+// else allocated in is exact, and a lost or extra free is wrong in all.
 KTEST("mm", "pmm frame refcount frees on the last drop") {
-    uint64_t before = pmm_free_frames();
-    uint64_t f = pmm_alloc_frame(PMM_ZONE_ANY);
-    KTEST_ASSERT(f != 0);
-    KTEST_ASSERT_EQ(pmm_frame_refs(f), 1u);
-    pmm_frame_ref(f);
-    KTEST_ASSERT_EQ(pmm_frame_refs(f), 2u);
-    pmm_free_frame(f);                       // one owner gone
-    KTEST_ASSERT_EQ(pmm_frame_refs(f), 1u);
-    KTEST_ASSERT(pmm_frame_is_used(f));
-    KTEST_ASSERT_EQ(pmm_free_frames(), before - 1);
-    pmm_free_frame(f);                       // the last one
-    KTEST_ASSERT_EQ(pmm_frame_refs(f), 0u);
-    KTEST_ASSERT(!pmm_frame_is_used(f));
-    KTEST_ASSERT_EQ(pmm_free_frames(), before);
-    pmm_free_frame(f);                       // a double free: no-op
-    KTEST_ASSERT_EQ(pmm_free_frames(), before);
+    uint64_t before = 0, one_gone = 0, last_gone = 0, twice = 0;
+    for (int round = 0; round < 8; round++) {
+        before = pmm_free_frames();
+        uint64_t f = pmm_alloc_frame(PMM_ZONE_ANY);
+        KTEST_ASSERT(f != 0);
+        KTEST_ASSERT_EQ(pmm_frame_refs(f), 1u);
+        pmm_frame_ref(f);
+        KTEST_ASSERT_EQ(pmm_frame_refs(f), 2u);
+        pmm_free_frame(f);                       // one owner gone
+        KTEST_ASSERT_EQ(pmm_frame_refs(f), 1u);
+        KTEST_ASSERT(pmm_frame_is_used(f));
+        one_gone = pmm_free_frames();
+        pmm_free_frame(f);                       // the last one
+        KTEST_ASSERT_EQ(pmm_frame_refs(f), 0u);
+        KTEST_ASSERT(!pmm_frame_is_used(f));
+        last_gone = pmm_free_frames();
+        pmm_free_frame(f);                       // a double free: no-op
+        twice = pmm_free_frames();
+        if (one_gone == before - 1 && last_gone == before && twice == before) break;
+    }
+    KTEST_ASSERT_EQ(one_gone, before - 1);
+    KTEST_ASSERT_EQ(last_gone, before);
+    KTEST_ASSERT_EQ(twice, before);
     // A contiguous run starts at one owner per frame too.
     uint64_t run = pmm_alloc_contiguous(3, PMM_ZONE_DMA32);
     KTEST_ASSERT(run != 0);

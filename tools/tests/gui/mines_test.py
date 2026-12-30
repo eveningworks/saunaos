@@ -285,7 +285,8 @@ def play_to_win(dbg, qmp, tmp, res, lay):
         # POLLED, BOUNDED: a settled frame is not a finished win. The
         # effects run in stages with still gaps between them (covers,
         # then flags, then the wave and the note), and a frame taken in
-        # a gap is "settled" before the note has risen.
+        # a gap is "settled" before the note has risen -- or while the
+        # wave still colours the first cell, the control.
         from PIL import Image
         tx, ty, tw, th = note
         bx, by, _, _ = lay.board
@@ -296,7 +297,7 @@ def play_to_win(dbg, qmp, tmp, res, lay):
                 px = im.convert("RGB")
                 inside = px.getpixel((lay.ox + tx + th // 2, lay.oy + ty + th // 2))
                 control = px.getpixel((lay.ox + bx + 3, lay.oy + by + lay.cell // 2))
-            if luminance(inside) < 90 or time.time() > deadline:
+            if (luminance(inside) < 90 and luminance(control) > 150) or time.time() > deadline:
                 break
             time.sleep(0.3)
         res.check("...and draws it", luminance(inside) < 90 and luminance(control) > 150,

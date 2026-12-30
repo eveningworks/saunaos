@@ -454,9 +454,12 @@ class Layout:
 
     def header_point(self, i):
         """A pixel inside pane i's path strip, which is drawn ABOVE the
-        pane's own rect (files.c's draw_pane_headers)."""
+        pane's own rect: half way down from the column's top, which the
+        dividers and the side column share with it."""
         x, y, w, _ = self.pane[i]
-        return (self.ox + x + w // 2, self.oy + y - 3)
+        tops = [s[1] for s in self.splitbox.values()] + ([self.treebox[1]] if self.treebox else [])
+        top = min(tops) if tops else y - 6
+        return (self.ox + x + w // 2, self.oy + (top + y) // 2)
 
 
 class Result:
@@ -1444,10 +1447,11 @@ def run(dbg, qmp, tmp, res):
     # then the volumes), and Folder tree lets the volumes open.
     view_pick(dbg, qmp, win, last_layout() or lay, "tree", res)
     lay = wait_layout(dbg, win, lambda l: l.view and l.view[3] == 1 and l.treebox)
-    # The side column runs the window's full height, beside the one bar.
+    # The side column runs from the bar down, as the panes' headers do.
     res.check("View->Folder tree opens the volumes in the side column, left of the panes",
               lay is not None and lay.view and lay.view[3] == 1 and
-              lay.view[4] > 1 and lay.treebox is not None and lay.treebox[1] == 0 and
+              lay.view[4] > 1 and lay.treebox is not None and
+              lay.splitbox and lay.treebox[1] == lay.splitbox[0][1] < lay.pane[0][1] and
               lay.treebox[0] + lay.treebox[2] <= lay.pane[0][0],
               f"view={lay and lay.view} tree={lay and lay.treebox} pane0={lay and lay.pane.get(0)}")
     if lay and lay.treebox:
@@ -1487,10 +1491,10 @@ def run(dbg, qmp, tmp, res):
     if lay and len(lay.splitbox) == 2 and lay.treebox:
         tb = lay.treebox
         s0, s1 = lay.splitbox[0], lay.splitbox[1]
-        ok_geom = (tb[0] + tb[2] == s0[0] and
-                   lay.pane[0][0] == s0[0] + s0[2] and
-                   lay.pane[0][0] + lay.pane[0][2] == s1[0] and
-                   lay.pane[1][0] == s1[0] + s1[2])
+        # A divider's rect is its grab zone, over its neighbours' edges; the line is its middle pixel.
+        l0, l1 = s0[0] + s0[2] // 2, s1[0] + s1[2] // 2
+        ok_geom = (tb[0] + tb[2] == l0 and lay.pane[0][0] == l0 + 1 and
+                   lay.pane[0][0] + lay.pane[0][2] == l1 and lay.pane[1][0] == l1 + 1)
     res.check("both dividers sit exactly between the columns they divide",
               ok_geom, f"tree={lay and lay.treebox} splits={lay and lay.splitbox} "
                        f"panes={lay and lay.pane}")
@@ -2774,6 +2778,8 @@ def run(dbg, qmp, tmp, res):
                   f"cell y {y_before} -> {lay.cellgrid.get(0)}")
 
         dbg.send("sh config set scroll.dir inverted")
+        dbg.settle()   # the glide of the wheel above is still moving the cells
+        lay = last_layout() or lay
         y_now = lay.cellgrid[0][1]
         qmp.wheel("down", 2)
         lay = wait_layout(dbg, win, lambda l: 0 in l.cellgrid and

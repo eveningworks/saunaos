@@ -167,6 +167,8 @@ void kfree(void *p) { (void)p; nope("kfree"); }
 int sys_set_abort_msg(const char *b, unsigned long c) { (void)b; (void)c; nope("sys_set_abort_msg"); return 0; }
 int sys_getrandom(void *b, unsigned long n) { (void)b; (void)n; nope("sys_getrandom"); return 0; }
 void sys_yield(void) { nope("sys_yield"); }
+int sys_futex_wait(volatile unsigned *w, unsigned v, int ms) { (void)w; (void)v; (void)ms; nope("sys_futex_wait"); return 0; }
+int sys_futex_wake(volatile unsigned *w, int n) { (void)w; (void)n; nope("sys_futex_wake"); return 0; }
 """)
 
     src = os.path.join(workdir, "probe.c")

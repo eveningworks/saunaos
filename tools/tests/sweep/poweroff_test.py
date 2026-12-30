@@ -149,6 +149,10 @@ def boot_and_run(iso, disk, machine, qemu_log, command, wait_for, timeout,
 
 
 ACPI_S5 = "acpi: S5 via"
+# uACPI's own, once its namespace has loaded: it does the whole S5, wake
+# statuses included, and the ladder above is never reached. Which of the two
+# a run takes is how soon after the boot the command lands.
+UACPI_S5 = "uacpi: _PTS(5) done -- S5 in ACPI mode"
 # The kernel's first line, once per boot: "SaunaOS kernel <ver> (<id>)" -- the version
 # and its "(" too, as the ring-0 shell's own greeting begins "SaunaOS kernel".
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../VERSION")) as _v:
@@ -221,7 +225,9 @@ def main():
 
         # THE DISCRIMINATING PAIR. The guest stops either way; only these
         # two lines say which code did it.
-        check(f"{label}: the S5 write came from the parsed tables", ACPI_S5 in t)
+        by_uacpi = UACPI_S5 in t and ACPI_S5 not in t
+        check(f"{label}: the S5 write came from the parsed tables, by "
+              f"{'uACPI' if by_uacpi else 'the ladder'}", ACPI_S5 in t or by_uacpi)
         check(f"{label}: the legacy port trick did NOT run", FALLBACK not in t)
         # THE WAKE-STATUS CLEAR. What QEMU can check is that the PM1
         # EVENT block was parsed and written -- NOT that skipping it
@@ -231,8 +237,9 @@ def main():
         # of shutting down". See docs/roadmap/bugs.md.
         sts = next((ln for ln in t.splitlines() if STS_CLEARED in ln), "")
         addr = sts.split(STS_CLEARED)[-1].strip() if sts else ""
-        check(f"{label}: the wake-status bits were cleared first",
-              bool(sts) and addr not in ("0", ""), sts.strip() or "no line")
+        if not by_uacpi:
+            check(f"{label}: the wake-status bits were cleared first",
+                  bool(sts) and addr not in ("0", ""), sts.strip() or "no line")
         check(f"{label}: QEMU exited -- the machine really stopped", exited)
 
     # RESET, which only q35 can exercise here: i440fx's FADT has no

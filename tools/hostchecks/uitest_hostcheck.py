@@ -542,7 +542,7 @@ CONTROLS = [
     ("userland/libs/ui/ugfx_text.c",
      "    int cut = ugfx_draw_string_elided(s, x, y, max_w, str, color, bg);\n    ugfx_set_font(was);\n",
      "    int cut = ugfx_draw_string_elided(s, x, y, max_w, str, color, bg);\n    (void)was;\n",
-     ["shortforms"]),
+     ["shortforms", "sectionpage", "themelook", "volinfo"]),
     # A cut line's mark drawn past a box narrower than the mark.
     ("userland/libs/ui/ugfx_text.c",
      "    if (cut_w < 0) {\n",

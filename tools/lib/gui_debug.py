@@ -155,6 +155,20 @@ COMPOSITOR_STALL_S = 30.0   # a host's slow flush holds the guest's disk, and th
 SYNC_TIMEOUT_S = 3.0  # a client that never answers `gui sync` (not uapp) is waited out, then SETTLE_S
 
 
+def send_line(sock, sock_path, command):
+    """One command and its newline to a debug console's socket.
+
+    A RECORDING GUEST (`vm.py --record`) TAKES 16 BYTES AT ONCE, its UART's
+    FIFO, and QEMU loses the rest: a longer command never got its newline.
+    So it is sent there in pieces, with time to be read between them."""
+    data = (command + "\n").encode()
+    if not os.path.exists(str(sock_path).removesuffix(".serial") + ".pid.rr"):
+        sock.sendall(data)
+        return
+    for at in range(0, len(data), 8):
+        sock.sendall(data[at:at + 8])
+        time.sleep(0.05)   # sleep-ok: the guest says nothing when its FIFO is empty
+
 
 # The tray's cards: the desktop shell's to lay out, the compositor's to place
 # (DebugConsole.card()).
@@ -390,7 +404,7 @@ class DebugConsole:
             self._clock.act()
         with self._lock:
             self._prev_mark, self._mark = self._mark, len(self._all_log)
-        self._s.sendall((command + "\n").encode())
+        send_line(self._s, self.sock_path, command)
         # A GUEST PROGRAM GETS A GENEROUS DEADLINE: `sh devctl` or `sh mkfiles
         # 600` under the parallel suite ran past the console's 6 s, and the
         # check then parsed an EMPTY reply (docs/design/gui-test-sync-design.md,

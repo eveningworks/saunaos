@@ -313,7 +313,9 @@ def phase1(dbg, qmp, res, target, tmp):
             it, box = lay.r.get(f"software.item {row}"), lay.r["software"]
             if it and it[1] >= box[1] and it[1] + it[3] <= box[1] + box[3]:
                 return True
-            above = it is not None and it[1] < box[1]
+            # A row scrolled out reports no rect: which way it lies, the rows that do say.
+            seen = [int(k.split()[1]) for k in lay.r if k.startswith("software.item ")]
+            above = it[1] < box[1] if it else bool(seen) and row < min(seen)
             dbg.warp_cursor(qmp, *lay.centre("software"))
             dbg.wheel(1 if above else -1)
         return False
@@ -351,6 +353,7 @@ def phase1(dbg, qmp, res, target, tmp):
                   dw > 0.6 and bw < 0.3, f"white share doom {dw:.2f} browser {bw:.2f}")
 
     reveal(rows["webengine"])
+    reveal(rows['webengine'])
     press(f"software.item {rows['webengine']}")
     st = software(dbg, lambda st: "webengine" in st.get("out", []))
     res.check("unticking the Web page engine unticks the Web Browser that needs it",
@@ -360,15 +363,18 @@ def phase1(dbg, qmp, res, target, tmp):
         res.check("...and the Browser's box is drawn empty now",
                   box_white(img, lay.cx, lay.cy, lay.r[f"software.box {rows['browser']}"]) > 0.6)
     reveal(rows["browser"])
+    reveal(rows['browser'])
     press(f"software.item {rows['browser']}")
     st = software(dbg, lambda st: "browser" in st.get("in", []))
     res.check("ticking the Browser ticks the engine again",
               st and "browser" in st.get("in", []) and "webengine" in st.get("in", []), str(st))
     reveal(rows["doom"])
+    reveal(rows['doom'])
     press(f"software.item {rows['doom']}")
     st = software(dbg)
     res.check("DOOM, not on this system, cannot be ticked", st and "doom" in st.get("out", []), str(st))
     reveal(rows["demos"])
+    reveal(rows['demos'])
     press(f"software.item {rows['demos']}")
     st = software(dbg, lambda st: "demos" in st.get("out", []))
     res.check("Demos and tests is left out", st and sorted(st.get("out", [])) == ["demos", "doom"], str(st))

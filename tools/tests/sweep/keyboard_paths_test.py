@@ -28,12 +28,12 @@ distinction that matters here. A file either exists or does not.
 
 WHAT EACH LINE PROVES, and neither covers the other's character:
 
-- `touch /kb_probe.txt` -- `_` reached the shell. Invisible on screen,
+- `touch kb_probe.txt` -- `_` reached the shell. Invisible on screen,
   unambiguous in a directory listing.
-- `echo x | touch /kb_pipe.txt` -- `|` reached the shell AND a two-stage
+- `echo x | touch kb_pipe.txt` -- `|` reached the shell AND a two-stage
   pipeline ran its SECOND stage. The discrimination is the point: with
   the pipe, `touch` runs and the file appears; without it the line is
-  `echo x touch /kb_pipe.txt`, which prints three words and creates
+  `echo x touch kb_pipe.txt`, which prints three words and creates
   NOTHING. So the file's existence separates the two on its own.
 
   Deliberately no `>` in it. Combining a pipe with a redirect is a
@@ -76,8 +76,10 @@ from harness import copy_disk  # noqa: E402
 
 VM = toolpath.tool("vm.py")
 
-PROBE = "/kb_probe.txt"     # its own name carries the underscore
-PIPED = "/kb_pipe.txt"      # created ONLY if `|` arrived -- see the docstring
+# In the shell's own folder: its user may not write in /.
+HOME = "/home/user"
+PROBE = HOME + "/kb_probe.txt"     # its own name carries the underscore
+PIPED = HOME + "/kb_pipe.txt"      # created ONLY if `|` arrived -- see the docstring
 
 checks = []
 
@@ -155,15 +157,15 @@ def run_path(disk, instance, virtio, label):
     qmp = QMPSession(port=4445 + instance)
     time.sleep(2.5)
 
-    type_line(qmp, "touch /kb_probe.txt")
-    type_line(qmp, "echo x | touch /kb_pipe.txt")
+    type_line(qmp, "touch kb_probe.txt")
+    type_line(qmp, "echo x | touch kb_pipe.txt")
 
     # POLLED: the pipeline is two ELF loads, and under TCG it can land
     # seconds after Enter -- one read at a fixed delay failed a `|` that
     # had arrived.
     deadline = time.monotonic() + 15
     while True:
-        names = dbg.send("sh ls /") or ""
+        names = dbg.send(f"sh ls {HOME}") or ""
         if ("kb_probe.txt" in names and "kb_pipe.txt" in names) \
                 or time.monotonic() > deadline:
             break
@@ -211,14 +213,14 @@ def main():
         # `_` ARRIVED, even though the console draws nothing for it.
         check(f"{label}: `_` reaches the shell (invisible on screen, real in a name)",
               "kb_probe.txt" in names,
-              f"`ls /` said: {names.strip()[:120]}")
+              f"`ls {HOME}` said: {names.strip()[:120]}")
 
         # `|` ARRIVED AND PIPED. Without the pipe the same keystrokes
-        # are `echo x touch /kb_pipe.txt`, which creates nothing -- so
+        # are `echo x touch kb_pipe.txt`, which creates nothing -- so
         # the file's existence is the whole discrimination.
         check(f"{label}: `|` reaches the shell AND pipes",
               "kb_pipe.txt" in names,
-              f"`ls /` said: {names.strip()[:120]}")
+              f"`ls {HOME}` said: {names.strip()[:120]}")
 
     return report()
 

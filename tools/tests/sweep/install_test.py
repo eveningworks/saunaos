@@ -222,7 +222,7 @@ def run_media(args, c, media):
         # leaves behind: a disk reporting its full size whose GPT still
         # describes the smaller layout.
         print(f"install_test: {media} -- seeding a smaller install first")
-        if "vm: ready" not in vm(args, "live", "start", timeout=400):
+        if "vm: ready" not in vm(args, "live", "--timeout", "120", "start", timeout=400):
             return add("the seeding guest came up", False)
         seed_out = vm(args, "live", "--timeout", "400", "exec",
                       "install --disk ata0 confirm", timeout=900)
@@ -233,7 +233,8 @@ def run_media(args, c, media):
             f.truncate(GROWN_MB * 1024 * 1024)
 
     print(f"install_test: {media} -- installing onto a blank disk")
-    out = vm(args, media, "start", timeout=400)
+    # The live medium is read off a CD whole before the kernel starts.
+    out = vm(args, media, "--timeout", "120", "start", timeout=400)
     # "vm: ready", NOT "ready": vm.py's refusal is "vm: already running",
     # and "already" contains "ready". That made a guest this run never
     # started look like one that came up, so every command afterwards
@@ -353,7 +354,7 @@ def run_media(args, c, media):
                  "ls /mnt/grub", "umount /mnt")
         timeouts = re.findall(r"^set timeout=(\d+)", got, re.M)
         add("the target's grub.cfg shows a menu where the payload's had none",
-            timeouts == ["0", "3"], f"timeouts {timeouts}")
+            timeouts == ["0", "5"], f"timeouts {timeouts}")
         add("...and keeps no menu-less .bak for `bootcfg undo` to restore",
             "grub.cfg.bak" not in got, got[-200:])
         # OWNERS: the copy keeps them (the source's home is `user`'s), and

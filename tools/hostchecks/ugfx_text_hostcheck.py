@@ -268,6 +268,10 @@ void uui_focus_ring(struct ugfx_surface *s, int x, int y, int w, int h)
 void uui_control_frame(struct ugfx_surface *s, int x, int y, int w, int h,
                        uint32_t fill, uint32_t border)
 { (void)s; (void)x; (void)y; (void)w; (void)h; (void)fill; (void)border; }
+void uui_field_frame(struct ugfx_surface *s, int x, int y, int w, int h,
+                     uint32_t fill, uint32_t border, int disabled)
+{ (void)s; (void)x; (void)y; (void)w; (void)h; (void)fill; (void)border; (void)disabled; }
+uint32_t uui_field_bg(uint32_t bg, int disabled) { (void)disabled; return bg; }
 int uui_hit(int x, int y, int w, int h, int cx, int cy)
 { return cx >= x && cx < x + w && cy >= y && cy < y + h; }
 // The show-password eye: drawn only on a masked field, which no case here is.
@@ -285,6 +289,17 @@ void ugfx_blit_tinted(struct ugfx_surface *s, int x, int y, int w, int h,
 struct utheme;
 static struct { uint32_t c[256]; } g_stub_theme;   // >= sizeof(struct utheme)
 const struct utheme *utheme_current(void) { return (const struct utheme *)&g_stub_theme; }
+
+uint32_t utheme_on_selection(uint32_t ink) { return ink; }
+int utheme_control_h(void) { return 32; }
+#include "ui/ustyle.h"
+const struct ustyle_face *ustyle_face(enum ustyle_part part, unsigned state) { (void)part; (void)state; return 0; }
+const struct ugfx_font *ugfx_set_font(const struct ugfx_font *f)
+{ static struct ugfx_font one; (void)f; return &one; }   // the port above measures; no font does
+void ugfx_clip_save(const struct ugfx_surface *s, struct ugfx_clip *out) { (void)s; *out = (struct ugfx_clip){0}; }
+void ugfx_clip_restore(struct ugfx_surface *s, const struct ugfx_clip *c) { (void)s; (void)c; }
+void ugfx_clip_intersect(struct ugfx_surface *s, int x, int y, int w, int h)
+{ (void)s; (void)x; (void)y; (void)w; (void)h; }
 
 #include "ui/ugfx_text.c"
 

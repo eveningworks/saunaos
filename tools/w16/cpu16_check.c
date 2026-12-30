@@ -1086,9 +1086,9 @@ static int jit_differs(const struct regs *in, const uint8_t *test, unsigned len,
     printf("fl %04x ip %x fault %d at %x\n", cj->flags & fmask, (unsigned)cj->ip, cj->fault, (unsigned)cj->fault_ip);
     if (ci.fault) {
         printf("  at the fault: w16 ");
-        for (int i = 0; i < 8; i++) printf("%04x ", ci.fault_r[i]);
+        for (int i = 0; i < 8; i++) printf("%08x ", ci.fault_r[i].e);
         printf("(%s)\n                jit ", ci.fault_why);
-        for (int i = 0; i < 8; i++) printf("%04x ", cj->fault_r[i]);
+        for (int i = 0; i < 8; i++) printf("%08x ", cj->fault_r[i].e);
         printf("(%s)\n", cj->fault_why);
     }
     first_difference("arena", g_arena_i, g_arena_j, JARENA);
