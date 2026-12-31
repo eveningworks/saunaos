@@ -207,10 +207,33 @@ static int same_unspaced(const char *a, const char *b) {
     }
 }
 
-int ginfo_match(const struct ginfo *g, const char *name, int dos) {
+#define MS "microsoft "
+static int microsoft(const char *who) { return !strncasecmp(who, MS, sizeof MS - 2); }
+
+// The game of Microsoft's own called the key `k`, "Microsoft" before either name aside.
+static int match_microsoft(const struct ginfo *g, const char *k, int n, int dos) {
+    int best = -1, pre = (int)sizeof MS - 1;
+    if (n > pre && !memcmp(k, MS, (size_t)pre)) { k += pre; n -= pre; }
+    for (int i = 0; n && i < g->nkey; i++) {
+        const struct ginfo_key *e = &g->key[i];
+        int skip = e->len > pre && !memcmp(e->key, MS, (size_t)pre) ? pre : 0;
+        const struct ginfo_game *x = &g->game[e->game];
+        if (!e->part && e->len - skip == n && !memcmp(e->key + skip, k, (size_t)n) &&
+            (microsoft(x->developer) || microsoft(x->publisher)) && better(g, e->game, best, dos))
+            best = e->game;
+    }
+    return best;
+}
+
+int ginfo_match(const struct ginfo *g, const char *name, const char *maker, int dos) {
     size_t len = strlen(name);
     char *k = malloc(GINFO_KEY_CAP(len));
     int n = k ? ginfo_key(name, len, k) : 0, best[3] = { -1, -1, -1 };
+    if (microsoft(maker)) {
+        best[0] = k ? match_microsoft(g, k, n, dos) : -1;
+        free(k);
+        return best[0];
+    }
     for (int i = 0; n && i < g->nkey; i++) {
         const struct ginfo_key *e = &g->key[i];
         int tier;

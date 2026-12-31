@@ -97,6 +97,7 @@ struct prog {
     int by_file;                     // its title is its file's name: w16 found no other
     int dup_file;                    // another program's file has its file's name (prog_title())
     char *module;
+    char *company;                   // who made it, by its version information: "Microsoft Corporation"
     char *foreign;                   // not a Windows 3.x program: what it is ("a DOS program")
     int dos;                         // ...and one w16 runs in a DOS window (`foreign` says which kind)
     int folder;                      // which folder it was found in
@@ -233,7 +234,7 @@ static void set_str(char **to, const char *s) {
 static const char *str(const char *s) { return s ? s : ""; }
 
 static void prog_free(struct prog *p) {
-    free(p->path); free(p->name); free(p->title); free(p->custom); free(p->module); free(p->last_text); free(p->foreign);
+    free(p->path); free(p->name); free(p->title); free(p->custom); free(p->module); free(p->company); free(p->last_text); free(p->foreign);
     free(p->stop_call); free(p->trace); free(p->extender);
     for (int i = 0; i < p->nzeroed; i++) free(p->zeroed[i]);
     free(p->zeroed);
@@ -376,6 +377,7 @@ static void plain_name(char *t) {
 // What w16's answer `out` (freed here; NULL: w16 could not be run) says `p` is.
 static void take_answer(struct prog *p, char *out) {
     p->checked = 1;
+    p->info_gen = 0;                             // which game it is hangs on who made it: info_of() looks again
     p->dos = 0;                                  // its name said DOS; only w16's `dos` line says it runs
     p->windows = 0;
     if (!p->name) set_str(&p->name, file_name(p->path));   // recheck() freed them; no answer keeps the file's
@@ -398,6 +400,8 @@ static void take_answer(struct prog *p, char *out) {
         } else if (!strncmp(line, "module ", 7)) {
             set_str(&p->module, line + 7);
             p->ok = 1;
+        } else if (!strncmp(line, "company ", 8)) {
+            set_str(&p->company, line + 8);
         } else if (!strncmp(line, "foreign ", 8)) {
             set_str(&p->foreign, line + 8);
         } else if (!strncmp(line, "dos ", 4)) {
@@ -931,7 +935,7 @@ static int info_of(struct prog *p) {
     look |= p->dos << 1;
     if (p->info_gen != gen || p->info_auto != look || !p->info_title || strcmp(p->info_title, prog_title(p))) {
         set_str(&p->info_title, prog_title(p));
-        p->info = rinfo_game(p->path, prog_title(p), p->dos, look & 1);
+        p->info = rinfo_game(p->path, prog_title(p), str(p->company), p->dos, look & 1);
         p->info_gen = gen;
         p->info_auto = look;
     }

@@ -8,6 +8,8 @@
 ;
 ;w16: module VERTEST
 ;w16: description Version test
+;w16: verstring CompanyName "SaunaOS"
+;w16: verstring ProductName "Samples"
 ;w16: segment 1 code
 ;w16: segment 2 data
 ;w16: autodata 2

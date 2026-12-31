@@ -3916,7 +3916,8 @@ runs first**: a `doom1.wad` with one
   LaunchBox database and plain-coloured pictures this tool serves on loopback:
   the card on Home and Not now; a 404, a damaged .zip and a stalled download
   cancelled, each leaving nothing; the page's facts, stars, box and title screen
-  (pixels); only games' files asked for; Find this game... and Not this game?;
+  (pixels); only games' files asked for; a program that says it is Microsoft's
+  (generated here) matched with Microsoft's games alone; Find this game... and Not this game?;
   a program's own picture first; removal. `--shots DIR` (or `$RETROINFO_SHOTS`).
   Controls in its header. In `gui_regress.py`.
 - **`retro_list_test.py`** -- Retro Launcher's list as a person uses it, on the

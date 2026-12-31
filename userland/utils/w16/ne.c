@@ -4,7 +4,9 @@
 // only after they have been checked against the size.
 #include "ne.h"
 
+#include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 static int span(const struct ne_module *m, uint32_t off, uint32_t len) {
     return off <= m->size && len <= m->size - off;
@@ -270,6 +272,63 @@ int ne_description(const struct ne_module *m, char *out, size_t cap) {
     if (!off || !len) return 0;
     if (!span(m, off, len)) return NE_E_NAME;
     return pname(m, off, out, cap);
+}
+
+// --- version information ------------------------------------------------------------------------------------
+
+static uint16_t le16(const uint8_t *b, uint32_t at) { return (uint16_t)(b[at] | b[at + 1] << 8); }
+static uint32_t align4(uint32_t v) { return (v + 3) & ~3u; }
+
+int ne_version_find(const uint8_t *b, uint32_t n, uint32_t at, const char *path, uint32_t *val, uint16_t *vlen) {
+    if (at + 4 > n) return 0;
+    uint32_t len = le16(b, at), end = at + len;
+    if (len < 4 || end > n) return 0;
+    uint32_t k = at + 4;
+    while (k < end && b[k]) k++;
+    if (k >= end) return 0;
+    uint32_t v = align4(k + 1);
+    uint16_t vl = le16(b, at + 2);
+    while (*path == '\\') path++;
+    if (!*path) {
+        if (v + vl > end) return 0;
+        *val = v;
+        *vlen = vl;
+        return 1;
+    }
+    size_t step = strcspn(path, "\\");
+    for (uint32_t c = align4(v + vl); c + 4 <= end;) {
+        uint32_t clen = le16(b, c);
+        if (clen < 4) break;
+        const char *key = (const char *)b + c + 4;
+        size_t room = end - c - 4;
+        if (strnlen(key, room) < room && strnlen(key, room) == step && !strncasecmp(key, path, step))
+            return ne_version_find(b, n, c, path + step, val, vlen);
+        c = align4(c + clen);
+    }
+    return 0;
+}
+
+int ne_version_string(const struct ne_module *m, const char *key, char *out, size_t cap) {
+    struct ne_resource r;
+    int found = 0;
+    out[0] = 0;
+    for (unsigned i = 0; !found && ne_resource_at(m, i, &r) == 0; i++) found = r.type == NE_RT_VERSION && r.len >= 4;
+    if (!found) return NE_E_RANGE;
+    const uint8_t *b = m->img + r.off;
+    char path[96];
+    uint32_t val;
+    uint16_t len;
+    unsigned lang = 0x0409, set = 0x04E4;            // US English in Windows' own characters, where it does not say
+    if (ne_version_find(b, r.len, 0, "VarFileInfo\\Translation", &val, &len) && len >= 4) {
+        lang = le16(b, val);
+        set = le16(b, val + 2);
+    }
+    snprintf(path, sizeof path, "StringFileInfo\\%04X%04X\\%s", lang, set, key);
+    if (!ne_version_find(b, r.len, 0, path, &val, &len)) return NE_E_RANGE;
+    size_t n = 0;
+    for (; n < len && n + 1 < cap && b[val + n]; n++) out[n] = b[val + n] < 0x20 ? ' ' : (char)b[val + n];   // one line
+    out[n] = 0;
+    return 0;
 }
 
 int ne_imported_name(const struct ne_module *m, uint16_t off, char *out, size_t cap) {

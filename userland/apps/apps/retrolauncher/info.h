@@ -17,8 +17,9 @@ void rinfo_end(void);                        // the program is closing: a downlo
 int  rinfo_gen(void);                        // another number whenever a program may be another game than it was; 0: none kept
 const struct ginfo_game *rinfo_at(int i);    // a game by its index, NULL for -1
 const struct ginfo *rinfo_db(void);
-// Which game `exe` is, an index or -1: the one the person said, else, when `automatic`, the one called `name`.
-int  rinfo_game(const char *exe, const char *name, int dos, int automatic);
+// Which game `exe` is, an index or -1: the one the person said, else, when `automatic`, the one called `name`
+// (ginfo_match(); `maker`: who the program says made it, "" when it does not).
+int  rinfo_game(const char *exe, const char *name, const char *maker, int dos, int automatic);
 void rinfo_choose(const char *exe, int id);  // the person says: a game's id, or 0: none of them. Kept
 char *rinfo_about(int i);                    // its description; free() it. NULL: none
 

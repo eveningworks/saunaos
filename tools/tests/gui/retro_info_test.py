@@ -12,13 +12,14 @@ WHAT IT CHECKS, on a folder of hello.com copies named like games:
     description with More, copied with its entities read; a never-run game's tile has the title screen, and a picture of
     the program's own goes before it;
   - only games' files are asked for, and none for a program outside the category Games that is called like one;
+  - a program its version information calls Microsoft's is Microsoft's game of that name, and no other called like it;
   - Find this game... finds one by a part of its name; Not this game? > No information takes the card away, for good;
   - nothing on the page sticks out or overlaps, wide or narrow; Remove game information leaves no file.
 The names' rules and the database's reading are tools/hostchecks/gameinfo_hostcheck.py's.
 
   python3 tools/tests/gui/retro_info_test.py [--shots DIR]
 Positive control (mutate.py): pass 1 for `look & 1` in info_of() -- the program outside Games gets a
-card; make rinfo_picture() answer 0 -- the box and the title screen go; drop the CRC test in uzip.c's unpack() -- the
+card; pass "" for str(p->company) there -- Microsoft's two redden; make rinfo_picture() answer 0 -- the box and the title screen go; drop the CRC test in uzip.c's unpack() -- the
 damaged .zip is kept.
 """
 
@@ -31,7 +32,10 @@ import argparse
 import http.server
 import io
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import threading
 import zipfile
 
@@ -44,6 +48,7 @@ from harness import Results, poll               # noqa: E402
 from retro_ui import (STATE, TITLE, W16CONF, click_link, click_row, count, last, more_menu, off_page, open_launcher,  # noqa: E402
                       page)
 
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../..")
 FIX = "/home/user/infofix"
 KEPT = "/home/user/.local/share/gameinfo"
 ASK = "Which game is this?"
@@ -66,6 +71,10 @@ def database(how=zipfile.ZIP_DEFLATED):
     x.append(rec("Game", Name="The Secret of Monkey Island", ReleaseYear=1990, Overview=SHORT, DatabaseID=13, Platform="MS-DOS", Genres="Adventure",
                  Developer="Lucasfilm Games", Publisher=""))
     x.append(rec("Game", Name="Norton Commander Quest", ReleaseYear=1988, DatabaseID=14, Platform="MS-DOS", Genres="Puzzle", Developer="Nobody"))
+    # Windows' own programs and what has a like name: only Microsoft's own is Patience, and nothing is Timepiece.
+    x.append(rec("Game", Name="Grand Book of Games: Patience", ReleaseYear=1990, DatabaseID=15, Platform="MS-DOS", CommunityRatingCount=9, Developer="Nobody"))
+    x.append(rec("Game", Name="Microsoft Patience", ReleaseYear=1991, DatabaseID=16, Platform="Windows 3.X", Developer="Microsoft"))
+    x.append(rec("Game", Name="Animated Timepiece", ReleaseYear=1994, DatabaseID=17, Platform="MS-DOS", Developer="Nobody"))
     x.append(rec("GameAlternateName", AlternateName="Monkey Island 1", DatabaseID=13, Region=""))
     pics = [(12, "saturn.png", "Box - Front"), (11, "duke-back.png", "Box - Back"), (11, "duke-de.png", "Box - Front", "Germany"),
             (11, "duke-box.jpg", "Box - Front", "North America"), (11, "duke-play.png", "Screenshot - Gameplay"),
@@ -90,11 +99,26 @@ def picture(name):
     return b.getvalue()
 
 
+def by_microsoft():
+    """A Windows program whose version information says Microsoft made it: the hello sample with that one line more."""
+    samples = os.path.join(ROOT, "userland/utils/w16/samples")
+    with open(os.path.join(samples, "hello.asm"), encoding="utf-8") as fh:
+        src = ';w16: verstring CompanyName "Microsoft Corporation"\n' + fh.read()
+    with tempfile.TemporaryDirectory() as tmp:
+        asm, exe = os.path.join(tmp, "hello.asm"), os.path.join(tmp, "hello.exe")
+        with open(asm, "w", encoding="utf-8") as fh:
+            fh.write(src)
+        shutil.copy(os.path.join(samples, "ne16.inc"), tmp)       # looked for beside the source
+        subprocess.run([sys.executable, toolpath.tool("gen_ne.py"), asm, "-o", exe], check=True)
+        with open(exe, "rb") as fh:
+            return fh.read()
+
+
 class Server:
     """how: "ok", "missing" (404), "unsized" (no Content-Length), "damaged" (one letter of it another: only its CRC says so) or "stalls" (half of it, then silence)."""
     def __init__(self):
         self.how, self.hits, self.go = "ok", [], threading.Event()
-        me, data, stored = self, database(), database(zipfile.ZIP_STORED)
+        me, data, stored, program = self, database(), database(zipfile.ZIP_STORED), by_microsoft()
 
         class H(http.server.BaseHTTPRequestHandler):
             def log_message(self, *a):
@@ -102,7 +126,8 @@ class Server:
 
             def do_GET(self):
                 name = self.path.lstrip("/")
-                me.hits.append(name)
+                if name != "program.exe":                # the test's own errand
+                    me.hits.append(name)
                 if name == "Metadata.zip" and me.how != "missing":
                     body = bytearray(stored if me.how == "damaged" else data)
                     if me.how == "damaged":
@@ -119,7 +144,7 @@ class Server:
                     self.wfile.write(body)
                     return
                 try:
-                    body = picture(name) if name != "Metadata.zip" else None
+                    body = program if name == "program.exe" else picture(name) if name != "Metadata.zip" else None
                 except KeyError:
                     body = None
                 self.send_response(200 if body else 404)
@@ -151,14 +176,19 @@ def main():
     srv = Server()
     print("retro_info: what LaunchBox's database says of the games")
     games = [("DUKE3D", "Duke Nukem 3D", "Games/Shooters"), ("MONKEY", "Monkey Island", "Games"), ("NC", "Norton Commander Quest", "Applications")]
+    windows = [("PAT", "Patience"), ("TIMEP", "Timepiece")]      # by_microsoft()'s
     dbg.send(f"sh rm -r {KEPT}")
     dbg.send(f"sh rm {STATE}")
     dbg.as_user(f"mkdir -p {FIX}")
-    conf = [f"folders={len(games)}"]
+    conf = [f"folders={len(games) + len(windows)}"]
     for i, (d, name, cat) in enumerate(games, 1):
         dbg.as_user(f"mkdir -p {FIX}/{d}")
         dbg.as_user(f"cp /usr/share/w16/dos/hello.com {FIX}/{d}/{d}.COM")
         conf += [f"folder{i}={FIX}/{d}", f"folder{i}_name={name}", f"folder{i}_cat={cat}"]
+    for i, (d, name) in enumerate(windows, len(games) + 1):
+        dbg.as_user(f"mkdir -p {FIX}/{d}")
+        dbg.as_user(f"wget -O {FIX}/{d}/{d}.EXE http://10.0.2.2:{srv.port}/program.exe")
+        conf += [f"folder{i}={FIX}/{d}", f"folder{i}_name={name}", f"folder{i}_cat=Games"]
     dbg.write_lines(W16CONF, conf)
     dbg.write_lines(STATE, [f"gameinfo_from=http://10.0.2.2:{srv.port}"])
     shots = [0]
@@ -255,7 +285,7 @@ def main():
     srv.how = "ok"
     dbg.settle()
     press(0)
-    ok = poll(lambda: last(dbg, "game information ") == "3 games", 30)
+    ok = poll(lambda: last(dbg, "game information ") == "6 games", 30)
     res.check("the MS-DOS games are kept, the Saturn's not", ok, f"{last(dbg, 'game information ')}")
     poll(lambda: last(dbg, "pictures seen ") == "2", 20)
     res.check("...the card is gone", card() == "off" and "information" not in dbg.widgets(TITLE), card())
@@ -326,6 +356,13 @@ def main():
 
     click_row(dbg, "Norton Commander Quest")
     res.check("a program outside Games is not taken for the game called like it", about() is None and "norton-title.png" not in srv.hits, f"{about()}")
+    click_row(dbg, "Patience")
+    a = about()
+    res.check("a program that says it is Microsoft's is Microsoft's game of that name, not a better known one",
+              (a or {}).get("facts", {}).get("Developer") == "Microsoft", f"{a}")
+    click_row(dbg, "Timepiece")
+    res.check("...and none at all when Microsoft has none", page(dbg) and about() is None, f"{about()}")
+    click_row(dbg, "Norton Commander Quest")
     ok = more_menu(dbg, "Find this game...") and dbg.wait_window(ASK, 8) is not None
     if res.check("Find this game..., in the menu beside Run, asks", ok, "no window"):
         dbg.settle()
@@ -382,7 +419,7 @@ def main():
     click_row(dbg, "Home")
     srv.how = "unsized"
     press(0)
-    poll(lambda: last(dbg, "game information ") == "3 games", 30)
+    poll(lambda: last(dbg, "game information ") == "6 games", 30)
     tools_menu("R")
     tools_menu("D")
     n = count(dbg, "game information ")

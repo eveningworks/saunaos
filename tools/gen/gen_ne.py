@@ -47,6 +47,8 @@ RESOURCES come from directives too, so a test program stays one text file:
                                                     numbered resource -- type,
                                                     id, name -- as Windows 3.0's
                                                     RC wrote; WinBench 3.1 has one)
+    ;w16: verstring CompanyName "SaunaOS"           (RT_VERSION: a string of its
+                                                    version information)
 
 A LIBRARY (a DLL) says `;w16: library`: the header's library bit, one
 shared data segment, no stack -- its W16_ENTRY is LibEntry, which returns
@@ -91,7 +93,7 @@ def directives(path):
     """The ;w16: lines: module, segments, autodata, stack, heap."""
     d = {"module": None, "segments": {}, "autodata": 0, "stack": 4096, "heap": 1024,
          "description": "", "strings": {}, "bitmaps": {}, "dialogs": {}, "menus": {}, "accels": {},
-         "cursors": {}, "icons": {}, "names": [], "library": False}
+         "cursors": {}, "icons": {}, "names": [], "versions": [], "library": False}
     for line in open(path, encoding="utf-8"):
         m = re.match(r"\s*;w16:\s*(\w+)\s*(.*?)\s*$", line)
         if not m:
@@ -149,6 +151,9 @@ def directives(path):
         elif key == "nametable":
             t, rid, name = val.split()
             d["names"].append((int(t, 0), int(rid, 0), name))
+        elif key == "verstring":
+            name, text = shlex.split(val)
+            d["versions"].append((name, text))
         elif key in ("menu", "popup", "item", "separator"):
             parts = shlex.split(val)
             mid = int(parts[0], 0)
@@ -342,6 +347,22 @@ def menu_template(menu):
     return out
 
 
+def version_resource(strings):
+    """RT_VERSION, 3.x's: a tree of blocks -- length, value length, key, value, children -- each part on 4 bytes."""
+    def pad(b):
+        return b + bytes(-len(b) % 4)
+
+    def block(key, value, *children):
+        b = pad(pad(b"\0" * 4 + key.encode() + b"\0") + value)
+        for c in children:
+            b = pad(b) + c
+        return struct.pack("<HH", len(b), len(value)) + b[4:]
+    fixed = struct.pack("<13I", 0xFEEF04BD, 0x00010000, 0x00010000, 0, 0x00010000, 0, 0x3F, 0, 1, 1, 0, 0, 0)
+    return block("VS_VERSION_INFO", fixed,
+                 block("StringFileInfo", b"", block("040904E4", b"", *(block(k, v.encode("cp1252") + b"\0") for k, v in strings))),
+                 block("VarFileInfo", b"", block("Translation", struct.pack("<HH", 0x0409, 0x04E4))))
+
+
 def mz_stub():
     """A DOS stub that prints a line and exits with 1."""
     code = bytes([0x0E, 0x1F,                    # push cs; pop ds
@@ -417,6 +438,8 @@ def build(src, out):
         recs = b"".join(struct.pack("<HHH", 8 + len(n), t, rid | 0x8000) + b"\0" + n.encode() + b"\0"
                         for t, rid, n in d["names"])
         resources.append((15, 1, recs + b"\0\0"))
+    if d["versions"]:
+        resources.append((16, 1, version_resource(d["versions"])))
     resources.sort(key=lambda r: (r[0], r[1]))
     def resource_table_with(offsets):
         t = struct.pack("<H", ALIGN_SHIFT)

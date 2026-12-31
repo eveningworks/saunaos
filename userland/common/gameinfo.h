@@ -50,7 +50,9 @@ int ginfo_key(const char *name, size_t n, char *out);
 
 // THE GAME CALLED `name`, an index or -1: one of just that name, else one with it on one side of a ':' or " - ", else one
 // that begins or ends with it, else the same but for its spaces. Of several, one for the same system, then the one most people rated.
-int ginfo_match(const struct ginfo *g, const char *name, int dos);
+// A program whose `maker` ("" when not known) is Microsoft is only a game of Microsoft's of just that name: what comes
+// with Windows is called by everyday words, and Clock was taken for "Animated Clock".
+int ginfo_match(const struct ginfo *g, const char *name, const char *maker, int dos);
 // Every game with all of `query`'s words in one of its names, into `out` (room for g->ngame): the likest first. How many.
 int ginfo_search(const struct ginfo *g, const char *query, int dos, int *out);
 

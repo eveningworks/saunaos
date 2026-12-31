@@ -14,6 +14,7 @@ What it asserts:
     TextOut (userland/utils/w16/w16_names.c, generated from Wine's tables)
   - the RESOURCE table: both readers list the same resources (gdi.exe
     has a string table and a bitmap), and the fuzz reads every one
+  - VERSION INFORMATION: version.exe's maker and product, a string it lacks, and a file with none at all
   - the NAME TABLE (RT_NAMETABLE): dialog.exe's NUMBERBOX is dialog 100
   - POINTS: a point a program places (SetCursorPos) goes up to the window by w16_point_up() and comes
     back through w16_point_down() as itself at every quarter-step scale from 1x to 4x
@@ -81,6 +82,7 @@ static void walk(const struct ne_module *m) {
     for (unsigned o = 0; o < 300; o++) { uint16_t sg, of; ne_entry(m, o, &sg, &of); }
     char desc[256];
     ne_description(m, desc, sizeof desc);
+    ne_version_string(m, "ProductName", desc, sizeof desc);
     // Every resource, its bytes, and lookups by number and by name.
     volatile unsigned rsum = 0;
     for (unsigned i = 0; i < m->nres; i++) {
@@ -124,6 +126,12 @@ int main(int argc, char **argv) {
         struct ne_resource r;
         int i = ne_resource_find(&m, (uint16_t)atoi(argv[1] + 5), 0, 0, strchr(argv[1], ':') + 1, &r);
         printf("%d\n", i < 0 ? -1 : r.id);
+        free(img);
+        return 0;
+    }
+    if (!strncmp(argv[1], "ver=", 4)) {            // ver=KEY -> that string of its version information
+        char v[64];
+        printf("%s\n", ne_parse(img, n, &m) == 0 && ne_version_string(&m, argv[1] + 4, v, sizeof v) == 0 ? v : "-");
         free(img);
         return 0;
     }
@@ -238,6 +246,13 @@ def main():
                         fails.append(f"dialog.exe: {nm} found {got}, not dialog 100 (the name table)")
                     else:
                         print(f"  ok  dialog.exe: {nm} is dialog 100, through the name table")
+            if name in ("version.exe", "hello.exe"):
+                got = [subprocess.run([exe, f"ver={k}", ne], capture_output=True, text=True).stdout.strip()
+                       for k in ("CompanyName", "productname", "Nothing")]
+                if got != (["SaunaOS", "Samples", "-"] if name == "version.exe" else ["-"] * 3):
+                    fails.append(f"{name}: its version information says {got}")
+                else:
+                    print(f"  ok  {name}: its version information says {got}")
             fz = subprocess.run([exe, "fuzz", ne], capture_output=True, text=True)
             if fz.returncode:
                 fails.append(f"{name}: the parser faulted on a mutated file")

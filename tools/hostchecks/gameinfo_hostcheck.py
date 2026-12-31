@@ -66,7 +66,7 @@ int main(int argc, char **argv) {
         line[strcspn(line, "\n")] = 0;
         int dos = line[0] == 'D';
         if (!strcmp(argv[1], "match")) {
-            int k = ginfo_match(&g, line + 2, dos);
+            int k = ginfo_match(&g, line + 2, line[0] == 'M' ? "Microsoft Corporation" : "", dos);
             printf("%d\n", k < 0 ? 0 : g.game[k].id);
         } else {
             int n = ginfo_search(&g, line + 2, dos, at);
@@ -101,8 +101,16 @@ GAMES = [  # id, platform, name, fields
     (16, "MS-DOS", "Ultima VII: Part Two: Serpent Isle", dict(CommunityRatingCount="20")),
     (17, "MS-DOS", "Rogue", dict(ReleaseYear="1983", CommunityRatingCount="4")),
     (18, "MS-DOS", "Rogue", dict(ReleaseYear="1984", CommunityRatingCount="29")),
+    # What comes with Windows, and the likes of it by others.
+    (19, "MS-DOS", "Animated Clock", dict(CommunityRatingCount="1", Developer="FLIX")),
+    (20, "MS-DOS", "Hoyle: Volume 2: Solitaire", dict(CommunityRatingCount="3", Developer="Sierra On-Line")),
+    (21, "Windows 3.X", "Microsoft Solitaire", dict(Developer="Microsoft", Publisher="Microsoft")),
+    (22, "Windows 3.X", "Cruel Solitaire", dict(CommunityRatingCount="5", Developer="Ken Sykes", Publisher="Microsoft")),
+    (23, "Windows 3.X", "Microsoft Hearts Network", dict(Developer="Microsoft")),
+    (24, "MS-DOS", "Minesweeper", dict(CommunityRatingCount="50", Developer="Somebody")),
+    (25, "Windows 3.X", "Minesweeper", dict(CommunityRatingCount="3", Publisher="Microsoft Corporation")),
 ]
-ALTS = [(8, "Monkey Island 1"), (8, "Monkey|Island"), (14, "Ranger"), (99, "Nobody")]
+ALTS = [(8, "Monkey Island 1"), (8, "Monkey|Island"), (14, "Ranger"), (23, "Hearts"), (99, "Nobody")]
 PICTURES = [(1, "Box - Back", "back.jpg", "World"), (1, "Box - Front", "de.jpg", "Germany"), (1, "Box - Front", "us.jpg", "North America"),
             (1, "Box - Front", "world.jpg", "World"), (1, "Screenshot - Gameplay", "play.png", "North America"),
             (1, "Screenshot - Game Title", "title.png", "Japan"), (2, "Screenshot - Gameplay", "duke2.png", ""),
@@ -111,7 +119,10 @@ PICTURES = [(1, "Box - Back", "back.jpg", "World"), (1, "Box - Front", "de.jpg",
 MATCH = [("D|Duke Nukem 3D", 1), ("D|duke nukem 3d", 1), ("D|Duke Nukem 2", 2), ("D|Descent", 3), ("D|Descent II (3Dfx)", 4), ("D|Zork 1", 5),
          ("D|Zork I", 5), ("D|Ski Free", 6), ("D|Day of the Tentacle", 7), ("D|Monkey Island", 8), ("D|Monkey Island 1", 8),
          ("D|Monkey Island 2", 9), ("D|SimCity", 10), ("W|SimCity", 11), ("D|Command and Conquer", 12), ("D|Dr Riptide", 13),
-         ("D|Ultima VII", 15), ("D|Serpent Isle", 16), ("D|Part Two", 16), ("D|Rogue", 18), ("D|Quake", 0), ("D|Norton Utilities", 0), ("D|", 0), ("D|The", 0), ("D|()", 0)]
+         ("D|Ultima VII", 15), ("D|Serpent Isle", 16), ("D|Part Two", 16), ("D|Rogue", 18), ("D|Quake", 0), ("D|Norton Utilities", 0), ("D|", 0), ("D|The", 0), ("D|()", 0),
+         # M: a Windows program that says it is Microsoft's.
+         ("M|Clock", 0), ("W|Clock", 19), ("M|Solitaire", 21), ("M|Microsoft Solitaire", 21), ("W|Solitaire", 20), ("M|Hearts", 23),
+         ("M|Minesweeper", 25), ("M|Rogue", 0), ("M|Microsoft", 0), ("M|", 0)]
 SEARCH = [("D|duke", "1 2"), ("D|duke nuk", "1 2"), ("D|ultima serp", "16"), ("D|simcity", "10 11"), ("W|simcity", "11 10"), ("D|island", "8 9"),
           ("D|descent", "3 4"), ("D|zzz", ""), ("D|", "")]
 FIELDS = {  # id: fields of the kept line, by place
@@ -142,6 +153,9 @@ CONTROLS = [
     ("the system does not count", COMMON, "    if ((x->dos == dos) != (y->dos == dos)) return x->dos == dos;\n    return x", "    return x"),
     ("votes do not count", COMMON, "    return x->votes > y->votes;", "    return 0;"),
     ("one side of a colon is no name", COMMON, "tier = memcmp(e->key, k, (size_t)n) ? -1 : e->part;", "tier = e->part || memcmp(e->key, k, (size_t)n) ? -1 : 0;"),
+    ("Microsoft's programs are any game of the name", COMMON, "    if (microsoft(maker)) {", "    if (0) {"),
+    ("...or anybody's of just that name", COMMON, "(microsoft(x->developer) || microsoft(x->publisher)) && ", ""),
+    ("...and Microsoft counts in a name", COMMON, "memcmp(e->key, MS, (size_t)pre) ? pre : 0;", "memcmp(e->key, MS, (size_t)pre) ? 0 : 0;"),
     ("a line with fields missing is taken", COMMON, "if (!(f[i] = cut(&line, '\\t'))) return 1;", "f[i] = cut(&line, '\\t');"),
 ]
 

@@ -338,7 +338,7 @@ static int find(const struct ginfo *g, const char *q) {
 
 static int show(const struct ginfo *g, const char *file, const char *q) {
     int i = q[0] && !q[strspn(q, "0123456789")] ? ginfo_by_id(g, atoi(q)) : -1;
-    if (i < 0) i = ginfo_match(g, q, 1);
+    if (i < 0) i = ginfo_match(g, q, "", 1);
     if (i < 0) return fail("no game is called that");
     const struct ginfo_game *e = &g->game[i];
     const struct { const char *cap, *v; } ROW[] = {

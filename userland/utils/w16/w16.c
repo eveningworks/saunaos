@@ -1554,6 +1554,7 @@ static int check(const uint8_t *img, uint32_t size, const char *path) {
     char desc[256], mods[NE_MAX_MODULES][16];
     printf("module %s\n", m.name);
     if (ne_description(&m, desc, sizeof desc) == 0 && desc[0]) printf("description %s\n", desc);
+    if (ne_version_string(&m, "CompanyName", desc, sizeof desc) == 0 && desc[0]) printf("company %s\n", desc);
     for (unsigned i = 1; i <= m.nmod; i++)
         if (ne_module_name(&m, i, mods[i - 1], sizeof mods[0]) < 0) snprintf(mods[i - 1], sizeof mods[0], "?");
     static struct own_dll *dlls[NE_MAX_MODULES];

@@ -85,6 +85,7 @@ struct ne_module {
 #define NE_RT_ACCELERATOR  9
 #define NE_RT_GROUP_CURSOR 12
 #define NE_RT_GROUP_ICON   14
+#define NE_RT_VERSION      16
 
 // One resource. A type or ID is a NUMBER when its name is "" (the file's
 // 0x8000 bit), else a NAME, upper-cased as Windows compares them.
@@ -124,6 +125,12 @@ int ne_module_name(const struct ne_module *m, unsigned idx, char *out, size_t ca
 // The module's description, the non-resident names' first entry ("" when
 // it has none). 0, or NE_E_NAME.
 int ne_description(const struct ne_module *m, char *out, size_t cap);
+
+// A string of its version information in its own language ("CompanyName"), on one line. 0, or NE_E_RANGE: it says none.
+int ne_version_string(const struct ne_module *m, const char *key, char *out, size_t cap);
+// The node of a version resource at `at` (inside b[0..n)) reached by `path` ("A\B", "" for the node itself): its
+// value's offset and length. 1, or 0 when a step is not there or a block runs outside the buffer.
+int ne_version_find(const uint8_t *b, uint32_t n, uint32_t at, const char *path, uint32_t *val, uint16_t *vlen);
 
 // Entry ordinal -> segment and offset (a movable entry's segment too). 0
 // or negative: no such entry.

@@ -163,8 +163,6 @@ static int api_GetFileResource(struct w16 *w, unsigned ordinal, struct w16_args 
 // form, ANSI keys and values. "\" is the root's VS_FIXEDFILEINFO,
 // "\StringFileInfo\040904E4\ProductVersion" a string.
 
-#define RT_VERSION 16
-
 // The file's first RT_VERSION resource: 0 and the whole file in *img (the caller frees it), or -1.
 static int version_resource(struct w16 *w, uint32_t file, unsigned char **img, struct ne_resource *r) {
     char dos[260], host[512];
@@ -176,7 +174,7 @@ static int version_resource(struct w16 *w, uint32_t file, unsigned char **img, s
     struct ne_module *m = malloc(sizeof *m);
     int found = 0;
     if (m && ne_parse(*img, (uint32_t)n, m) == 0)
-        for (unsigned i = 0; !found && ne_resource_at(m, i, r) == 0; i++) found = r->type == RT_VERSION && r->len >= 4;
+        for (unsigned i = 0; !found && ne_resource_at(m, i, r) == 0; i++) found = r->type == NE_RT_VERSION && r->len >= 4;
     free(m);
     if (!found) { free(*img); *img = 0; return -1; }
     return 0;
@@ -222,38 +220,6 @@ static int api_GetFileVersionInfo(struct w16 *w, unsigned ordinal, struct w16_ar
 }
 
 static uint16_t rd16le(const uint8_t *b, uint32_t at) { return (uint16_t)(b[at] | b[at + 1] << 8); }
-static uint32_t align4(uint32_t v) { return (v + 3) & ~3u; }
-
-// The node at `at` (inside b[0..n)) reached by `path` ("A\B", "" for the node itself): its value's
-// offset and length. 1, or 0 when a step is not there or a block runs outside the buffer.
-static int vq_find(const uint8_t *b, uint32_t n, uint32_t at, const char *path, uint32_t *val, uint16_t *vlen) {
-    if (at + 4 > n) return 0;
-    uint32_t len = rd16le(b, at), end = at + len;
-    if (len < 4 || end > n) return 0;
-    uint32_t k = at + 4;
-    while (k < end && b[k]) k++;
-    if (k >= end) return 0;
-    uint32_t v = align4(k + 1);
-    uint16_t vl = rd16le(b, at + 2);
-    while (*path == '\\') path++;
-    if (!*path) {
-        if (v + vl > end) return 0;
-        *val = v;
-        *vlen = vl;
-        return 1;
-    }
-    size_t step = strcspn(path, "\\");
-    for (uint32_t c = align4(v + vl); c + 4 <= end;) {
-        uint32_t clen = rd16le(b, c);
-        if (clen < 4) break;
-        const char *key = (const char *)b + c + 4;
-        size_t room = end - c - 4;
-        if (strnlen(key, room) < room && strnlen(key, room) == step && !strncasecmp(key, path, step))
-            return vq_find(b, n, c, path + step, val, vlen);
-        c = align4(c + clen);
-    }
-    return 0;
-}
 
 // VerQueryValue(lpvBlock, lpszSubBlock, lplpBuffer, lpcb) -> BOOL
 // Windows: A value inside version information GetFileVersionInfo read: "\" the VS_FIXEDFILEINFO,
@@ -274,7 +240,7 @@ static int api_VerQueryValue(struct w16 *w, unsigned ordinal, struct w16_args *a
     if (!b) { c->fault = 0; return 16; }   // a block that says it runs past its memory: not found
     uint32_t val;
     uint16_t vl;
-    if (!vq_find(b, total, 0, path, &val, &vl)) return 16;
+    if (!ne_version_find(b, total, 0, path, &val, &vl)) return 16;
     uint8_t *o = out ? cpu16_ptr(c, (uint16_t)(out >> 16), (uint16_t)out, 4, 1) : 0;
     uint8_t *l = lenp ? cpu16_ptr(c, (uint16_t)(lenp >> 16), (uint16_t)lenp, 2, 1) : 0;
     if ((out && !o) || (lenp && !l)) return -1;
@@ -291,12 +257,12 @@ int w16_ne_product_version(const uint8_t *img, uint32_t size, uint32_t *ms) {
     int found = 0;
     if (m && ne_parse(img, size, m) == 0)
         for (unsigned i = 0; !found && ne_resource_at(m, i, &r) == 0; i++)
-            found = r.type == RT_VERSION && r.len >= 4 && r.off <= size && r.len <= size - r.off;
+            found = r.type == NE_RT_VERSION && r.len >= 4 && r.off <= size && r.len <= size - r.off;
     free(m);
     uint32_t val;
     uint16_t vl;
     // VS_FIXEDFILEINFO: dwSignature FEEF04BD, dwStrucVersion, the file's version, then the product's.
-    if (!found || !vq_find(img + r.off, r.len, 0, "", &val, &vl) || vl < 24 ||
+    if (!found || !ne_version_find(img + r.off, r.len, 0, "", &val, &vl) || vl < 24 ||
         memcmp(img + r.off + val, "\xBD\x04\xEF\xFE", 4))
         return -1;
     const uint8_t *f = img + r.off + val + 16;

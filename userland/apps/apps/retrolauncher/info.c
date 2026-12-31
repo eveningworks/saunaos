@@ -82,10 +82,10 @@ int rinfo_gen(void) { return g_db.ngame ? g_gen : 0; }
 const struct ginfo *rinfo_db(void) { return &g_db; }
 const struct ginfo_game *rinfo_at(int i) { return i >= 0 && i < g_db.ngame ? &g_db.game[i] : 0; }
 
-int rinfo_game(const char *exe, const char *name, int dos, int automatic) {
+int rinfo_game(const char *exe, const char *name, const char *maker, int dos, int automatic) {
     int s = said_at(exe);
     if (s >= 0) return g_said[s].id ? ginfo_by_id(&g_db, g_said[s].id) : -1;
-    return automatic ? ginfo_match(&g_db, name, dos) : -1;
+    return automatic ? ginfo_match(&g_db, name, maker, dos) : -1;
 }
 
 char *rinfo_about(int i) { return rinfo_at(i) ? ginfo_text(&g_db, g_file, rinfo_at(i)) : 0; }

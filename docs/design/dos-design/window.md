@@ -179,7 +179,11 @@ cover in the band), and one card on Home to ask.
   or ends with it; then the same but for its spaces. Of several, the same
   system's, then the most rated. 43 of 43 real folders came out right.
   **Only in the category Games and under it**: outside, the likest name
-  was a wrong one (Clock, Dos Navigator). "Find this game..." in the
+  was a wrong one (Clock, Dos Navigator). **A program whose version
+  information says Microsoft made it** (`w16 --check`'s `company`) is only
+  a game of Microsoft's of just that name: what comes with Windows is called
+  by everyday words, so Clock was "Animated Clock" and Solitaire one of
+  Hoyle's. "Find this game..." in the
   page's menu and "Not this game?" say otherwise, kept as `games=` in
   `retrolauncher.conf`.
 - **Pictures** are fetched a game at a time: a title screen (one of the
