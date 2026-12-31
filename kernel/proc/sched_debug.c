@@ -8,6 +8,7 @@
 #include "smp.h"   // every core's kernel context and what it runs
 #include "percpu.h"
 #include "kfmt.h"
+#include "klog.h"
 
 // An online core's struct, or NULL: an AP never started has a zeroed
 // one, whose sched_cur would name slot 0. The boot core always counts --
@@ -81,4 +82,22 @@ int sched_debug_find(int tid, struct sched_debug_thread *out) {
     if (s < 0 || !live(s)) return 0;
     from_slot(s, out);
     return 1;
+}
+
+void sched_debug_dump(void) {
+    for (int c = 0; c < smp_cpu_count(); c++) {
+        const struct cpu *p = core_at(c);
+        const struct sched_rq *rq = rq_of(c);
+        if (!p) continue;
+        klog_printf("sched: core %d runs slot %d, queue of %d (%d movable), floor %lu ms, head %d\n", c, p->sched_cur,
+                    rq->fair.count, rq->nr_movable, (unsigned long)(rq->min_vruntime / 1000000), rq->fair.head);
+    }
+    for (int i = 0; i < MAX_PROCS; i++) {
+        const struct sched_process *p = &procs[i];
+        if (p->state != SCHED_READY && p->state != SCHED_RUNNING) continue;
+        klog_printf("sched: slot %d pid %d %s %s: queue %d (%s), live on %d, ran %lu ms, stopped %d, lock depth %d, "
+                    "preempted in kernel %d\n", i, p->pid, p->name, p->state == SCHED_READY ? "READY" : "RUNNING",
+                    p->rq_cpu, p->rq_on ? "listed" : "NOT listed", p->on_core, (unsigned long)(p->vruntime / 1000000),
+                    p->stopped, p->bkl_depth, p->preempted_in_kernel);
+    }
 }

@@ -2125,7 +2125,9 @@ void scheduler_yield(uint64_t *regs) {
     } else if (current_index >= 0) {
         uint64_t top = fair_top(current_index);
         if (procs[current_index].vruntime > top) top = procs[current_index].vruntime;
-        if (kernel_slot_runnable() && kernel_vruntime > top) top = kernel_vruntime;
+        // The kernel context is core 0's, and so is its figure: core 0's floor runs apart from the
+        // others', by a minute, and a yield on an AP that took it waited that long to run again.
+        if (!on_ap() && kernel_slot_runnable() && kernel_vruntime > top) top = kernel_vruntime;
         procs[current_index].vruntime = top;
     }
     scheduler_rotate(regs);

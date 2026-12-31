@@ -37,4 +37,9 @@ int sched_debug_find(int tid, struct sched_debug_thread *out);
 // scheduler.c's own: the kernel context's parking place.
 const struct kernel_context *scheduler_kernel_kctx(void);
 
+// Every core's queue and every slot that is READY or RUNNING, to the log:
+// for a test whose process has stopped getting the CPU. No locks, so a
+// line may be of a moment later than the one above it.
+void sched_debug_dump(void);
+
 #endif

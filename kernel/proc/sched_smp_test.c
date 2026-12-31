@@ -7,6 +7,7 @@
 #include "scheduler.h"
 #include "timer.h"
 #include "fs.h"
+#include "proc_info.h"
 #include "bkl.h"
 #include "signal_abi.h"   // SIGSTOP
 
@@ -209,4 +210,40 @@ KTEST("smp", "a call reaches a core running a process in ring 3, which keeps tic
     KTEST_ASSERT(on1);
     KTEST_ASSERT_EQ(calls, 20);
     KTEST_ASSERT(ev1 > ev0);   // its tick still comes
+}
+
+// A YIELD ON AN AP IS PLACED AGAINST THAT CORE'S QUEUE. It was raised to the kernel context's figure too,
+// which is core 0's: a minute ahead of the others' by then, so the thread that yielded did not run again
+// until its queue had caught up (thread_test hung, 6 of 16 loaded runs). The locked path alone did it.
+#define YIELD_PATH "/tests/cputime_test"     // yields for a while
+#define AHEAD_NS   1000000000000ull          // 1000 s: no queue's floor gets there in this test
+KTEST("smp", "smp=run: a yield on another core does not take core 0's clock") {
+    if (!smp_scheduling()) KTEST_SKIP("the other cores are parked (smp=park)");
+    if (!fs_exists(YIELD_PATH)) KTEST_SKIP("no " YIELD_PATH " on this boot");
+    int lockless = scheduler_lockless_sched_enabled();
+    uint64_t was = scheduler_test_vruntime(-1), mark = scheduler_test_vruntime(-2) + AHEAD_NS;
+    scheduler_lockless_sched_set(0);
+    int pid = scheduler_spawn(YIELD_PATH, 0);
+    int slot = -1, yields = 0;
+    uint64_t top = 0;
+    for (int i = 0; pid && i < scheduler_max_procs(); i++) {
+        struct proc_info info;
+        if (scheduler_proc_info(i, &info) && info.pid == pid) slot = i;
+    }
+    uint64_t t0 = coarse_ticks();
+    while (slot >= 0 && coarse_ticks() - t0 < 50) {
+        scheduler_test_set_vruntime(-1, mark);
+        uint64_t v = scheduler_test_vruntime(slot);
+        yields += v != top;
+        if (v > top) top = v;
+    }
+    scheduler_test_set_vruntime(-1, was);
+    scheduler_lockless_sched_set(lockless);
+    int code;
+    if (pid) scheduler_kill(pid, 0);
+    t0 = coarse_ticks();
+    while (pid && scheduler_poll(pid, &code) == SCHED_POLL_RUNNING && coarse_ticks() - t0 < 200) { }
+    KTEST_ASSERT(slot >= 0);
+    KTEST_ASSERT(yields > 1);                // it ran, and yielded, meanwhile
+    KTEST_ASSERT(top < mark);
 }
