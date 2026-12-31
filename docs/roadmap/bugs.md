@@ -55,7 +55,6 @@ it has exonerated one this session and convicted another.
 - [ ] **DELETING A LARGE FILE STILL STOPS THE MACHINE ~0.008 ms PER MiB.** -- details in bugs-details.md
 - [ ] **ON THE ASUS A DRAGGED WINDOW'S BOTTOM PART MOVES "LIKE JELLY", NOT AT THE SAME PACE AS THE TOP.** -- details in bugs-details.md
 - [ ] **A KVM GUEST SLOWS DOWN OVER HOURS OF COMPILING: THE SAME LIBSTDC++ TESTS BUILD AT 1.8 s EACH ON A FRESH GUEST AND ~14 s LATE IN A LONG RUN.** -- details in bugs-details.md
-- [ ] **RETRO LAUNCHER'S `--show` SHOWS NOTHING WHEN IT IS OPEN AND IN FRONT** (2026-12-31): 4 of 4 on the ASUS by `remote.py launch`; the window stays on Home. The File Manager's row not tried -- details in bugs-details.md
 
 ## Intermittent -- a rate, not a verdict
 
@@ -66,7 +65,6 @@ it has exonerated one this session and convicted another.
 - [ ] **THE ASUS FLASHED A RED PANIC SCREEN WHILE REBOOTING -- NOT SEEN SINCE 2026-10-16, AND ITS TEXT WOULD BE KEPT NOW.** (0 in 46 deliberate restarts on 2026-12-30; cause NOT established) -- details in bugs-details.md
 - [ ] **aplay WAS STARVED DURING HEAVY DISK I/O, AND soundd PADDED THE HOLE WITH SILENCE -- NOT SEEN SINCE TRIM WAS BATCHED.** -- details in bugs-details.md
 - [ ] **`menubar_test.py` FAILS ABOUT ONE CHECK PER RUN ON BARE METAL, NON-DETERMINISTICALLY, AND A CLICK SOMETIMES COMMITS TWICE -- measured 2026-09-17, the first time this tool has been run on hardware at all.** -- details in bugs-details.md
-- [ ] **A KERNEL LINE FROM ANOTHER CORE CAN LAND INSIDE A PROGRAM'S LOG LINE** (4 of 371 `uterm_test` runs by 2026-12-08, 0 in 124 since; the klog ring has no cross-core lock) -- details in bugs-details.md
 - [ ] **A KILLED, HUNG BOOT LEFT `disk.img` WITH AN INODE WHOSE CHECKSUM FAILS AND 110 LEAKED BLOCKS** (3 `ktest_run`s, 2026-11-19 to 11-27; 0 in 936 since; a likely cause fixed 2026-12-24) -- details in bugs-details.md
 
 ## Seen once, cause never established

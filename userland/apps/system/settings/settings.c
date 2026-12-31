@@ -828,6 +828,38 @@ static int group_of_setting(const char *name) {
     return -1;
 }
 
+// The page `name` opens: a setting's, or one of the pages that hold none. -1: there is none.
+static int node_of_setting(const char *name) {
+    static const struct { const char *name; int node; } PAGES[] = {
+        { "bootmenu", NODE_STARTUP }, { "adapters", NODE_ADAPTERS }, { "remotedesktop", NODE_REMOTE },
+    };
+    for (unsigned i = 0; i < sizeof PAGES / sizeof PAGES[0]; i++)
+        if (!strcmp(name, PAGES[i].name)) return PAGES[i].node;
+    int g = group_of_setting(name);
+    return g >= 0 ? NODE_GROUP_BASE + g : -1;
+}
+
+// `settings NAME` or `settings --find TEXT` again, with this window open: as if chosen in the sidebar or typed.
+#define ASK_FIND "--find "                       // before the text, in uapp_desc.ask
+static void on_asked(struct uapp *a, const char *what) {
+    if (uapp_question_open(a)) return;
+    int find = !strncmp(what, ASK_FIND, sizeof ASK_FIND - 1);
+    uui_textbox_set_text(&g_search, find ? what + sizeof ASK_FIND - 1 : "");
+    search_changed();
+    if (find) return;
+    g_search_open_at = 0;                        // no match to open: the page asked for is
+    g_search_target = -1;
+    uapp_set_tick(a, SETTINGS_TICK_MS);
+    int to = node_of_setting(what);
+    if (to < 0 || to == g_page_node) return;
+    if (page_dirty()) { ask_leave(a, to); return; }
+    if (to >= NODE_GROUP_BASE && !group_shown(to - NODE_GROUP_BASE)) {   // a hidden page is listed while it is open
+        g_page_group = to - NODE_GROUP_BASE;
+        rebuild_sidebar();
+    }
+    navigate(to);
+}
+
 static void on_size(int *w, int *h) {
     // One cell's margin, half at the window edge and half inside the page.
     LAYOUT.margin      = ugfx_char_w() / 2;
@@ -841,18 +873,10 @@ static void on_size(int *w, int *h) {
         reload_settings();
         // The sidebar has already chosen its first ITEM (row 0 is a
         // heading, which names no page).
-        int g = g_open_setting ? group_of_setting(g_open_setting) : -1;
-        int to = -1;
-        if (g >= 0) {
-            // Listed while open even when it is a hidden debugging page.
-            g_page_group = g;
-            to = NODE_GROUP_BASE + g;
-        }
-        // "bootmenu" names set_startup.c's page, which holds no setting.
-        if (g_open_setting && !strcmp(g_open_setting, "bootmenu")) to = NODE_STARTUP;
-        if (g_open_setting && !strcmp(g_open_setting, "adapters")) to = NODE_ADAPTERS;   // set_network.c's
-        if (g_open_setting && !strcmp(g_open_setting, "remotedesktop")) to = NODE_REMOTE; // set_remote.c's
+        int to = g_open_setting ? node_of_setting(g_open_setting) : -1;
         if (to >= 0) {
+            // Listed while open even when it is a hidden debugging page.
+            if (to >= NODE_GROUP_BASE) g_page_group = to - NODE_GROUP_BASE;
             strlcpy(g_open_cat, node_category(to), sizeof g_open_cat);
             rebuild_sidebar();
             uui_sidebar_select_id(&g_tree, to);
@@ -903,6 +927,8 @@ static void draw_crumb_chevron(struct ugfx_surface *s, const struct uui_custom *
 int main(int argc, char **argv) {
     if (argc > 2 && !strcmp(argv[1], "--find")) g_open_find = argv[2];
     else if (argc > 1) g_open_setting = argv[1];
+    char *ask = 0;
+    if (g_open_find && asprintf(&ask, ASK_FIND "%s", g_open_find) < 0) ask = 0;
     uui_sidebar_init(&g_tree, 0, 0, 0, 0, g_nodes, 0);
     g_tree.bg = UUI_ROLE(panel_bg);
     g_tree.fg = UUI_ROLE(text);
@@ -1040,6 +1066,8 @@ int main(int argc, char **argv) {
         .on_draw = on_draw,
         .on_draw_over = on_draw_over,
         .on_open = on_open,
+        .ask = ask ? ask : g_open_setting,
+        .on_asked = on_asked,
         .on_size = on_size,
         .on_resize = on_resize,
         .on_font = on_font,

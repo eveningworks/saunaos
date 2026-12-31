@@ -107,7 +107,7 @@ void rebuild_owner_options(const char *kind, const char *saver) {
                     : o->widget == USAVER_WIDGET_SLIDER ? SETTING_ABI_WIDGET_SLIDER
                     : SETTING_ABI_WIDGET_AUTO;
 
-        load_slot(&g_slot[g_slot_count++], k);
+        slot_add(k);
     }
     // REPORTED, never silently cut -- the same rule the registry side of
     // this page follows. It can only happen if the Screensaver group

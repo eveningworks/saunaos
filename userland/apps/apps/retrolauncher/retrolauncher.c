@@ -5200,8 +5200,6 @@ static int on_tick(struct uapp *a) {
     return did;
 }
 
-static void consume_show(void);
-
 // A batch of answers back from the worker (POST_ASKED): the list and the sidebar as they now stand.
 static int on_user(struct uapp *a, int code, int arg) {
     (void)arg;
@@ -5222,7 +5220,6 @@ static int on_user(struct uapp *a, int code, int arg) {
 // Back from a program: what it did is in its last-run record.
 static void on_focus(struct uapp *a, int focused) {
     if (!focused) return;
-    consume_show();
     // Back from the installer: Windows on drive C:, and C:\WINDOWS among the folders (wininstall writes
     // win16.conf). Not C:\WINDOWS's mtime -- the launcher's own `w16 --groups` writes there.
     int had = g_no_windows;
@@ -5343,20 +5340,8 @@ static void default_size(int *w, int *h) {
 
 // --- from elsewhere: `retrolauncher FILE` (the File Manager's Open), --show, --details ----
 
-// Asks the launcher -- the one open, or the one about to open -- to show
-// `path`: a file it reads when it opens and whenever it gets the focus,
-// since a second copy of it only raises the first (UAPP_SINGLE_INSTANCE).
-static const char *show_file(void) {
-    static char *f;
-    if (!f && asprintf(&f, "%s/show", W16_STATE_DIR) < 0) f = 0;
-    return f ? f : "/nonexistent";
-}
-#define SHOW_FILE show_file()
-static void request_show(const char *path) {
-    mkdir(W16_STATE_DIR, 0755);
-    FILE *f = fopen(SHOW_FILE, "w");
-    if (f) { fprintf(f, "%s\n", path); fclose(f); }
-}
+// What this copy is to show: a program's path. It shows it itself, or the copy already open does (uapp_desc.ask).
+static const char *g_to_show;
 
 static void path_dir(const char *path, char *out, size_t cap) {
     snprintf(out, cap, "%s", path);
@@ -5378,49 +5363,51 @@ static int remember_folder(const char *path) {
     return i;
 }
 
-// A pending --show: its folder listed and chosen, the program selected.
-static void consume_show(void) {
-    char *line = 0;
-    size_t cap = 0;
-    FILE *f = fopen(SHOW_FILE, "r");
-    if (!f) return;
-    ssize_t got = getline(&line, &cap, f);
-    fclose(f);
-    unlink(SHOW_FILE);
-    if (got > 0) {
-        line[strcspn(line, "\n")] = 0;
-        // A program on a CD-ROM drive is shown under its drive, its folder not added.
-        int k = -1, had = g_nfolders;
+static int have_program(const char *path) {
+    for (int i = 0; i < g_nprog; i++)
+        if (!strcmp(g_prog[i].path, path)) return 1;
+    return 0;
+}
+
+// Program `path`: its folder listed and chosen, its page open.
+static void show_program(const char *path) {
+    // A program on a CD-ROM drive is shown under its drive, its folder not added.
+    int k = -1, had = g_nfolders;
+    for (int i = 0; i < g_nprog; i++)
+        if (is_drive_id(g_prog[i].folder) && !strcmp(g_prog[i].path, path)) k = g_prog[i].folder;
+    if (k < 0) k = remember_folder(path);
+    if (k >= 0) {
+        if (g_nfolders != had) folders_changed(k);
+        else if (!have_program(path)) { find_programs(); relist(); }   // put there since the folder was read
+        struct prog *p = 0;
         for (int i = 0; i < g_nprog; i++)
-            if (is_drive_id(g_prog[i].folder) && !strcmp(g_prog[i].path, line)) k = g_prog[i].folder;
-        if (k < 0) k = remember_folder(line);
-        if (k >= 0) {
-            if (g_nfolders != had) folders_changed(k);
-            struct prog *p = 0;
-            for (int i = 0; i < g_nprog; i++)
-                if (!strcmp(g_prog[i].path, line)) {
-                    if (!g_prog[i].checked) check(&g_prog[i]);
-                    else if (g_prog[i].stale) recheck(&g_prog[i]);   // shown by w16's answer as it is now
-                    g_prog[i].shown = 1;
-                    p = &g_prog[i];
-                }
-            if (p && g_filter != SYS_NONE && prog_sys(p) != g_filter) g_filter = SYS_NONE;
-            g_system.selected = g_filter == SYS_DOS ? 1 : g_filter == SYS_WIN ? 2 : 0;
-            uui_textbox_set_text(&g_search, "");
-            build_sidebar();
-            if (p) {
-                show_page(p);
-                if (open_to(prog_row(p))) build_sidebar();
-                select_current();
-                focus_list();
-            } else {
-                choose(k);
+            if (!strcmp(g_prog[i].path, path)) {
+                if (!g_prog[i].checked) check(&g_prog[i]);
+                else if (g_prog[i].stale) recheck(&g_prog[i]);   // shown by w16's answer as it is now
+                g_prog[i].shown = 1;
+                p = &g_prog[i];
             }
-            build_view();
-            fill_page();
+        if (p && g_filter != SYS_NONE && prog_sys(p) != g_filter) g_filter = SYS_NONE;
+        g_system.selected = g_filter == SYS_DOS ? 1 : g_filter == SYS_WIN ? 2 : 0;
+        uui_textbox_set_text(&g_search, "");
+        build_sidebar();
+        if (p) {
+            show_page(p);
+            if (open_to(prog_row(p))) build_sidebar();
+            select_current();
+            focus_list();
+        } else {
+            choose(k);
         }
+        build_view();
+        fill_page();
     }
-    free(line);
+}
+
+static void on_asked(struct uapp *a, const char *path) {
+    if (uapp_question_open(a)) return;           // Options holds the folders as they were when it opened
+    show_program(path);
+    uapp_redraw(a);
 }
 
 // `skip`: with the calls w16 lacks answered 0 (--skip-missing), this once.
@@ -5478,8 +5465,7 @@ static void card_done(void *ctx, const char *path, int kind, int act) {
     if (act == ULAUNCH_RUN || act == ULAUNCH_RUN_ALT) run_from_elsewhere(path, act == ULAUNCH_RUN_ALT);
     else if (act == ULAUNCH_SIDE1) { uapp_hand_over(); show_calls(path); }
     else if (act == ULAUNCH_SIDE2) {
-        request_show(path);
-        char *args[] = { "retrolauncher", 0 };
+        char *args[] = { "retrolauncher", "--show", (char *)path, 0 };
         uapp_hand_over();
         sys_spawn_argv("/bin/wm/apps/retrolauncher", args);
     }
@@ -5507,7 +5493,7 @@ static int open_from_elsewhere(const char *path) {
         return 0;
     }
     if (p.ok && g_def.from_files == W16_FROM_SHOW) {
-        request_show(path);
+        g_to_show = path;
         return -1;
     }
     if (!ugfx_font_init()) return 2;
@@ -5566,7 +5552,7 @@ int main(int argc, char **argv) {
     w16_prefs_load(&g_def, 0);
     g_nfolders = w16_folders_load(&g_folders);
     for (int i = 0; i < g_nfolders; i++) rcat_norm(g_folders[i].cat);
-    if (argc == 3 && !strcmp(argv[1], "--show")) request_show(argv[2]);
+    if (argc == 3 && !strcmp(argv[1], "--show")) g_to_show = argv[2];
     else if (argc == 2 && argv[1][0] != '-') {   // the File Manager's Open
         int rc = open_from_elsewhere(argv[1]);
         if (rc >= 0) return rc;
@@ -5661,7 +5647,7 @@ int main(int argc, char **argv) {
     g_side.top = 0;                              // chosen before the first layout: the tree had no height to scroll in
     build_view();
     fill_page();
-    consume_show();
+    if (g_to_show) show_program(g_to_show);
 
     struct uapp_desc desc = {
         .title        = "Retro Launcher",
@@ -5681,6 +5667,8 @@ int main(int argc, char **argv) {
         .on_release   = on_release,
         .on_motion    = on_motion,
         .on_focus     = on_focus,
+        .ask          = g_to_show,
+        .on_asked     = on_asked,
         .on_draw      = on_draw,
         .on_widget    = on_widget,
         .on_key       = on_key,

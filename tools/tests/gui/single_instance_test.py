@@ -27,6 +27,12 @@ correct answer there, and a change that made ACTIVATE match too eagerly
 (an empty id matching every window that never set one, say) reddens
 exactly that check while leaving 1 and 2 green.
 
+WHAT THE SECOND COPY WAS STARTED TO SHOW goes to the open one
+(uapp_desc.ask, WIN_EV_ASKED), in front already or not: a page of System
+Settings, a search in it, a program's page in Retro Launcher, a volume in
+Disks. A second copy that only exits passes every check above; dropping
+the on_asked() call in uapp.c's asked() reddens these alone.
+
 A background launch (the debug console's shell) must NOT raise it: its
 button lights. activate_twin_of() without its wm_may_take_focus() check
 reddens that alone.
@@ -71,6 +77,8 @@ ABOUT = "/bin/wm/system/about"
 MULTI = "/bin/wm/demos/uidemo"
 # One program, several apps: its calls window is retrolauncher-calls, not the launcher.
 LAUNCHER = "/bin/wm/apps/retrolauncher"
+SETTINGS = "/bin/wm/system/settings"
+DISKS = "/bin/wm/apps/disks"
 
 
 
@@ -196,6 +204,59 @@ def main():
           f"windows {[w['title'] for w in windows(dbg)]}")
     spawn(dbg, LAUNCHER)
     check("...and is still single-instance itself", len(windows(dbg, "Retro Launcher")) == 1)
+
+    # --- 7. what the second copy was started to show ------------------
+    def last_page():
+        ln = dbg.logs("settings: page ", clear=False)
+        return ln[-1].split("settings: page ", 1)[1].split(" slots")[0] if ln else None
+
+    def one(title, pid):
+        ws = windows(dbg, title)
+        return len(ws) == 1 and ws[0]["client_pid"] == pid
+
+    def searches():
+        return dbg.logs("settings: filter ", clear=False)
+
+    launcher = windows(dbg, "Retro Launcher")[0]["client_pid"]
+    home = "run-star" not in dbg.widgets("Retro Launcher")        # a program's page has a star, Home none
+    spawn(dbg, f"{LAUNCHER} --show /usr/share/w16/gdi.exe", settle=2.0)
+    check("Retro Launcher, in front already, opens the page a second copy asks for", home and
+          harness.poll(lambda: "run-star" in dbg.widgets("Retro Launcher"), 8, 0.3) and one("Retro Launcher", launcher),
+          f"on Home before: {home}")
+
+    dbg.spawn(f"{SETTINGS} system.timezone", "System Settings")
+    first = harness.poll(last_page, 8, 0.2)
+    pid = windows(dbg, "System Settings")[0]["client_pid"]
+    spawn(dbg, f"{SETTINGS} desktop.notifications.dnd")
+    second = harness.poll(lambda: (lambda p: p if p != first else None)(last_page()), 6, 0.2)
+    check("Settings goes to the page a second copy asks for", second is not None and one("System Settings", pid),
+          f"{first} -> {second or last_page()}")
+    dbg.focus_window("UI Demo")
+    spawn(dbg, f"{SETTINGS} system.timezone")
+    check("...and from behind another window, brought forward",
+          harness.poll(lambda: last_page() == first, 6, 0.2) and windows(dbg)[-1].get("client_pid") == pid, f"{last_page()}")
+    spawn(dbg, f"{SETTINGS} --find wallpaper")
+    check("...or searches for what it asks", harness.poll(lambda: any('"wallpaper"' in ln for ln in searches()), 6, 0.2),
+          f"{searches()[-1:]}")
+    spawn(dbg, SETTINGS)
+    check("...and one that asks for nothing changes nothing",
+          one("System Settings", pid) and bool(searches()) and '"wallpaper"' in searches()[-1])
+
+    # A search with no match, then a page: the emptied search has a first match of its own, due 300 ms
+    # later, which took the window off the page asked for. spawn() has waited longer than that.
+    spawn(dbg, f"{SETTINGS} --find zzzz")
+    spawn(dbg, f"{SETTINGS} desktop.notifications.dnd")
+    check("a page asked for over a search with no match stays open", last_page() == second and '""' in searches()[-1],
+          f"{last_page()}, {searches()[-1:]}")
+
+    dbg.spawn(DISKS, "Disks")
+    pid = windows(dbg, "Disks")[0]["client_pid"]
+    spawn(dbg, f"{DISKS} --check /boot")
+    ran = harness.poll(lambda: dbg.logs("disks: check /boot read-only started", clear=False), 8, 0.2)
+    check("Disks checks the volume a second copy asks for", ran and one("Disks", pid),
+          f"{dbg.logs('disks: ', clear=False)[-3:]}")
+    left = dbg.send("sh ls /home/user/.local/state/uapp")
+    check("no request is left on the disk", "ask." not in left, left.strip())
 
     return report()
 

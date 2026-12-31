@@ -339,6 +339,7 @@ int  keys_all_default(void);
 void keys_restore_all(void);
 void set_slot_enabled(struct slot *sl, int idx);
 void load_slot(struct slot *sl, int idx);
+void slot_add(int idx);                     // the page's next card, for setting `idx`
 int page_dirty(void);
 int page_changes(void);
 extern int g_page_captions;

@@ -1010,17 +1010,28 @@ static void answer(struct uapp *a, int code) {
     if (code == ASK_CANCEL) job_free();
 }
 
+static void show_cat(int c) {
+    if (c <= 0 || c == g_cat) return;
+    g_cat = c;
+    g_view_w.top = 0;
+    g_view_w.selected = -1;
+    rebuild();
+}
+
+#define ASK_UPDATES "--updates"
+static void on_asked(struct uapp *a, const char *what) {
+    if (uapp_question_open(a) || strcmp(what, ASK_UPDATES)) return;
+    uui_tree_select_id(&g_cats, CAT_UPDATES);
+    show_cat(CAT_UPDATES);
+}
+
 static void on_widget(struct uapp *a, int id, int reason) {
     g_app = a;
     if (upd_page_widget(a, id, reason)) { build_cats(); return; }
     int code;
     switch (id) {
     case ID_GPL:  set_gpl(g_gpl.on); break;
-    case ID_CATS: {
-        int c = uui_tree_selected_id(&g_cats);
-        if (c > 0 && c != g_cat) { g_cat = c; g_view_w.top = 0; g_view_w.selected = -1; rebuild(); }
-        break;
-    }
+    case ID_CATS: show_cat(uui_tree_selected_id(&g_cats)); break;
     case ID_CARDS: {
         int i = uui_appcards_take_button(&g_view_w);
         if (i >= 0 && i < g_ncards && !g_job.running) { toggle(g_card_comp[i]); rebuild(); }
@@ -1138,7 +1149,7 @@ int main(int argc, char **argv) {
     // `software --updates` opens at the Updates page: Start's Updates, and
     // whatever said "an update is waiting".
     for (int i = 1; i < argc; i++)
-        if (!strcmp(argv[i], "--updates")) g_cat = CAT_UPDATES;
+        if (!strcmp(argv[i], ASK_UPDATES)) g_cat = CAT_UPDATES;
     upd_page_init();
     struct uui_builder *menus = uui_builder_load("software", MENU_NAMES,
                                                 (int)(sizeof MENU_NAMES / sizeof MENU_NAMES[0]));
@@ -1196,6 +1207,8 @@ int main(int argc, char **argv) {
         .tick_ms      = 100,
         .on_tick      = on_tick,
         .on_open      = on_open,
+        .ask          = g_cat == CAT_UPDATES ? ASK_UPDATES : 0,
+        .on_asked     = on_asked,
         .on_draw_over = on_draw_over,
         .on_close     = on_close,
         .on_setting   = on_setting,

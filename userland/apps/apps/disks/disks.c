@@ -1599,15 +1599,36 @@ static void select_point(const char *point) {
         for (int j = 0; j < g_scan.disks[i].nparts; j++) {
             if (strcmp(g_scan.disks[i].parts[j].point, point)) continue;
             select_drive(i);
-            for (int k = 0; k < g_nsegs; k++)
-                if (g_seg_part[k] == j) g_map.selected = k;
-            selection_changed();
-            return;
+            uui_grid_select(&g_drives, i);
+            // In the map by its point: the map is of the disk as the pending steps leave it, its
+            // partitions numbered otherwise -- and this one may be going.
+            for (int k = 0; k < g_nsegs; k++) {
+                if (g_seg_part[k] < 0 || strcmp(g_view.parts[g_seg_part[k]].point, point)) continue;
+                g_map.selected = k;
+                selection_changed();
+                return;
+            }
         }
     for (int i = 0; i < g_scan.nram; i++)
-        if (!strcmp(g_scan.ram[i].point, point)) { select_drive(g_scan.ndisks + i); return; }
+        if (!strcmp(g_scan.ram[i].point, point)) {
+            select_drive(g_scan.ndisks + i);
+            uui_grid_select(&g_drives, g_scan.ndisks + i);
+            return;
+        }
     say("%s is not a volume Disks shows%s", point, "");
     g_check_on_open = 0;
+}
+
+// `disks <point>` or `disks --check <point>` again, with this window open.
+#define ASK_CHECK "--check "                     // before the point, in uapp_desc.ask
+static void on_asked(struct uapp *a, const char *what) {
+    if (uapp_question_open(a) || check_running()) return;
+    int check = !strncmp(what, ASK_CHECK, sizeof ASK_CHECK - 1);
+    scan();                                      // it may have been plugged in since
+    build_map();
+    g_check_on_open = check;                     // select_point() takes it back when there is no such volume
+    select_point(check ? what + sizeof ASK_CHECK - 1 : what);
+    ulogf("disks: asked for %s: drive %d part %d\n", what, g_cur, g_map.selected);
 }
 
 static int on_tick(struct uapp *a) {
@@ -1696,8 +1717,14 @@ int main(int argc, char **argv) {
     scan();
     g_cur = -1;
     select_drive(0);
-    if (argc >= 3 && !strcmp(argv[1], "--check")) { g_check_on_open = 1; select_point(argv[2]); }
-    else if (argc >= 2) select_point(argv[1]);
+    char *ask = 0;
+    if (argc >= 3 && !strcmp(argv[1], "--check")) {
+        g_check_on_open = 1;
+        select_point(argv[2]);
+        if (asprintf(&ask, ASK_CHECK "%s", argv[2]) < 0) ask = 0;
+    } else if (argc >= 2) {
+        select_point(argv[1]);
+    }
 
     struct uapp_desc desc = {
         .title        = "Disks",
@@ -1711,6 +1738,8 @@ int main(int argc, char **argv) {
         .focus        = &g_focus,
         .tick_ms      = 100,
         .on_tick      = on_tick,
+        .ask          = ask ? ask : argc == 2 ? argv[1] : 0,
+        .on_asked     = on_asked,
         .on_user      = on_user,
         .on_draw      = on_draw,
         .on_widget    = on_widget,

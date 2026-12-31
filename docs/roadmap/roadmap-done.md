@@ -809,6 +809,7 @@ them by title.
 
 - [x] Software's Updates page, with a count badge in its side list
 - [x] The `sysupdate` callers open Software at Updates; the System Update app retires
+- [x] `software --updates` with Software already open switches it to Updates -- `uapp_desc.ask`, which System Settings, Retro Launcher and Disks use too
 
 ### Desktop productivity apps
 

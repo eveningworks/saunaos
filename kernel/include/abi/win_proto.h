@@ -226,6 +226,13 @@
 // Ctrl+V typed at it would be the byte 0x16. A client that does not know
 // the event leaves the entry on the clipboard for a paste of its own.
 #define WIN_EV_PASTE     53
+// `window`: the app's one window, just raised (or its button lit) for a
+// second copy of the app (WIN_REQ_ACTIVATE); a: that copy's pid. WHAT IT
+// WAS STARTED TO SHOW IS NOT HERE: the toolkit finds it in a file of the
+// person's own, by that pid (ui/uapp.h's `ask`). Sent whether there is
+// one or not. Windows' WM_COPYDATA to the first instance, GApplication's
+// `open`.
+#define WIN_EV_ASKED     65
 #define WIN_EV_SCREEN    32 // a: width, b: height. THE SCREEN CHANGED
                            // SIZE (`config set resolution`). The
                            // compositor re-maps its framebuffer grant

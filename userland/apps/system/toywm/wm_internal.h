@@ -1003,6 +1003,7 @@ void wm_client_send_key(struct window *win, int key, unsigned mods);
 void wm_client_send_key_up(struct window *win, int key, unsigned mods);
 // WIN_EV_PASTE: clipboard history's "paste what is on the clipboard now".
 void wm_client_send_paste(struct window *win);
+void wm_client_send_asked(struct window *win, int pid);   // WIN_EV_ASKED: a second copy, `pid`, gave way to it
 void wm_client_route_phys_key(int keycode, int down, unsigned mods);
 void wm_client_send_mouse(struct window *win, int type, int x, int y, unsigned buttons);
 // Any input event for `win`'s client, in line behind what it has not taken.

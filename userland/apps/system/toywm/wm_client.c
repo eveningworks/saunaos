@@ -1365,11 +1365,14 @@ static int activate_twin_of(int asking_pid, const char *app_id) {
         if (!wm_may_take_focus(asking_pid)) {
             wm_logf("wm: pid %d's window not raised for pid %d\n", windows[i]->client_pid, asking_pid);
             wm_attention_set(i, 1);
+            wm_client_send_asked(windows[i], asking_pid);
             return 1;
         }
         if (!raise_window_at(i)) continue;
+        i = window_count - 1;                    // where the raise put it
         wm_logf("wm: raised the existing window of pid %d for pid %d\n",
                 windows[i]->client_pid, asking_pid);
+        wm_client_send_asked(windows[i], asking_pid);
         return 1;
     }
     return 0;
@@ -2597,6 +2600,14 @@ void wm_client_send_paste(struct window *win) {
     ev.type = WIN_EV_PASTE;
     ev.window = win->client_win;
     send_input(win, &ev);
+}
+
+void wm_client_send_asked(struct window *win, int pid) {
+    struct win_event ev = {0};
+    ev.type = WIN_EV_ASKED;
+    ev.window = win->client_win;
+    ev.a = pid;
+    send_input(win, &ev);                        // queued for a busy one: the asker is gone, nobody asks again
 }
 
 // The other edge. A separate function rather than a `down` flag on the

@@ -388,6 +388,16 @@ struct uapp_desc {
     // its caret with uapp_focused() needs no callback at all.
     void (*on_focus)(struct uapp *a, int focused);
 
+    // UAPP_SINGLE_INSTANCE: WHAT THIS COPY WAS STARTED TO SHOW, a text of
+    // the app's own ("system.timezone", a path); NULL or "" for nothing in
+    // particular. With the app already open this copy only exits, so an
+    // argument it alone read is lost: the OPEN copy's on_asked() gets the
+    // text instead, its window raised already. It acts as if the person had
+    // chosen that there: unsaved changes ask, and a question that is open
+    // (uapp_question_open()) is not talked over.
+    const char *ask;
+    void (*on_asked)(struct uapp *a, const char *what);
+
     // The window was resized -- the library has already reallocated the
     // buffer, rebuilt the surface and re-run the layout before calling
     // this. Most apps need nothing here, which is the point: **an app

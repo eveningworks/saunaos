@@ -31,7 +31,7 @@ Searching every area at once: `grep -rn WORD docs/conventions/`.
 | The kernel: drivers, hardware and time | [`kernel-hardware.md`](kernel-hardware.md) | 146 |
 | The kernel: panics, crashes and debugging | [`kernel-debugging.md`](kernel-debugging.md) | 16 |
 | GUI: the compositor and the window manager | [`gui-compositor.md`](gui-compositor.md) | 214 |
-| GUI: the toolkit and its widgets | [`gui-toolkit.md`](gui-toolkit.md) | 176 |
+| GUI: the toolkit and its widgets | [`gui-toolkit.md`](gui-toolkit.md) | 177 |
 | GUI: text, fonts, colours and drawing | [`gui-drawing.md`](gui-drawing.md) | 29 |
 | GUI: the desktop and its applications | [`gui-desktop.md`](gui-desktop.md) | 68 |
 | GUI: testing the desktop | [`gui-testing.md`](gui-testing.md) | 22 |
@@ -39,4 +39,4 @@ Searching every area at once: `grep -rn WORD docs/conventions/`.
 | The shell, the console, and line editing | [`shell.md`](shell.md) | 54 |
 | The build, the userland layout, and releases | [`build.md`](build.md) | 85 |
 
-<!-- 1281 conventions. -->
+<!-- 1282 conventions. -->

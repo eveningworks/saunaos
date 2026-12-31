@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 47 | 89 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 11 |
 | [Storage](#storage) | 98 | 88 |
-| [The GUI](#the-gui) | 276 | 479 |
+| [The GUI](#the-gui) | 275 | 480 |
 | [Hardware](#hardware) | 132 | 212 |
 | [Tooling and docs](#tooling-and-docs) | 60 | 114 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **717** | **1221** |
+| **Total** | **716** | **1222** |
 <!-- END at-a-glance -->
 
 
@@ -709,9 +709,8 @@ The desktop is in ring 3 already. These are what it still lacks.
 **Status (2026-12-18; `software:`):** last shipped: the Updates page -- System Update folded into Software as its sidebar's Updates row (a `uui_herocard`, What's new as `uui_notelist` rows from the engine's `struct upd_note`, Files and the log behind Files..., `software --updates`); the System Update app is gone. Next: not picked -- the items below.
 
 - [ ] A notification when an update is waiting, opening Software at Updates -- nothing checks in the background today
-- [ ] `software --updates` with Software already open switches it to Updates -- a single-instance app is raised as it is
 
-*2 done -- [roadmap-done.md](roadmap-done.md#updates-in-software)*
+*3 done -- [roadmap-done.md](roadmap-done.md#updates-in-software)*
 
 ### Desktop productivity apps
 **Needs:** Runtime + interop (allocator, file I/O), A layout engine for the GUI (layout) and Runtime font loading & text metrics (fonts).

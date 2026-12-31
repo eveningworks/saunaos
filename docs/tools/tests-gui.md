@@ -3224,7 +3224,9 @@ from the default (a sound card, a USB mouse, `--reboot`).
   it raising the copy that exists (`WIN_REQ_ACTIVATE`,
   `UAPP_SINGLE_INSTANCE`), a background launch lighting its button instead,
   and a side window of the SAME program -- Retro Launcher's calls window --
-  not taken for it. Run it after touching TWP's create
+  not taken for it. What the second copy was started to show reaches the
+  open one: a page and a search in System Settings, a program's page in
+  Retro Launcher, a check in Disks. Run it after touching TWP's create
   path, `wm_client.c`'s window list or `uapp_run()`'s startup. Two of
   its checks are worth copying: the multi-instance CONTROL (UI Demo
   declares no app id, so two windows is the right answer there, and an

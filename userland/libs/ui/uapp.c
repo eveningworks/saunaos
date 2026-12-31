@@ -2,6 +2,8 @@
 #include "ui/uapp_internal.h"
 #include "ui/uui_scrollbar.h"   // the thumbs a whole frame drew, for a test
 #include "base/udiag.h"
+#include "base/udatadir.h"
+#include "base/ufile.h"
 #include "base/uutf8.h"   // a title cut between characters
 #include "base/uopen.h"   // uapp_open_url()
 #include "base/uactivation.h"
@@ -11,6 +13,8 @@
 #include "base/urace.h"     // a worker's post held back, for tests
 #include "keyboard.h"       // KEY_MOD_*: the paste key WIN_EV_PASTE stands for
 #include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include <stdlib.h>   // uapp_thread_start()'s hand-off
 
 // One process, one TOPLEVEL -- plus its popups, which are surfaces of
@@ -950,6 +954,8 @@ void uapp_close_asked(struct uapp *a, int from_wm) {
     }
 }
 
+static void asked(struct uapp *a, int pid);   // below, with activate_existing()
+
 static void dispatch(struct uapp *a, const struct win_event *in) {
     const struct uapp_desc *d = a->desc;
 
@@ -973,6 +979,7 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
     }
     clip_poll(a);
     reap_children();
+    if (in->type == WIN_EV_ASKED) { asked(a, (int)in->a); return; }
     note_mods(in);
 
     // Typing or clicking shows the caret solid and restarts its blink,
@@ -1504,8 +1511,50 @@ void uapp_input_forget(struct uapp *a) {
 // so the redundant copy costs one round trip and never appears -- a
 // window that flashes up and vanishes is worse than no single-instance
 // support at all.
+//
+// WHAT IT WAS STARTED TO SHOW (uapp_desc.ask) goes to the open copy in a
+// file named by this pid, written before the question: the compositor
+// tells the open copy that pid (WIN_EV_ASKED), and nothing else could be
+// asked of this process, which is gone by then.
+#define ASK_MAX 65536
+static char *ask_path(int pid) {
+    char rel[32], machine[48];
+    snprintf(rel, sizeof rel, "uapp/ask.%d", pid);
+    snprintf(machine, sizeof machine, "/var/lib/%s", rel);
+    return udatadir_state_prepare(rel, machine);
+}
+
+static char *ask_write(const char *what) {
+    char *path = ask_path((int)sys_getpid());
+    size_t n = strlen(what);
+    int fd = path ? open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600) : -1;
+    int ok = fd >= 0 && n < ASK_MAX && write(fd, what, n) == (ssize_t)n;
+    if (fd >= 0) close(fd);
+    if (ok) return path;
+    fprintf(stderr, "uapp: the open copy is not told what this one was started for\n");
+    if (fd >= 0) unlink(path);
+    free(path);
+    return 0;
+}
+
+static void asked(struct uapp *a, int pid) {
+    char *path = ask_path(pid);
+    unsigned char *what = 0;
+    size_t n = 0;
+    if (path && ufile_slurp(path, ASK_MAX, &what, &n) == UFILE_OK) {
+        unlink(path);
+        char *text = strndup((const char *)what, n);
+        ulogf("uapp: pid %d asked to show \"%s\"\n", (int)sys_getpid(), text ? text : "");
+        if (text && a->desc->on_asked) { a->desc->on_asked(a, text); a->top.dirty = 1; }
+        free(text);
+    }
+    free(what);
+    free(path);
+}
+
 static int activate_existing(const struct uapp_desc *desc) {
     if (!(desc->flags & UAPP_SINGLE_INSTANCE)) return 0;
+    char *ask = desc->ask && desc->ask[0] ? ask_write(desc->ask) : 0;
     // **ASKED OF THE COMPOSITOR, AND THE ONLY CHANNEL MESSAGE THAT
     // WAITS.** The compositor asks the kernel what program the ASKING
     // pid is (QUERY_PROCPATH); the app_id only says which app OF that
@@ -1515,7 +1564,10 @@ static int activate_existing(const struct uapp_desc *desc) {
     // direction here is a false "yes", which makes a single-instance
     // app exit without ever drawing; a false "no" opens a second
     // window, which the user can see and close.
-    return wmchan_call(WIN_REQ_ACTIVATE, 0, 0, 0, 0, desc->app_id, 0) == 1;
+    int up = wmchan_call(WIN_REQ_ACTIVATE, 0, 0, 0, 0, desc->app_id, 0) == 1;
+    if (ask && !up) unlink(ask);
+    free(ask);
+    return up;
 }
 
 static void send_hints(struct uapp *a);

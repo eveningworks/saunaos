@@ -236,6 +236,14 @@ static int pick_kind(struct slot *sl, int idx) {
 
 static void dots_attach(struct slot *sl, int idx);
 
+// The page's next card. Its place is the last page's until it is laid out: forgotten, or its
+// description is measured at that card's width.
+void slot_add(int idx) {
+    struct slot *sl = &g_slot[g_slot_count++];
+    sl->row.x = sl->row.y = sl->row.w = sl->row.h = 0;
+    load_slot(sl, idx);
+}
+
 void load_slot(struct slot *sl, int idx) {
     sl->setting = idx;
     sl->choice_count = 0;
@@ -518,7 +526,7 @@ void open_group(int g) {
                      g_group_label[g]);
             break;
         }
-        load_slot(&g_slot[g_slot_count++], best);
+        slot_add(best);
     }
 
     page_heading(g_group_cat[g], g_group_label[g]);
