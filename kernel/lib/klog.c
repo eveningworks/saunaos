@@ -42,12 +42,17 @@
 // `log` (/var/log, logd) is the record that outlives the ring.
 #include "scheduler.h" // scheduler_preempt_disable(): a write is not split
 #include "klog.h"
+#include "klog_turn.h"
 #include "vga.h"
 #include "serial.h"
 #include "timer.h"
 #include "knum.h"
 #include "string.h"   // k_strstr -- the loglevel= flag
 #include "kfmt.h"
+#include "spinlock.h"      // spin_cpu_index()
+#include "panic.h"         // panic_owned_here()
+#include "clocksource.h"
+#include "barrier.h"       // cpu_relax()
 
 #define KLOG_BUF_SIZE (128 * 1024)
 
@@ -141,6 +146,50 @@ void klog_serial_release(void) {
     serial_flush();
 }
 
+// ONE CORE WRITES AT A TIME, so another's line cannot land inside this
+// one: the preemption guard excludes only this core's tasks. In turn, by
+// ticket, or a core that logs steadily keeps the others out. Not a
+// spinlock, because a report must always get out: the core that is writing
+// goes straight on (an interrupt's or an NMI's line, as before), the core
+// of a panic never waits, and a turn that has not moved for WRITER_STUCK_NS
+// is taken -- its writer may be stopped for good (a panic, the debugger).
+// Called with the preemption guard up. klog_turn_take()'s answer is
+// klog_turn_give()'s: the turn to give back, or -1 for none.
+#define WRITER_STUCK_NS 100000000ull
+static uint32_t g_turn_next, g_turn;            // the next ticket; the one whose turn it is
+static uint32_t g_writer;                       // the writing core's index + 1; 0: none
+
+int64_t klog_turn_take(void) {
+    uint32_t me = spin_cpu_index() + 1;
+    if (__atomic_load_n(&g_writer, __ATOMIC_RELAXED) == me || panic_owned_here()) return -1;
+    uint32_t mine = __atomic_fetch_add(&g_turn_next, 1, __ATOMIC_RELAXED);
+    uint32_t seen = __atomic_load_n(&g_turn, __ATOMIC_ACQUIRE);
+    uint64_t since = seen == mine ? 0 : clocksource_now_ns();
+    while (seen != mine) {
+        uint32_t now = __atomic_load_n(&g_turn, __ATOMIC_ACQUIRE);
+        // Passed over, by one that took a stuck turn: to the back of the line.
+        if ((int32_t)(now - mine) > 0) mine = __atomic_fetch_add(&g_turn_next, 1, __ATOMIC_RELAXED);
+        if (now != seen) {
+            seen = now;
+            since = clocksource_now_ns();
+        } else if (clocksource_now_ns() - since > WRITER_STUCK_NS) {
+            if (__atomic_compare_exchange_n(&g_turn, &now, mine, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) break;
+        } else {
+            cpu_relax();
+        }
+    }
+    __atomic_store_n(&g_writer, me, __ATOMIC_RELAXED);
+    return mine;
+}
+
+// Its turn may have been taken meanwhile: then neither is this core's to give on.
+void klog_turn_give(int64_t turn) {
+    if (turn < 0) return;
+    uint32_t me = spin_cpu_index() + 1, mine = (uint32_t)turn;
+    __atomic_compare_exchange_n(&g_writer, &me, 0, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+    __atomic_compare_exchange_n(&g_turn, &mine, mine + 1, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED);
+}
+
 void klog_putc(char c) {
     int to_console = g_line_level <= g_console_level;
     if (to_console) wire_putc(c); // raw wire byte, unchanged -- see top comment
@@ -163,6 +212,15 @@ void klog_putc(char c) {
 }
 
 void klog_write(const char *s) {
+    // ONE CALL IS ONE UNSPLIT RUN OF BYTES. Without the guard a switch
+    // between two klog_putc()s let another writer's line land inside
+    // this one -- `init started as piinit: starting`, when init ran the
+    // moment kernel_main spawned it (tools/tests/sweep/init_test.py, ~1 boot in 4).
+    // printk's per-message record is the same promise. A plain counter
+    // (enable() never switches), so it is safe from an interrupt too; a
+    // line built from SEVERAL calls can still be split between them.
+    scheduler_preempt_disable();
+    int64_t turn = klog_turn_take();
     // A marker is TAKEN OFF wherever a write begins, and only CHANGES
     // the level at a line start. Stripping unconditionally is the
     // defensive half: a level put on the second fragment of a line
@@ -174,15 +232,8 @@ void klog_write(const char *s) {
         if (at_line_start) g_line_level = s[1] - '0';
         s += 2;
     }
-    // ONE CALL IS ONE UNSPLIT RUN OF BYTES. Without the guard a switch
-    // between two klog_putc()s let another writer's line land inside
-    // this one -- `init started as piinit: starting`, when init ran the
-    // moment kernel_main spawned it (tools/tests/sweep/init_test.py, ~1 boot in 4).
-    // printk's per-message record is the same promise. A plain counter
-    // (enable() never switches), so it is safe from an interrupt too; a
-    // line built from SEVERAL calls can still be split between them.
-    scheduler_preempt_disable();
     while (*s) klog_putc(*s++);
+    klog_turn_give(turn);
     scheduler_preempt_enable();
 }
 
@@ -192,6 +243,7 @@ void klog_write(const char *s) {
 void klog_write_n(const char *s, uint64_t len) {
     uint64_t run = 0, i = 0;
     scheduler_preempt_disable();
+    int64_t turn = klog_turn_take();
     // A PROGRAM SAYS HOW BAD ITS LINE IS by starting it "<3>", Linux's
     // /dev/kmsg: without it init's "giving up" was not in `dmesg err`. An
     // error at worst -- 0 to 2 are the kernel's own.
@@ -202,11 +254,14 @@ void klog_write_n(const char *s, uint64_t len) {
     for (; i < len; i++) {
         klog_putc(s[i]);
         if (++run >= 4096 && s[i] == '\n') {
+            klog_turn_give(turn);
             scheduler_preempt_enable();
             scheduler_preempt_disable();
+            turn = klog_turn_take();
             run = 0;
         }
     }
+    klog_turn_give(turn);
     scheduler_preempt_enable();
 }
 

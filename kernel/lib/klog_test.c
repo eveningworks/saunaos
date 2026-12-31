@@ -7,9 +7,14 @@
 // true until the next driver logs a line.
 #include "ktest.h"
 #include "klog.h"
+#include "klog_turn.h"
+#include "clocksource.h"
 #include "kfmt.h"
 #include "string.h"
 #include "scheduler.h"
+#include "smp.h"
+#include "spinlock.h"
+#include "barrier.h"
 
 // The ring from `from` to the end, as a NUL-terminated string.
 static uint32_t slice(uint64_t from, char *out, uint32_t cap) {
@@ -131,4 +136,83 @@ KTEST("klog", "loglevel= is read off a command line, and nothing else is") {
     klog_apply_cmdline("loglevel=x");               // not a digit: unchanged
     KTEST_ASSERT_EQ(klog_console_level(), KLOG_LEVEL_WARN);
     klog_set_console_level(saved);
+}
+
+// Two cores writing at once: every line comes out whole. At debug level, so none of it goes to the serial port.
+#define RACE_LINES 400
+static int g_race_go;
+
+static void race_write(const char *line) {
+    for (int i = 0; i < RACE_LINES; i++) klog_write(line);
+}
+
+static void race_other(void *arg) {
+    (void)arg;
+    __atomic_store_n(&g_race_go, 1, __ATOMIC_RELEASE);
+    race_write("\0017klog-race: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.\n");
+}
+
+KTEST("klog", "a line is whole though another core writes at the same time") {
+    if (smp_cpu_count() < 2) KTEST_SKIP("one core");
+    static char text[RACE_LINES * 2 * 80];       // [secs.hh] <7> and 53 bytes a line
+    int level = klog_console_level();
+    klog_set_console_level(KLOG_LEVEL_INFO);
+    uint64_t before = klog_total_bytes();
+    g_race_go = 0;
+    int other = spin_cpu_index_raw() == 1 ? 0 : 1;
+    int sent = smp_call(other, race_other, 0, 0);
+    for (int i = 0; sent && i < 100000000 && !__atomic_load_n(&g_race_go, __ATOMIC_ACQUIRE); i++) cpu_relax();
+    race_write("\0017klog-race: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.\n");
+    int done = smp_call_wait(other, 5000);
+    klog_set_console_level(level);
+    KTEST_ASSERT(sent && done);
+    slice(before, text, sizeof text);
+    int whole = 0, torn = 0;
+    for (char *p = text; *p;) {
+        char *nl = k_strchr(p, '\n');
+        if (!nl) break;
+        *nl = 0;
+        const char *r = k_strstr(p, "klog-race: ");
+        if (r) {
+            char c = r[11];
+            int n = 0;
+            while (r[11 + n] == c) n++;
+            if ((c == 'a' || c == 'b') && n == 40 && r[51] == '.' && !r[52]) whole++;
+            else torn++;
+        }
+        p = nl + 1;
+    }
+    KTEST_ASSERT_EQ(torn, 0);
+    KTEST_ASSERT_EQ(whole, 2 * RACE_LINES);
+}
+
+static int64_t g_stuck;
+static void turn_keep(void *arg) { (void)arg; g_stuck = klog_turn_take(); }
+static void turn_back(void *arg) { (void)arg; klog_turn_give(g_stuck); }
+
+KTEST("klog", "a core stopped as it writes keeps nobody else out") {
+    if (smp_cpu_count() < 2) KTEST_SKIP("one core");
+    char buf[512];
+    scheduler_preempt_disable();                 // the same core throughout
+    int other = spin_cpu_index_raw() == 1 ? 0 : 1;
+    uint64_t before = klog_total_bytes();
+    int sent = smp_call(other, turn_keep, 0, 1);
+    uint64_t t0 = clocksource_now_ns();
+    klog_write("klog-ktest: past a stuck writer\n");
+    uint64_t waited = clocksource_now_ns() - t0;
+    t0 = clocksource_now_ns();
+    klog_write("klog-ktest: and at once\n");
+    uint64_t next = clocksource_now_ns() - t0;
+    int back = smp_call(other, turn_back, 0, 1);  // late: the turn is no longer its to give
+    klog_write("klog-ktest: still in turn\n");
+    int64_t mine = klog_turn_take();
+    klog_turn_give(mine);
+    scheduler_preempt_enable();
+    slice(before, buf, sizeof buf);
+    KTEST_ASSERT(sent && back && g_stuck >= 0);
+    KTEST_ASSERT(k_strstr(buf, "klog-ktest: past a stuck writer\n") != 0);
+    KTEST_ASSERT(k_strstr(buf, "klog-ktest: and at once\n") != 0);
+    KTEST_ASSERT(k_strstr(buf, "klog-ktest: still in turn\n") != 0);
+    KTEST_ASSERT(waited > next);                 // the wait was the stuck turn's, and once
+    KTEST_ASSERT(mine >= 0);
 }
