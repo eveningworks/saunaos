@@ -3895,7 +3895,8 @@ runs first**: a `doom1.wad` with one
 - **`retro_favourites_test.py`** -- Retro Launcher's favourites: the star beside Run (gold by
   pixel, kept in `retrolauncher.conf`), on a picture with the real pointer (its tile must not
   move as the shelf comes in above it), by Ctrl+D and in both right-click menus; Home's shelf and
-  its heading; another main program keeping the star. A category's page: its sub-categories under
+  its heading; a program with a setting of its own as its folder's game; another main program keeping
+  the star. A category's page: its sub-categories under
   headings in the sidebar's order, the keys across them, a heading's click, Sort's menu ordering
   every group. `--shots DIR` keeps its screenshots. Controls in its header. In `gui_regress.py`.
 - **`retro_home_test.py`** -- Retro Launcher's Home (last played, newest first, over

@@ -119,6 +119,7 @@ struct prog {
     struct uimg pic_tile, pic_row;
     int pic_tw, pic_th;              // the tile it was fitted to
     int last;                        // 0 never run, 1 ended, 2 stopped
+    int own;                         // it has settings of its own that somebody chose (w16_prefs_chosen())
     long last_when;
     char *last_text;
     char *stop_call;                 // ...the call it lacked when it stopped: "ExitWindows"
@@ -315,6 +316,12 @@ static void read_last(struct prog *p) {
     fclose(f);
 }
 
+// What is kept about it on the disk: its last run, and whether it has settings of its own.
+static void read_kept(struct prog *p) {
+    read_last(p);
+    p->own = w16_prefs_chosen(p->path) != 0;
+}
+
 // "call partly GDI.38 Escape Printing<tab>a printer's call; refused": the
 // name joins the row for its note, or starts one.
 static void add_partly(struct prog *p, char *line) {
@@ -459,7 +466,7 @@ static void take_answer(struct prog *p, char *out) {
         p->by_file = 1;
     }
     if (!p->dos) plain_name(p->title);
-    read_last(p);
+    read_kept(p);
 }
 
 // Asked of w16 when the answer it gave before is not kept or no longer current (check.c).
@@ -774,7 +781,7 @@ static void find_entries(void) {
         int n = 0, k = -1;
         for (int i = 0; i < g_nprog; i++)
             if (g_prog[i].folder == f && listed_sys(&g_prog[i]) != SYS_NONE) {
-                c[n] = (struct rmain_file){ file_name(g_prog[i].path), g_prog[i].size, g_prog[i].last != 0 };
+                c[n] = (struct rmain_file){ file_name(g_prog[i].path), g_prog[i].size, g_prog[i].last != 0, g_prog[i].own };
                 at[n++] = i;
             }
         if (!n || folder_is_windows(f)) continue;
@@ -5247,9 +5254,9 @@ static void on_focus(struct uapp *a, int focused) {
         ulogf("retrolauncher: folders read again, chosen %s\n", p ? prog_title(p) : list_title());   // for a test
     }
     w16_folders_free(now, n);
-    for (int i = 0; i < g_nprog; i++) if (g_prog[i].checked) read_last(&g_prog[i]);
+    for (int i = 0; i < g_nprog; i++) if (g_prog[i].checked) read_kept(&g_prog[i]);
     pics_changed();
-    relist();                                    // the only program ever run of a folder may be its game now
+    relist();                                    // the only program run, or set up, of a folder may be its game now
     build_view();
     fill_page();
     uapp_redraw(a);

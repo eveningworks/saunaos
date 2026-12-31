@@ -55,6 +55,7 @@ it has exonerated one this session and convicted another.
 - [ ] **DELETING A LARGE FILE STILL STOPS THE MACHINE ~0.008 ms PER MiB.** -- details in bugs-details.md
 - [ ] **ON THE ASUS A DRAGGED WINDOW'S BOTTOM PART MOVES "LIKE JELLY", NOT AT THE SAME PACE AS THE TOP.** -- details in bugs-details.md
 - [ ] **A KVM GUEST SLOWS DOWN OVER HOURS OF COMPILING: THE SAME LIBSTDC++ TESTS BUILD AT 1.8 s EACH ON A FRESH GUEST AND ~14 s LATE IN A LONG RUN.** -- details in bugs-details.md
+- [ ] **RETRO LAUNCHER'S `--show` SHOWS NOTHING WHEN IT IS OPEN AND IN FRONT** (2026-12-31): 4 of 4 on the ASUS by `remote.py launch`; the window stays on Home. The File Manager's row not tried -- details in bugs-details.md
 
 ## Intermittent -- a rate, not a verdict
 

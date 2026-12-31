@@ -313,11 +313,16 @@ void w16_prefs_load(struct w16_prefs *p, const char *exe) {
 uint64_t w16_prefs_overridden(const char *exe) {
     char path[W16_PROG_PATH], v[W16_PATH_MAX];
     w16_prog_conf(exe, path, sizeof path);
+    struct etc_config_buf buf;                   // loaded once: Retro Launcher asks this of every program it lists
     uint64_t mask = 0;
-    for (int i = 0; i < w16_prefs_program_keys; i++)
-        if (uconf_get(path, w16_prefs_keys[i].key, v, sizeof v)) mask |= 1ull << i;
+    if (uconf_load(path, &buf))
+        for (int i = 0; i < w16_prefs_program_keys; i++)
+            if (etc_config_buf_get_in(&buf, 0, w16_prefs_keys[i].key, v, sizeof v)) mask |= 1ull << i;
+    etc_config_buf_free(&buf);
     return mask;
 }
+
+uint64_t w16_prefs_chosen(const char *exe) { return w16_prefs_overridden(exe) & ~W16_KEPT_MASK; }
 
 int w16_prefs_save_program(const char *exe, const struct w16_prefs *p, uint64_t mask) {
     char path[W16_PROG_PATH];

@@ -4,8 +4,9 @@
 //
 // A FOLDER OF SEPARATE PROGRAMS IS NEVER MERGED ON A GUESS: a wrong merge hides programs, a wrong split
 // only lists more. So a folder is one game when a program is named like it, or when the person named it
-// and it holds a handful. A setup, a sound configuration or a DOS extender is never the game while there
-// is anything else.
+// and it holds a handful. Of a game's programs, the only one somebody gave settings is what they play,
+// whatever it is called: D2_3DFX.EXE with a Voodoo, not DESCENT2.EXE. A setup, a sound configuration or a
+// DOS extender is never the game while there is anything else.
 #include <ctype.h>
 #include <fnmatch.h>
 #include <string.h>
@@ -106,7 +107,7 @@ static int called_many(const char *dir) {
 }
 
 int rmain_pick(const char *dir, const char *name, const struct rmain_file *f, int n) {
-    int games = 0, helpers = 0, one = -1, best = -1, bs = -1, big = -1, ran = -1, nran = 0;
+    int games = 0, helpers = 0, one = -1, best = -1, bs = -1, big = -1, ran = -1, nran = 0, own = -1, nown = 0;
     for (int i = 0; i < n; i++) {
         if (rmain_helper(f[i].file)) { helpers++; continue; }
         games++;
@@ -116,15 +117,17 @@ int rmain_pick(const char *dir, const char *name, const struct rmain_file *f, in
         if (s > bs || (s == bs && (r > br || (r == br && f[i].size > f[best].size)))) { best = i; bs = s; }
         if (big < 0 || f[i].size > f[big].size) big = i;
         if (f[i].ran) { ran = i; nran++; }
+        if (f[i].own) { own = i; nown++; }
     }
     if (n == 1) return 0;
     if (!games || (helpers > HELPERS_MAX && helpers > games) || games > ONE_MAX) return -1;
     if (games == 1) return one;
     if (bs <= 0 && !(name[0] && games <= NAMED_MAX)) return -1;
-    if (bs == 5) return best;
+    if (bs == 5) return nown == 1 ? own : best;
     // Begins like it, or its initials: not enough by itself. A name given the folder, few programs or a setup
     // beside them make it a game's.
     if (!name[0] && (called_many(dir) || (games > NAMED_MAX && !helpers))) return -1;
+    if (nown == 1) return own;
     if (nran == 1) return ran;                       // the only one ever run says more than a likeness
     return bs > 0 ? best : big;
 }

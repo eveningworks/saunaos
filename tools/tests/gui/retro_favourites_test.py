@@ -7,6 +7,7 @@ category -- three of them run before:
   - the star beside Run turns gold and is kept; the shelf comes between the two, and its heading opens the page of them;
   - the star on a picture: its tile stays under the pointer though a shelf came in above it; Ctrl+D on the chosen
     tile, and Favourite in a picture's and in a sidebar row's right-click menu;
+  - a program given a setting of its own is its folder's game, one whose DOS window kept something is not;
   - another main program for the folder, and a second start, keep the star;
   - Games' page: its own program, then each sub-category's under a heading, in the sidebar's order; Down goes over a
     heading and Up back; a heading opens that sub-category, from its top; Sort: Name is a menu, and orders every group;
@@ -17,7 +18,8 @@ category -- three of them run before:
 Positive control (mutate.py): make find_entries() leave `fav` 0 -- the shelf's checks redden; take `g_grid.scroll += y1 -
 y0` out of fav_toggle() -- "stays under the pointer" reddens; make group_of() answer -1 -- the headings' checks redden;
 make row_step() answer s -- the keys' redden; give build_view() the chosen program without g_kept -- "another game put in
-Games" reddens.
+Games" reddens; make read_kept() leave `own` 0, or w16_prefs_chosen() answer all that is overridden -- the game with
+a setting of its own, or the DOS window's, reddens.
 """
 
 RUNNER = {
@@ -37,7 +39,7 @@ from qmp_test import QMPSession                 # noqa: E402
 import port_guard                               # noqa: E402
 from harness import Results, poll               # noqa: E402
 from retro_ui import (STATE, TITLE, W16CONF, click_row, count, heading, last, list_line, menu_item,  # noqa: E402
-                      open_launcher, page, pick, row_at, shelves, type_search)
+                      open_launcher, page, pick, row_at, rows, shelves, type_search)
 
 FIX = "/home/user/ff"
 REC = "/home/user/.local/state/win16/home_user_ff_"
@@ -94,6 +96,7 @@ def main():
     for d in ["", *(f"/{n}" for n, _ in CATS)]:
         dbg.as_user(f"mkdir -p {FIX}{d}")
     dbg.as_user("mkdir -p /home/user/.local/state/win16")
+    dbg.as_user("mkdir -p /home/user/.config/win16")
     conf = [f"folders={len(CATS)}"]
     for i, (n, cat) in enumerate(CATS, 1):
         dbg.as_user(f"cp /usr/share/w16/dos/hello.com {FIX}/{n}/{n}.COM")
@@ -187,8 +190,19 @@ def main():
     res.check("a right click on a game in the sidebar has it too", said("on PLAIN.COM", n), f"{last(dbg, 'favourite ')}")
 
     # --- another main program, a second start -----------------------------------------------------------------------------
-    dbg.close_window(TITLE)
-    dbg.wait_gone(TITLE, 8)
+    def again():
+        dbg.close_window(TITLE)
+        dbg.wait_gone(TITLE, 8)
+    own = "/home/user/.config/win16/home_user_ff_SOLO_OTHER.COM.conf"
+    for line, game, what in (("dos_fullscreen=on", "SOLO", "what a DOS window keeps by itself makes no program the game"),
+                             ("dos_speed=8088", "OTHER.COM", "a folder's only program with a setting somebody chose is its game")):
+        again()
+        dbg.write_lines(own, [line])
+        open_launcher(dbg)
+        got = [r for r in rows(dbg) or [] if r in ("SOLO", "OTHER.COM")]
+        res.check(what, got == [game], f"{got}")
+    again()
+    sh(f"rm {own}")
     dbg.write_lines(STATE, [f"mains=OTHER.COM:{FIX}/SOLO", "gameinfo=not-now", f"favourites={FIX}/SOLO/SOLO.COM|/gone/X.COM"])
     open_launcher(dbg)
     s = shelves(dbg).get("Favourites") or {}

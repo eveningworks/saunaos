@@ -84,7 +84,7 @@ void retro_dos_summary(char *const *lines, int n, char *out, size_t cap);
 
 // ONE ENTRY PER GAME (mains.c): which of a folder's programs is the game. `dir` the folder, `name` the name
 // given it ("" for none); the index of the main one, or -1: separate programs, each an entry.
-struct rmain_file { const char *file; long long size; int ran; };
+struct rmain_file { const char *file; long long size; int ran, own; };   // run before; has settings somebody chose
 int rmain_pick(const char *dir, const char *name, const struct rmain_file *f, int n);
 int rmain_like(const char *file, const char *dir, const char *name);   // how much it is called like them: 0 not, 5 the same
 int rmain_helper(const char *file);          // a setup, a sound configuration, a DOS extender: never the game

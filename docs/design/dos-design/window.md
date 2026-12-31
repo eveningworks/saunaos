@@ -84,8 +84,10 @@ describe; what they say of settings, helpers and categories holds.
   else. **Never merged on a guess**: a wrong merge hides programs, a wrong
   split only lists more -- a big folder of separate programs is a
   heading over them, closed when it is long. The person's word
-  is `mains=` in `retrolauncher.conf` (the page's ⋯ menu), and a program run
-  before outweighs the names.
+  is `mains=` in `retrolauncher.conf` (the page's ⋯ menu), a program run
+  before outweighs a name that is only like the folder's, and the only one
+  with settings somebody chose outweighs both (`w16_prefs_chosen()`: not what
+  a DOS window keeps by itself, as fullscreen).
 - **The page** (`retrolauncher/page.c`): one container widget in a
   `uui_scrollview`. It is given texts, rows and the launcher's own controls
   and places them; it knows nothing of programs. A band with the picture,

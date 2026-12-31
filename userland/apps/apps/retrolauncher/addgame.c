@@ -111,7 +111,7 @@ static int find_root(void) {
     for (int i = 0; i < g_nfiles; i++) {
         const char *p = g_files[i].path;
         if (dir_len(p) != n || strncmp(p, g_root, n) || !retro_is_program(leaf(p))) continue;
-        g_progs[g_nprogs] = (struct rmain_file){ leaf(p), g_files[i].size, 0 };
+        g_progs[g_nprogs] = (struct rmain_file){ leaf(p), g_files[i].size, 0, 0 };
         g_prog_names[g_nprogs++] = leaf(p);
     }
     return g_nprogs;

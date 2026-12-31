@@ -8,6 +8,7 @@ libraries have them:
     beginning, by its initials (CM.BAT in CHMIND); an .EXE before a .COM before a .BAT, then the larger
   - setups, sound configurations and DOS extenders never are, while there is anything else
   - without an exact likeness, the only program ever run is the game
+  - the only program somebody gave settings is the game, over a likeness and a run; two of them decide nothing
   - a folder of separate programs stays separate: many of them, or none named like it -- unless the folder was
     given a name and holds a handful; and samples called TEST01, TEST02... are no helpers
 
@@ -35,7 +36,7 @@ DRIVER = r"""
 #include <stdlib.h>
 #include <string.h>
 
-// "dir|name|FILE:size[:ran]|..." a line; the main one's file name out, or "-".
+// "dir|name|FILE:size[:ran][:own]|..." a line; the main one's file name out, or "-".
 int main(void) {
     static char in[8192];
     while (fgets(in, sizeof in, stdin)) {
@@ -47,7 +48,8 @@ int main(void) {
             f[n].file = strsep(&e, ":");
             char *size = strsep(&e, ":");
             f[n].size = size ? atoll(size) : 0;
-            f[n++].ran = e != 0;
+            f[n].own = e && strstr(e, "own");
+            f[n++].ran = e && strstr(e, "ran");
         }
         int k = rmain_pick(dir, name, f, n);
         printf("%s\n", k < 0 ? "-" : f[k].file);
@@ -74,6 +76,13 @@ CASES = [
     ("/g/ufo|X-COM|CDSPEED.EXE:9|INTRO.EXE:90|RUNXCOM.BAT:1:ran|XCOMUTIL.EXE:9", "RUNXCOM.BAT"),
     ("/g/ufo|X-COM|CDSPEED.EXE:9|INTRO.EXE:90|RUNXCOM.BAT:1|XCOMUTIL.EXE:9", "XCOMUTIL.EXE"),
     ("/g/SQ4|Space Quest IV|INTRO.EXE:90:ran|SQ4.BAT:1", "SQ4.BAT"),                       # an exact one stands
+    # The only one with settings of its own: over an exact likeness, over a run; not a setup, not one of two.
+    ("/g/S2|Screamer 2|S2.BAT:1:ran|S2_3DFX.EXE:900:own|SETUP.EXE:9|START65L.EXE:950:ran", "S2_3DFX.EXE"),
+    ("/g/DESCENT2|Descent II|D2.BAT:1|DESCENT2.EXE:950:ran|SETUP.EXE:9|d2_3dfx.exe:900:ran:own", "d2_3dfx.exe"),
+    ("/g/CNC|Command & Conquer|C&C.COM:1:own|C&C.EXE:7|READ_ME.EXE:90:ran|SETUP.EXE:9", "C&C.COM"),
+    ("/g/TYRIAN||SETUP.EXE:9:own|TYRIAN.EXE:90", "TYRIAN.EXE"),
+    ("/g/COMANCHE||COMANCHE.EXE:90:own|C1.EXE:9:own", "COMANCHE.EXE"),
+    ("/g/GAMES||GAME.EXE:9|PONG.EXE:9:own|TETRIS.EXE:9", "-"),                               # merges nothing by itself
     # Given a name, a handful of programs: the largest.
     ("/g/SANXION2|Sanxion AdLib 2|MAYHEM.COM:9|SXN-AMD2.EXE:90", "SXN-AMD2.EXE"),
     # Separate programs.
@@ -97,7 +106,10 @@ CONTROLS = [
     ("initials are no likeness", "    return *s ? 0 : 3;", "    return 0;"),
     ("a .COM is as good as an .EXE", '!strcasecmp(e, ".com") ? 2', '!strcasecmp(e, ".com") ? 3'),
     ("the only one run does not count", "    if (nran == 1) return ran;", "    if (0) return ran;"),
-    ("...and counts over an exact likeness", "    if (bs == 5) return best;\n", ""),
+    ("...and counts over an exact likeness", "    if (bs == 5) return nown == 1 ? own : best;\n", ""),
+    ("settings do not count over an exact likeness", "return nown == 1 ? own : best;", "return best;"),
+    ("settings do not count over a run", "    if (nown == 1) return own;\n", ""),
+    ("one of two with settings is the game", "return nown == 1 ? own : best;", "return nown ? own : best;"),
     ("any folder without a likeness is one game", "    if (bs <= 0 && !(name[0] && games <= NAMED_MAX)) return -1;\n", ""),
     ("a collection may be one game", " || games > ONE_MAX) return -1;", ") return -1;"),
     ("GAMES is a game's name", "called_many(dir) || ", ""),

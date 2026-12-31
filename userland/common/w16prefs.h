@@ -193,6 +193,8 @@ enum w16_prog_key {
 };
 #define W16_EFFECT_BIT W16K_EFFECT
 #define W16_EFFECT_MASK (((1ull << UCRT_PREF_KEY_COUNT) - 1) << W16_EFFECT_BIT)
+// What a DOS window writes of its own accord as it runs: no sign that anybody set the program up.
+#define W16_KEPT_MASK (1ull << W16K_DOS_FULLSCREEN | 1ull << W16K_DOS_LOCK | 1ull << W16K_DOS_STEADY)
 
 // The keys a program's own file may override, and the whole defaults table.
 extern const struct uprefs w16_prefs_defaults;
@@ -256,6 +258,8 @@ void w16_prefs_load(struct w16_prefs *p, const char *exe);
 
 // Which of the per-program keys `exe`'s own file sets, as a bit each.
 uint64_t w16_prefs_overridden(const char *exe);
+// ...and those of them somebody chose, without what its DOS window keeps by itself.
+uint64_t w16_prefs_chosen(const char *exe);
 
 // Writes `exe`'s overrides file: the keys in `mask` from `p`, nothing else
 // (an empty mask removes it). 0, or -1 when it could not be written.
