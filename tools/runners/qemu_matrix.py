@@ -90,21 +90,24 @@ def run_suite(tag, suite, virtio, timeout, run=1):
     os.makedirs(work, exist_ok=True)
     # Sparse, always: disk.img is ~4 MB of data in a 9 GB sparse file, and
     # a hole-filling copy costs the 9 GB (CLAUDE.md).
-    copy_disk("disk.img", f"{work}/disk.img")
+    # EACH VERSION'S OWN, by name: two of these at once, one a version, wrote
+    # one disk under each other and read as failures of the OS.
+    ver = tag.split(":")[-1]
+    copy_disk("disk.img", f"{work}/disk-{ver}.img")
     script, prefix, verdicts = SUITES[suite]
-    args = ["python3", "-u"] + script + ["--disk", f"{work}/disk.img"]
+    args = ["python3", "-u"] + script + ["--disk", f"{work}/disk-{ver}.img"]
     if suite == "ktest":
         # The suite's own deadline is the matrix's, less the container's
         # start: ktest_run's 120 s default is the CURRENT QEMU's, and an
         # older one under TCG ran out of it mid-suite, still progressing.
-        args += ["--qemu-log", f"{work}/qemu.log", "--timeout", f"{max(timeout - 30, 60):.0f}"]
+        args += ["--qemu-log", f"{work}/qemu-{ver}.log", "--timeout", f"{max(timeout - 30, 60):.0f}"]
         if virtio:
-            copy_disk("disk.img", f"{work}/virtio.img")
-            args += ["--virtio-disk", f"{work}/virtio.img"]
+            copy_disk("disk.img", f"{work}/virtio-{ver}.img")
+            args += ["--virtio-disk", f"{work}/virtio-{ver}.img"]
     else:
         # The guest's own record, which survives an emulator that hangs.
-        args += ["--serial-log", f"{work}/serial-{tag.split(':')[-1]}-{run}.log"]
-    name = f"saunaos-matrix-{os.getpid()}-{tag.split(':')[-1]}-{run}"
+        args += ["--serial-log", f"{work}/serial-{ver}-{run}.log"]
+    name = f"saunaos-matrix-{os.getpid()}-{ver}-{run}"
     cmd = ["docker", "run", "--rm", "--name", name,
            "--user", f"{os.getuid()}:{os.getgid()}",
            "-v", f"{os.getcwd()}:/saunaos", tag] + args
@@ -120,7 +123,7 @@ def run_suite(tag, suite, virtio, timeout, run=1):
     out = r.stdout + r.stderr
     # Named by SUITE too: a usertest run after a ktest run overwrote the
     # very log that said which KTEST failed.
-    with open(f"{work}/out-{suite}-{tag.split(':')[-1]}-{run}.log", "w") as f:
+    with open(f"{work}/out-{suite}-{ver}-{run}.log", "w") as f:
         f.write(out)   # which tests failed, after the fact
     verdict = next((l for l in out.splitlines() if l.startswith(prefix)
                     and any(v in l for v in verdicts)), "")

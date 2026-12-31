@@ -93,7 +93,7 @@ the change, and re-run the boot smoke test.
 ## 1b. At a release: run the QEMU matrix
 
 `python3 tools/runners/qemu_matrix.py` -- the suite against QEMU 6.2, 7.2 and
-8.2 in Docker, ~15s per version once the images are cached. Run it
+8.2 in Docker, a minute or two per version once the images are cached. Run it
 BEFORE cutting the tag, alongside `preflight.sh`.
 
 Beside it, `python3 tools/tests/sweep/native_corpus_test.py --kvm

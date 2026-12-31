@@ -430,7 +430,7 @@ ambiguous between the matrix and GitHub:
 
 | Phrasing | Means |
 |---|---|
-| "run the matrix" / "check the old QEMUs" | `tools/runners/qemu_matrix.py` -- LOCAL, Docker, ~15s per version. Answers "does this depend on the host's QEMU?" |
+| "run the matrix" / "check the old QEMUs" | `tools/runners/qemu_matrix.py` -- LOCAL, Docker, a minute or two per version. Answers "does this depend on the host's QEMU?" |
 | "run CI" / "kick off Actions" | `gh workflow run build.yml`. REMOTE, ~90s. Answers "does it build from a clean clone on someone else's machine?" |
 | "run preflight" / "verify" / "run the tests" | `bash tools/runners/preflight.sh` -- the ordinary per-change gate |
 

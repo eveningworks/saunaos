@@ -75,7 +75,6 @@ it has exonerated one this session and convicted another.
 - [ ] **THE ASUS'S UE300 WENT SILENT WITH ITS LINK STILL UP: an address, `ifconfig` healthy, and not one packet through.** -- details in bugs-details.md
 - [ ] **A REMOTE SHELL LINE LOST 12 BYTES ON THE ASUS AT `syscall_irq=on`, ONCE.** -- details in bugs-details.md
 - [ ] **w16: DK'S TIEDE DID NOT QUIT FROM THE CONTROL MENU, ONCE, ON THE ASUS AT 1615174c** (2026-11-01, boot 864) -- details in bugs-details.md
-- [ ] **`update` OVER A TELNET SESSION HUNG AFTER FETCHING THE NOTES, IN `block(tty)`, FOR OVER TEN MINUTES.** -- details in bugs-details.md
 - [ ] **A DESKTOP CUBE CAPTURE SHOWED THE SAVER'S OWN "Cube" TASKBAR BUTTON** -- details in bugs-details.md
 - [ ] **SHAPES' SPINNING TEAPOT TORE IN THE README'S `apps.png` (0e41efb6): the handle, the body's right edge and the spout jump sideways at the same heights, two frames of the spin in one picture.** -- details in bugs-details.md
 - [ ] **TASK MANAGER READ `(Not Responding)` WHILE DRAWING AND ANSWERING CLICKS** (bare-metal laptop, 2026-09-02, once; NOT reproduced; the WM's log line had rolled out of the klog ring) -- details in bugs-details.md
