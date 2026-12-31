@@ -42,6 +42,8 @@
 #include "usb.h"          // usb_diag_reset_port() -- kernel.usb.reset
 #include "intel_display.h" // intel_display_pipe_cycle()/_link_retrain() -- kernel.intel_cycle
 #include "nvidia_readout.h" // kernel.nvidia_read
+#include "screen.h"         // screen_set_mode_at()
+#include "nvidia_display.h"
 #include "nvidia_mode.h"    // kernel.nvidia_mode
 #include "crashtest.h"     // crash_trigger() -- kernel.crash
 #include "panic_store.h"   // panic_store_clear() -- kernel.panic_record
@@ -1008,18 +1010,34 @@ static const struct setting nvidia_read_setting = {
 
 // ---- kernel.nvidia_mode -----------------------------------------------
 //
-// Write-only: sets a mode on an NVIDIA card (nvidia_mode.h), or logs what
-// setting it would send (`plan`, `plan400`). A restart is the way back.
+// Write-only: sets the mode on an NVIDIA card's screen again
+// (nvidia_mode.h), logs what setting it (`plan`) or 640x400 (`plan400`)
+// would send, or sets one size at one rate, which `resolution` cannot say.
+
+static const struct { const char *name; uint16_t w, h, hz; } NVIDIA_MODES[] = {
+    { "off", 0, 0, 0 }, { "plan", 0, 0, 0 }, { "plan400", 0, 0, 0 }, { "same", 0, 0, 0 },
+    { "640x400@70", 640, 400, 70 }, { "720x400@70", 720, 400, 70 }, { "640x480@60", 640, 480, 60 },
+    { "640x480@75", 640, 480, 75 }, { "1024x768@60", 1024, 768, 60 }, { "1024x768@70", 1024, 768, 70 },
+};
+#define NVIDIA_MODES_N ((int)(sizeof NVIDIA_MODES / sizeof NVIDIA_MODES[0]))
 
 static int nvidia_mode_choice(int index, char *out, uint32_t cap) {
-    static const char *const names[] = { "off", "plan", "plan400", "same", "640x400" };
-    if (index < 0 || index > 4) return 0;
-    k_strlcpy(out, names[index], cap);
+    if (index < 0 || index >= NVIDIA_MODES_N) return 0;
+    k_strlcpy(out, NVIDIA_MODES[index].name, cap);
     return 1;
+}
+
+static const char *nvidia_mode_unavailable(void) {
+    return nvidia_display_modes() ? 0 : "No NVIDIA card whose mode can be changed drives this screen.";
 }
 
 static int nvidia_mode_apply(const char *value) {
     if (k_strcmp(value, "off") == 0) return SETTING_SAVED;
+    if (!nvidia_display_modes()) return SETTING_INVALID;
+    for (int i = 0; i < NVIDIA_MODES_N; i++)
+        if (NVIDIA_MODES[i].w && k_strcmp(value, NVIDIA_MODES[i].name) == 0)
+            return screen_set_mode_at(NVIDIA_MODES[i].w, NVIDIA_MODES[i].h, NVIDIA_MODES[i].hz) ? SETTING_SAVED
+                                                                                               : SETTING_INVALID;
     return nvidia_mode_run(value) ? SETTING_SAVED : SETTING_INVALID;
 }
 
@@ -1033,7 +1051,7 @@ static const struct setting nvidia_mode_setting = {
     .choice = nvidia_mode_choice,
     .get = nvidia_read_get,
     .apply = nvidia_mode_apply,
-    .unavailable = nvidia_read_unavailable,
+    .unavailable = nvidia_mode_unavailable,
 };
 
 // ---- kernel.crash ----------------------------------------------------

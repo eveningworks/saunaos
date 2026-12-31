@@ -232,32 +232,6 @@ link can stay up, a new mode is the transcoder's timing and M/N alone.
 "Intel modesetting: external outputs on DDI B-D" in the Hardware section is
 the general form of this.
 
-### CRT: mode changes on the GTX 970 (GM204) through its core display channel, nouveau's way -- instead of the two above, or after them
-
-Picked 2026-12-30 as the way to try first; the steps are
-`docs/design/nvidia-modeset-design.md`.
-
-nouveau sets modes on a GM20x without NVIDIA's signed firmware, which only its
-2D and 3D engines need. Its files are MIT, so they may be adapted. The video
-BIOS is no shortcut: Linux's uvesafb found that many NVIDIA ones ignore the
-refresh rate asked for.
-
-Read on the card (`nvidia_readout.c`, 2026-12-30): head 0 drives SOR 1 as
-DisplayPort, two lanes at 1.62 Gb/s, into a VGA adapter on AUX 1. That link
-carries about 108 MHz of 24-bit pixels, more than the monitor takes, so a mode
-change leaves the link alone and sets only the head's timing and clock: proven
-2026-12-30, when 640x400 at 70 Hz was set by hand and the CRT showed it. Left:
-the display driver. The AUX pins are powered down by the firmware and have to be
-switched on around a request.
-
-### CRT: the standard VGA and VESA timings at 70-75 Hz, offered only inside the limits the monitor reports
-
-`edid.c`'s table has 60 Hz timings alone, which flicker on a CRT. To add:
-640x350, 640x400 and 720x400 at 70 Hz (VGA's own), and 640x480, 800x600 and
-1024x768 at 70-75 Hz (VESA DMT). An old monitor can be harmed by a signal past
-its limits: a timing is offered only within the EDID's range limits, or, for a
-monitor that reports none, from a list the person chose.
-
 ### CRT: a full-screen DOS or Windows 3.x game shown in its own video mode, a new mode followed once it has settled
 
 | The game's mode | The CRT's |

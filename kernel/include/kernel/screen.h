@@ -11,6 +11,11 @@
 // set_mode contract). Returns 1 on success, 1 for the current mode.
 int screen_set_mode(uint32_t w, uint32_t h);
 
+// The same for a size and refresh the list does not name (a DOS game's
+// 640x400 at 70 Hz): the driver alone decides, `hz` 0 leaving the rate to
+// it. Always sets, the current size too.
+int screen_set_mode_at(uint32_t w, uint32_t h, uint32_t hz);
+
 // Is `w`x`h` in the active driver's mode list?
 int screen_mode_listed(uint32_t w, uint32_t h);
 

@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 47 | 89 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 11 |
 | [Storage](#storage) | 98 | 88 |
-| [The GUI](#the-gui) | 279 | 476 |
+| [The GUI](#the-gui) | 277 | 478 |
 | [Hardware](#hardware) | 132 | 212 |
 | [Tooling and docs](#tooling-and-docs) | 60 | 114 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **720** | **1218** |
+| **Total** | **718** | **1220** |
 <!-- END at-a-glance -->
 
 
@@ -918,18 +918,18 @@ The desktop is in ring 3 already. These are what it still lacks.
 *1 done -- [roadmap-done.md](roadmap-done.md#w16-dos-and-retro-launcher-on-linux)*
 
 ### A retro games PC on a CRT
-**Status (2026-12-30; `crt:`):** last shipped: 640x400 at 70 Hz on the CRT from the GTX 970, by hand (`kernel.nvidia_mode`, step 4 of `docs/design/nvidia-modeset-design.md`). Next: step 5, the display driver a game can ask for a mode.
+**Status (2026-12-31; `crt:`):** last shipped: a display driver for the GTX 970 (`nvidia_display.c`): real modes from Settings, each at a rate the CRT holds. Next, picked: a Refresh rate row in Settings, then a full-screen game in its own mode with an Automatic/Always/Never row in Retro Launcher's Options.
 
 **Needs:** the i7-6700 PC and a 15" CRT (1024x768 at most). A PC that starts in Retro Launcher and shows each DOS game in the game's own video mode. The screen modes come first: they are what may turn out not to work.
 
 - [ ] CRT: the i7-6700's own graphics (Skylake) in the Intel driver, with 640x400 at 70 Hz as a first test picture
 - [ ] CRT: mode changes on the motherboard's VGA port -- probably DisplayPort to a converter chip, where gen9 only sets HDMI and DVI
-- [ ] CRT: mode changes on the GTX 970 (GM204) through its core display channel, nouveau's way -- instead of the two above, or after them
-- [ ] CRT: the standard VGA and VESA timings at 70-75 Hz, offered only inside the limits the monitor reports
 - [ ] CRT: a full-screen DOS or Windows 3.x game shown in its own video mode, a new mode followed once it has settled
 - [ ] CRT: the emulated VGA's retrace follows the monitor's, so each of a game's pictures is shown exactly once
 - [ ] Retro Launcher full screen: big pictures, all of it from the keyboard, a pointer only once a mouse moves -- mockups first
 - [ ] A "SaunaOS Retro" boot entry: signs in and opens Retro Launcher full screen, with ways to the desktop and to turn off
+
+*2 done -- [roadmap-done.md](roadmap-done.md#a-retro-games-pc-on-a-crt)*
 
 
 ## Hardware

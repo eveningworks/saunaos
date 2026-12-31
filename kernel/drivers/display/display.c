@@ -118,6 +118,8 @@ static void read_edid(const struct display_driver *d) {
     display_log_edid(&g_edid);
 }
 
+void display_reread_edid(void) { if (g_active) read_edid(g_active); }
+
 // THE CARD THE ACTIVE DRIVER DRIVES, marked as its own on the bus: the
 // one whose memory BAR holds the framebuffer, Linux's efifb rule, or --
 // the framebuffer being ordinary RAM -- the one the driver names.
@@ -367,6 +369,13 @@ void display_mode_at(int index, struct display_mode *out) {
 int display_set_mode(const struct display_mode *mode) {
     if (!display_has(DISPLAY_CAP_MODESET) || !mode) return 0;
     return g_active->set_mode(mode);
+}
+
+uint32_t display_refresh_mhz(void) {
+    if (!g_active) return 0;
+    if (g_active->refresh_mhz) return g_active->refresh_mhz();
+    // A panel's own, which a scaled mode runs at too.
+    return g_have_edid && g_edid.timing_count ? edid_refresh_mhz(&g_edid.timing[0]) : 0;
 }
 
 int display_backlight_get(void) {

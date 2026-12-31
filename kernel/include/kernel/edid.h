@@ -75,6 +75,10 @@ uint32_t edid_refresh_mhz(const struct edid_timing *t);
 // no timing for. Pure, like the parser.
 int edid_dmt_timing(uint16_t w, uint16_t h, uint8_t hz, struct edid_timing *out);
 
+// The table's row `index`: what it is (`m`, or NULL) and its timing. 0 past
+// the end. A size's rates come in ascending order.
+int edid_dmt_at(int index, struct edid_mode *m, struct edid_timing *out);
+
 // Totals, for comparing against a CRTC: active + blank.
 static inline uint32_t edid_htotal(const struct edid_timing *t) { return (uint32_t)t->hactive + t->hblank; }
 static inline uint32_t edid_vtotal(const struct edid_timing *t) { return (uint32_t)t->vactive + t->vblank; }

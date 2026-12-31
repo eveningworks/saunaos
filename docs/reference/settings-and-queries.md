@@ -77,10 +77,10 @@ DisplayPort adapter's DPCD and the monitor's EDID with its sync limits;
 in `/var/tmp/nvidia-vbios.rom`. None of them touches the picture.
 
 `kernel.nvidia_mode` does: `same` sets the mode on screen again through the
-card's own command channel, `640x400` sets 640x400 at 70 Hz, and `plan` and
-`plan400` log what those would send without sending it. Only on the card and
-output it was written for, only inside the monitor's limits, and only a restart
-brings the first picture back (`docs/design/nvidia-modeset-design.md`).
+card's own command channel, `640x400@70` and the like set one size at one
+rate, and `plan` and `plan400` log what `same` and 640x400 would send without
+sending it. Only with the `nvidia-display` driver, only inside the monitor's
+limits (`docs/design/nvidia-modeset-design.md`).
 
 `kernel.crash` is the destructive one: `config set kernel.crash gp-fault`
 panics the machine the named way -- Linux's sysrq `c` -- with the kinds

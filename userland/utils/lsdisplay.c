@@ -32,6 +32,9 @@ int main(int argc, char **argv) {
            (unsigned long long)d.width, (unsigned long long)d.height,
            (unsigned long long)d.bpp, (unsigned long long)d.pitch,
            (unsigned long long)d.scanouts, d.scanouts == 1 ? "" : "s");
+    if (d.now_mhz)
+        printf("Refresh:       %llu.%02llu Hz\n", (unsigned long long)(d.now_mhz / 1000),
+               (unsigned long long)((d.now_mhz % 1000) / 10));
     // DISPLAY_CAP_* bit order, kernel/display.h.
     printf("Capabilities:  flush%s cursor%s fill%s copy%s modeset%s backlight%s flip%s scaling%s\n",
            yn(d.caps, 1 << 0), yn(d.caps, 1 << 1), yn(d.caps, 1 << 2), yn(d.caps, 1 << 3),

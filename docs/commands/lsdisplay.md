@@ -12,7 +12,7 @@
 
 The screen and the monitor on it, over `QUERY_DISPLAY`: which display
 driver claimed the hardware, the mode it is showing (size, depth, pitch,
-how many scanouts a flip has), its capability bits, and -- when the
+how many scanouts a flip has) and its refresh rate, its capability bits, and -- when the
 driver read an EDID -- what the monitor said about itself: its PNP
 vendor letters, its name, whether its input is digital, and its native
 timing with the refresh rate and pixel clock the EDID encodes.

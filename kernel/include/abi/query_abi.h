@@ -2172,6 +2172,7 @@ struct query_acpi_table {
 #define QUERY_DISPLAY_F_EDID    (1u << 0) // the monitor answered a parseable EDID
 #define QUERY_DISPLAY_F_DIGITAL (1u << 1) // its input is digital
 #define QUERY_DISPLAY_F_OFF     (1u << 2) // the screen is off for now (SYS_DISPLAY_POWER)
+#define QUERY_DISPLAY_F_NOT_KEPT (1u << 3) // a mode set here is not back at the next boot
 // The one caps bit ring 3 decides on: the driver can set a mode after
 // boot (kernel/display.h's DISPLAY_CAP_MODESET, asserted equal there).
 #define QUERY_DISPLAY_CAP_MODESET (1u << 4)
@@ -2190,6 +2191,7 @@ struct query_display {
     char     driver[QUERY_DISPLAY_NAME_MAX]; // "intel-display"
     char     panel[QUERY_DISPLAY_NAME_MAX];  // the EDID monitor name, or ""
     char     vendor[4];                      // the PNP id's three letters
+    uint64_t now_mhz;          // the refresh of the mode on screen, in millihertz; 0 unknown
 };
 
 struct query_cpu {

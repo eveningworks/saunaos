@@ -53,6 +53,7 @@ struct ubootmode {
     // ignores GRUB's; a machine whose GRUB cannot keep a variable (no
     // grubenv, a live boot) cannot be told. `why_not` says which.
     int  usable;
+    int  live;                  // the display can also change size without a restart
     const char *why_not;
 };
 

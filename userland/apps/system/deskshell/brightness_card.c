@@ -35,10 +35,10 @@ static void reload_display(void) {
     g_sub[0] = 0;
     if (sys_query_record(QUERY_DISPLAY, 0, &d, sizeof d) >= (int)sizeof d) {
         if (d.panel[0]) k_strlcpy(g_title, d.panel, sizeof g_title);
-        if (d.refresh_mhz)
+        if (d.now_mhz)
             k_snprintf(g_sub, sizeof g_sub, "%llu x %llu, %llu Hz",
                        (unsigned long long)d.width, (unsigned long long)d.height,
-                       (unsigned long long)((d.refresh_mhz + 500) / 1000));
+                       (unsigned long long)((d.now_mhz + 500) / 1000));
         else
             k_snprintf(g_sub, sizeof g_sub, "%llu x %llu",
                        (unsigned long long)d.width, (unsigned long long)d.height);

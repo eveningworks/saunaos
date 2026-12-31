@@ -1044,6 +1044,11 @@ them by title.
 
 - [x] Linux stage 0: the shim -- SaunaOS's syscalls answered on Linux under the same objects; `w16` runs DOS and Win16 samples headless
 
+### A retro games PC on a CRT
+
+- [x] CRT: mode changes on the GTX 970 (GM204) through its core display channel, nouveau's way -- instead of the two above, or after them
+- [x] CRT: the standard VGA and VESA timings at 70-75 Hz, offered only inside the limits the monitor reports
+
 
 ## Hardware
 

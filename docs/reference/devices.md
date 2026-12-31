@@ -41,6 +41,7 @@ person has to keep true.
 | Driver | Claims | Notes |
 |---|---|---|
 | `intel-display` | Intel gen8/gen9 display engine | gen8: eDP modeset, EDID over AUX, cursor plane, page flip, backlight, panel fitter. Gen9 (Kaby Lake): HDMI modeset with real lower modes from the EDID, scaler modes, EDID over GMBUS, cursor plane, page flip. |
+| `nvidia-display` | NVIDIA GM20x (GTX 960/970/980), lit by its firmware through DisplayPort on SOR 1 | The firmware's picture, then real modes inside the monitor's limits, for a CRT; EDID over AUX. No cursor plane, no flip. Anything else about the card or its output is `vesafb`'s (`docs/design/nvidia-modeset-design.md`). |
 | `virtio-gpu` | virtio GPU | 2D modesetting; `-vga virtio`. |
 | `bochs` | QEMU stdvga (`1234:1111`) | Modesetting; page flip where three buffers of the mode fit its video memory. |
 | `vmsvga` | VMware SVGA II (`15AD:0405`) | Modesetting; honours `video=WxH`. |

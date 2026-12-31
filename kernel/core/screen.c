@@ -11,6 +11,7 @@
 #include "mouse.h"
 #include "win_surface.h"
 #include "win_role.h"
+#include "kmutex.h"
 #include "klog.h"
 #include "kfmt.h"
 
@@ -26,9 +27,25 @@ int screen_mode_listed(uint32_t w, uint32_t h) {
 
 int screen_set_mode(uint32_t w, uint32_t h) {
     if ((uint32_t)gfx_width() == w && (uint32_t)gfx_height() == h) return 1;
-    if (!display_has(DISPLAY_CAP_MODESET) || !screen_mode_listed(w, h)) return 0;
+    if (!screen_mode_listed(w, h)) return 0;
+    return screen_set_mode_at(w, h, 0);
+}
 
-    struct display_mode m = { .width = w, .height = h, .bpp = 32 };
+// One change at a time: each is many steps, and preemptible between them.
+static struct kmutex g_lock;
+static int set_mode_at(uint32_t w, uint32_t h, uint32_t hz);
+
+int screen_set_mode_at(uint32_t w, uint32_t h, uint32_t hz) {
+    kmutex_lock(&g_lock);
+    int ok = set_mode_at(w, h, hz);
+    kmutex_unlock(&g_lock);
+    return ok;
+}
+
+static int set_mode_at(uint32_t w, uint32_t h, uint32_t hz) {
+    if (!display_has(DISPLAY_CAP_MODESET) || hz > 255) return 0;
+
+    struct display_mode m = { .width = w, .height = h, .bpp = 32, .hz = (uint8_t)hz };
     // The holder and a lessee off the scanouts FIRST: the driver frees the
     // old ones, and this call is preemptible -- ring 3 runs in between.
     win_surface_remode_prepare();

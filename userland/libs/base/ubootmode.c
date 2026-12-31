@@ -50,7 +50,8 @@ int ubootmode_read(struct ubootmode *m) {
     ubootmenu_env_get(UBOOTMODE_TRIED, m->tried, sizeof m->tried);
 
     static struct ubootmenu menu;
-    if (d.caps & QUERY_DISPLAY_CAP_MODESET)
+    m->live = (d.caps & QUERY_DISPLAY_CAP_MODESET) != 0;
+    if (m->live && !(d.flags & QUERY_DISPLAY_F_NOT_KEPT))
         m->why_not = "this display sets its own size";
     else if (ubootmenu_read(&menu, 0) < 0)
         m->why_not = "there is no boot menu here to tell -- a live boot";

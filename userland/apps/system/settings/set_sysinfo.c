@@ -133,10 +133,10 @@ void sysinfo_load(void) {
     free(dev);
     struct query_display qd;
     if (sys_query_record(QUERY_DISPLAY, 0, &qd, sizeof qd) >= (int)sizeof qd && qd.width) {
-        if (qd.refresh_mhz)
+        if (qd.now_mhz)
             snprintf(v, sizeof v, "%s%s%llu x %llu at %llu Hz", qd.panel, qd.panel[0] ? ", " : "",
                      (unsigned long long)qd.width, (unsigned long long)qd.height,
-                     (unsigned long long)((qd.refresh_mhz + 500) / 1000));
+                     (unsigned long long)((qd.now_mhz + 500) / 1000));
         else
             snprintf(v, sizeof v, "%s%s%llu x %llu", qd.panel, qd.panel[0] ? ", " : "",
                      (unsigned long long)qd.width, (unsigned long long)qd.height);

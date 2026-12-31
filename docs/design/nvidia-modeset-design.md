@@ -2,8 +2,8 @@
 
 **Status: Partly built**
 
-Steps 1 to 4 are built: the card shows 640x400 at 70 Hz when asked by hand. The
-display driver (step 5) is planned.
+All five steps are built: `nvidia_display.c` drives the card and changes its
+mode on request. A game asking for a mode is the roadmap's next item.
 
 For the roadmap's "A retro games PC on a CRT": DOS games in their own video
 modes on the i7-6700 PC, whose CRT hangs off the GTX 970 through a DisplayPort
@@ -60,7 +60,29 @@ fallback is the Intel graphics.
    CRT showed the top left of the 800x600 desktop, whose framebuffer it still
    reads. The DisplayPort link was left alone and stayed up.
 5. **A display driver**: `set_mode` behind `display.h`, only modes inside the
-   monitor's limits, and `vesafb` when anything is not as expected.
+   monitor's limits, and `vesafb` when anything is not as expected. BUILT
+   2026-12-31 (`nvidia_display.c`): the probe reads alone, the monitor is asked
+   once the clock runs, and the modes come then. 800x600, 1024x768 and 640x480
+   from Settings, and the VGA sizes by `kernel.nvidia_mode`, all seen on the CRT.
+
+## What step 5 found
+
+- **The ring goes round.** The channel is started once and every change after
+  goes into the same page, back to its start by a jump: 19 changes in a row.
+- **1024x768 at 75 Hz blinks**: every other refresh comes out dark. A phone's
+  video shows it, the light changing at exactly half the refresh rate and in no
+  other mode. Either sync polarity does it; 70 Hz at that size does not, nor
+  75 Hz at 640x480. It is 60.0 kHz of the monitor's 61, so a timing from the
+  table keeps 5% below the line limit. The cause is NOT established: the
+  adapter, the monitor and the pixel clock (78.75 MHz) are all open.
+- **640x480 at 85 Hz came out taller than the glass**; at 60 and 75 it fits. A
+  CRT keeps a size setting per mode. 75 Hz is the most picked unasked.
+- **The adapter does not always answer in the 2 ms nouveau gives a request.**
+  About one read of the monitor in six failed on it; with a longer wait and the
+  request repeated, none of 60.
+- **The framebuffer is not the picture.** `screenshot --scanout` was right in
+  every mode, the blinking one too: only the glass, or a video of it, shows
+  what a CRT shows.
 
 ## What steps 3 and 4 found
 
@@ -106,9 +128,11 @@ On the i7-6700 PC's card (an ASUS Turbo GTX 970), started by UEFI:
 - **Never outside the monitor's limits** (`display_edid.max_hkhz` and its
   neighbours): checked in the function that sends the commands, not by its
   callers. A CRT can be harmed.
-- **A trial leaves no way back to the firmware's mode but a restart**, so one is
-  armed before it, and no trial is ever remembered across a boot.
-- **On demand, never at boot**, until step 5 has run on the machine for days.
+- **A failed change sends the mode before it again; past that only a restart
+  helps**, so a trial of anything new arms one first.
+- **On demand, never at boot** (`mode_not_kept` in `display.h`: a resolution
+  picked in Settings is not stored), until step 5 has run on the machine for
+  days.
 - **Every wait is bounded**, and the log says which stop was reached.
 
 ## The case against

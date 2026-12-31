@@ -69,6 +69,8 @@ struct display_surface {
 struct display_mode {
     uint32_t width, height;
     uint8_t  bpp;
+    uint8_t  hz;     // the refresh asked for; 0 = the driver's choice. A driver
+                     // with one refresh a size ignores it, and lists 0
 };
 
 // How a mode smaller than the panel is placed on it, when the display
@@ -133,6 +135,14 @@ struct display_driver {
     void (*mode_at)(int index, struct display_mode *out);
     int  (*set_mode)(const struct display_mode *mode);
 
+    // Set where only a restart brings back a mode the monitor will not
+    // show: a stored resolution is then never applied at boot, and a new
+    // one is not stored (display_config.c).
+    uint8_t mode_not_kept;
+    // Optional: the refresh on the screen now, in millihertz, 0 for unknown.
+    // Without it the EDID's preferred timing is believed.
+    uint32_t (*refresh_mhz)(void);
+
     // Required together when DISPLAY_CAP_BACKLIGHT. Levels are PERCENT,
     // 0..100; the driver owns the PWM duty behind them. set returns 1
     // when the hardware took it.
@@ -167,7 +177,9 @@ struct display_driver {
     // Optional, and NOT a capability: the monitor's EDID base block,
     // raw. Copies up to `cap` bytes into `out` and returns how many, 0
     // when there is none. display_probe() asks once after a claim and
-    // parses it (kernel/edid.h); a driver never parses its own.
+    // parses it (kernel/edid.h); a driver never parses its own. One that
+    // cannot ask before the clock runs fills this in later and calls
+    // display_reread_edid().
     int  (*read_edid)(uint8_t *out, int cap);
 
     // Required when DISPLAY_CAP_SCALING: re-place the CURRENT mode on
@@ -215,6 +227,7 @@ int  display_copy_rect(int sx, int sy, int dx, int dy, int w, int h);
 int  display_mode_count(void);
 void display_mode_at(int index, struct display_mode *out);
 int  display_set_mode(const struct display_mode *mode);
+uint32_t display_refresh_mhz(void);   // the mode on screen's; 0 when not known
 // Backlight, in percent. get returns -1 and set returns 0 without
 // DISPLAY_CAP_BACKLIGHT.
 int  display_backlight_get(void);
@@ -294,10 +307,12 @@ int display_mode_candidate(int index, int *out_w, int *out_h);
 int display_ladder_mode(int index, int *out_w, int *out_h);
 
 // What the monitor said about itself, parsed, or NULL when the active
-// driver read none. Read at probe, never re-read: a hotplug is a later
-// milestone. The preferred timing is timing[0].
+// driver read none. Read at probe, or once by a driver that had to wait
+// for the clock (display_reread_edid()): a hotplug is a later milestone.
+// The preferred timing is timing[0].
 struct display_edid;
 const struct display_edid *display_edid(void);
+void display_reread_edid(void);
 // One parsed EDID in the log: its modes, timings and sync limits.
 void display_log_edid(const struct display_edid *e);
 

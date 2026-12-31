@@ -1,11 +1,12 @@
-// Setting a mode on an NVIDIA GM20x: steps 3 and 4 of
-// docs/design/nvidia-modeset-design.md, which says how the card changes
-// one. Run by hand (`kernel.nvidia_mode`), never at boot.
+// Setting a mode on an NVIDIA GM20x, for its display driver
+// (nvidia_display.c); docs/design/nvidia-modeset-design.md says how the
+// card changes one. Never at boot.
 //
-// The core channel is TAKEN OVER FROM A RUNNING PICTURE, where nouveau
-// resets the display engine first: the head keeps scanning while the
-// channel under it is given our memory, and the DisplayPort link, which
-// nothing here can train, stays up.
+// The core channel is TAKEN OVER FROM A RUNNING PICTURE at the first
+// change, where nouveau resets the display engine first: the head keeps
+// scanning while the channel under it is given our memory, and the
+// DisplayPort link, which nothing here can train, stays up. From then on
+// the channel is ours and every change goes into the same ring.
 //
 // The sequence and the register fields are nouveau's (gf119.c, nv50.c,
 // ramht.c, usergf119.c, dispnv50/head907d.c; MIT, Red Hat Inc.; LICENSE,
@@ -13,10 +14,10 @@
 //
 // THE INVARIANTS:
 //   - no timing is sent that the monitor's own limits do not hold, asked
-//     of it in the same call (timing_allowed(), in the one sender);
-//   - every wait is bounded, and a failure says which stop it reached.
-//     There is no way back to the firmware's mode but a restart, which is
-//     the CALLER's to have arranged first.
+//     of it in the same call (set(), the one sender);
+//   - every wait is bounded, and a failure says which stop it reached,
+//     then sends the mode that was there. If that fails too, only a
+//     restart brings a picture back.
 #include "nvidia_internal.h"
 #include "nvidia_mode.h"
 #include "nvidia_readout.h"
@@ -27,7 +28,7 @@
 #include "string.h"
 #include "ktest.h"
 
-// driver-none: beside vesafb, which drives the card until this is a driver
+// driver-none: nvidia_display.c is the driver
 
 #define rd nv_rd
 #define wr nv_wr
@@ -46,6 +47,8 @@
 #define VRAM_DMAOBJ 0x01000u
 #define VRAM_PUSH   0x10000u
 #define VRAM_LIMIT  0x0FFFFFFFu         // what the DMA object may show: BAR1's 256 MiB
+#define PUSH_BYTES  0x1000u             // the ring: the one page the channel is told of
+#define PUSH_JUMP   0x20000000u         // a command: go on at offset 0
 #define HANDLE      0xF0000001u
 #define HASH_BITS   9
 
@@ -99,6 +102,52 @@ int nvidia_mode_allowed(const struct edid_timing *t, const struct display_edid *
            hhz <= e->max_hkhz * 1000u && vmhz >= e->min_vhz * 1000u && vmhz <= e->max_vhz * 1000u;
 }
 
+// The link as the firmware trained it: what one lane carries, and how many.
+static void link_of(uint32_t *kbps, uint32_t *lanes) {
+    uint32_t on = rd(SOR_REG(0x61c10c) + 0x80) >> 16 & 0xF;   // link B's
+    *lanes = on == 0xF ? 4 : on == 3 ? 2 : 1;
+    *kbps = (rd(SOR_REG(0x612300)) >> 18 & 0x1F) * 27000;
+}
+
+// Short of the monitor's own limit, for a timing out of the table: 1024x768 at
+// 75 Hz is 60.0 kHz of the Compaq S510's 61, and every other refresh of it
+// came out dark (2026-12-31, either sync polarity; 70 Hz did not, nor 75 Hz
+// at 640x480). Why is not established.
+#define LINE_MARGIN_PCT 5
+// The fastest rate picked when none is asked for: past it a CRT gains nothing
+// for the eye, and 640x480 at 85 Hz came out taller than the S510's glass.
+#define PICK_HZ 75
+
+static int has_margin(const struct edid_timing *t, const struct display_edid *e) {
+    return t->pixel_khz * 1000 / edid_htotal(t) <= e->max_hkhz * 10u * (100 - LINE_MARGIN_PCT);
+}
+
+int nvidia_mode_pick(uint32_t w, uint32_t h, uint32_t hz, const struct display_edid *e, uint32_t link_kbps,
+                     uint32_t lanes, struct edid_timing *out) {
+    // The monitor's own first timing, in its own numbers: the firmware's mode.
+    if (e && e->timing_count && e->timing[0].hactive == w && e->timing[0].vactive == h &&
+        (!hz || (edid_refresh_mhz(&e->timing[0]) + 500) / 1000 == hz) && nvidia_mode_allowed(&e->timing[0], e)) {
+        k_memcpy(out, &e->timing[0], sizeof *out);
+        return 1;
+    }
+    struct edid_mode m;
+    struct edid_timing t;
+    int found = 0;
+    for (int i = 0; edid_dmt_at(i, &m, &t); i++) {        // ascending: the last that fits is the fastest
+        if (m.w != w || m.h != h || (hz ? m.hz != hz : m.hz > PICK_HZ)) continue;
+        if (!nvidia_mode_allowed(&t, e) || !has_margin(&t, e) || !nvidia_mode_watermark(t.pixel_khz, link_kbps, lanes)) continue;
+        k_memcpy(out, &t, sizeof *out);
+        found = 1;
+    }
+    return found;
+}
+
+int nvidia_mode_find(uint32_t w, uint32_t h, uint32_t hz, struct edid_timing *out) {
+    uint32_t kbps, lanes;
+    link_of(&kbps, &lanes);
+    return kbps && nvidia_mode_pick(w, h, hz, nv_monitor(), kbps, lanes, out);
+}
+
 // --- the card's memory, through the BAR0 window ------------------------------
 
 static void vram_wr(uint32_t off, uint32_t v) { wr(0x700000 + off, v); }
@@ -132,12 +181,12 @@ static void method(uint32_t m, uint32_t v) {
 // The core methods that are a head's own state, but for the ones built
 // below: sent back as they are on the screen.
 static const uint16_t KEEP[] = {
-    0x408, 0x410, 0x424, 0x42c, 0x448, 0x44c, 0x454, 0x460, 0x46c, 0x470, 0x480, 0x494, 0x498, 0x4a0, 0x4b0,
+    0x408, 0x410, 0x424, 0x42c, 0x448, 0x44c, 0x454, 0x460, 0x470, 0x480, 0x494, 0x498, 0x4a0, 0x4b0,
     0x4d0, 0x4d4,
 };
 
-// A picture w x h of the framebuffer at offset 0, on `r`.
-static void build(const struct raster *r, uint32_t w, uint32_t h) {
+// A picture w x h of the framebuffer at offset 0, `pitch` bytes a line, on `r`.
+static void build(const struct raster *r, uint32_t w, uint32_t h, uint32_t pitch) {
     g_npush = 0;
     method(0x084, 0);                                    // no notifier
     method(0x200 + SOR * 0x20, rd(ARMED(0x200 + SOR * 0x20)));
@@ -150,6 +199,7 @@ static void build(const struct raster *r, uint32_t w, uint32_t h) {
     method(0x450, r->khz * 1000);
     method(0x458, r->khz * 1000);
     method(0x468, h << 16 | w);
+    method(0x46c, nvidia_mode_storage(pitch));
     method(0x474, HANDLE);
     method(0x45c, rd(ARMED(0x45c)) ? HANDLE : 0);        // the gamma table's memory, if it has one
     method(0x4b8, h << 16 | w);
@@ -183,9 +233,8 @@ static void stop_two(int dry, uint32_t khz, int clock) {
         put(dry, "pll p,n,m", VPLL + 0x04, p << 16 | n << 8 | m);
         put(dry, "pll fraction", VPLL + 0x10, f << 16);
     }
-    uint32_t dp = rd(SOR_REG(0x61c10c) + 0x80);          // link B's
-    uint32_t lanes = (dp >> 16 & 0xF) == 0xF ? 4 : (dp >> 16 & 0xF) == 3 ? 2 : 1;
-    uint32_t kbps = (rd(SOR_REG(0x612300)) >> 18 & 0x1F) * 27000;
+    uint32_t dp = rd(SOR_REG(0x61c10c) + 0x80), kbps, lanes;
+    link_of(&kbps, &lanes);
     put(dry, "link on", HEAD_REG(0x616600), (rd(HEAD_REG(0x616600)) & 0xBF00BFFEu) | (dp & 0x40FF4001u));
     for (int i = 0; i < 16; i++)
         if (rd(SOR_REG(0x61c040) + 4 * (uint32_t)i) != SEQUENCER[i])
@@ -290,51 +339,139 @@ static int take_channel(void) {
     return 1;
 }
 
+static int g_channel;           // the ring is ours and running
+static uint32_t g_ring;         // where the next command goes in it
+
+// Room for the commands before the ring's end, or back to its start.
+static int ring_room(void) {
+    if (g_ring + (uint32_t)(g_npush + 1) * 4 <= PUSH_BYTES) return 1;
+    vram_wr(VRAM_PUSH + g_ring, PUSH_JUMP);
+    wr(0x070000, 1);
+    if (!wait_for(0x070000, 2, 0, 2000)) return 0;
+    wr(0x640000, 0);
+    g_ring = 0;
+    return wait_for(0x640004, ~0u, 0, 2000);
+}
+
 static int send(uint32_t khz) {
     uint32_t window;
     int ok = 0;
-    if (!vram_open(&window)) klog_printf(KLOG_ERR "nvidia: the card's memory does not hold what is written\n");
-    else if (take_channel()) {
-        for (int i = 0; i < g_npush; i++) vram_wr(VRAM_PUSH + 4 * (uint32_t)i, g_push[i]);
-        wr(0x070000, 1);
-        if (wait_for(0x070000, 2, 0, 2000)) {
-            wr(0x640000, (uint32_t)g_npush * 4);
-            int stops = answer_stops(khz, (uint32_t)g_npush * 4);
-            if (stops >= 0) klog_printf("nvidia: %d commands taken, %d stop(s)\n", g_npush / 2, stops);
-            ok = stops >= 0;
+    if (!vram_open(&window)) {
+        klog_printf(KLOG_ERR "nvidia: the card's memory does not hold what is written\n");
+    } else {
+        if (!g_channel) {
+            g_ring = 0;
+            g_channel = take_channel();
         }
+        if (g_channel && ring_room()) {
+            for (int i = 0; i < g_npush; i++) vram_wr(VRAM_PUSH + g_ring + 4 * (uint32_t)i, g_push[i]);
+            wr(0x070000, 1);
+            if (wait_for(0x070000, 2, 0, 2000)) {
+                g_ring += (uint32_t)g_npush * 4;
+                wr(0x640000, g_ring);
+                int stops = answer_stops(khz, g_ring);
+                if (stops >= 0) klog_printf("nvidia: %d commands taken, %d stop(s)\n", g_npush / 2, stops);
+                ok = stops >= 0;
+            }
+        }
+        if (!ok) g_channel = 0;                           // started anew the next time
     }
     wr(0x001700, window);
     return ok;
 }
 
-// 640x400 at 70 Hz: what a VGA card sends for 320x200 (IBM's, not in DMT).
-static const struct edid_timing VGA_400 = {
-    .pixel_khz = 25175, .hactive = 640, .hblank = 160, .hsync_off = 16, .hsync_w = 96,
-    .vactive = 400, .vblank = 49, .vsync_off = 12, .vsync_w = 2, .vsync_pos = 1,
-};
+// --- what the driver calls -------------------------------------------------------
 
+static struct edid_timing g_now;   // on the screen; pixel_khz 0: not known
+static uint32_t g_now_pitch;
+
+uint32_t nvidia_mode_storage(uint32_t pitch) { return 0x01000000u | pitch; }
+
+int nvidia_mode_scans(uint32_t w, uint32_t h, uint32_t pitch) {
+    if (rd(ARMED(0x200 + SOR * 0x20)) == 0x901u && rd(ARMED(0x460)) == 0 && rd(ARMED(0x468)) == (h << 16 | w) &&
+        rd(ARMED(0x46c)) == nvidia_mode_storage(pitch))
+        return 1;
+    klog_printf("nvidia: not the picture this was written for (output %#x, offset %#x, size %#x, storage %#x)\n",
+                rd(ARMED(0x200 + SOR * 0x20)), rd(ARMED(0x460)), rd(ARMED(0x468)), rd(ARMED(0x46c)));
+    return 0;
+}
+
+static int shows_first_timing(const struct display_edid *e) {
+    return e->timing_count && rd(ARMED(0x414)) == raster_of(&e->timing[0]).total &&
+           rd(ARMED(0x450)) / 1000 == e->timing[0].pixel_khz;
+}
+
+uint32_t nvidia_mode_refresh_mhz(void) { return edid_refresh_mhz(&g_now); }
+
+int nvidia_mode_adopt(uint32_t pitch) {
+    if (!nv_monitor_choose(shows_first_timing)) return 0;
+    k_memcpy(&g_now, &nv_monitor()->timing[0], sizeof g_now);
+    g_now_pitch = pitch;
+    return 1;
+}
+
+static int send_timing(const struct edid_timing *t, uint32_t pitch) {
+    struct raster r = raster_of(t);
+    build(&r, t->hactive, t->vactive, pitch);
+    return send(r.khz);
+}
+
+// `t` NULL: the timing for w x h at hz.
+static int set(const struct edid_timing *t, uint32_t w, uint32_t h, uint32_t hz, uint32_t pitch) {
+    struct edid_timing found;
+    if (!g_now.pixel_khz || pitch & 0xFF) return 0;
+    if (!nv_monitor_ask()) {
+        klog_printf(KLOG_ERR "nvidia: the monitor does not answer with its limits -- %ux%u not sent\n", w, h);
+        return 0;
+    }
+    if (!t && nvidia_mode_find(w, h, hz, &found)) t = &found;
+    if (!t || !nvidia_mode_allowed(t, nv_monitor())) {
+        klog_printf(KLOG_ERR "nvidia: %ux%u is outside the monitor's limits -- not sent\n", w, h);
+        return 0;
+    }
+    if (send_timing(t, pitch)) {
+        k_memcpy(&g_now, t, sizeof g_now);
+        g_now_pitch = pitch;
+        return 1;
+    }
+    // Asked again: the monitor that gave these limits may not be the one the
+    // old mode was for.
+    int back = nvidia_mode_allowed(&g_now, nv_monitor()) && send_timing(&g_now, g_now_pitch);
+    klog_printf(KLOG_ERR "nvidia: %ux%u failed; the mode before it %s\n", w, h,
+                back ? "is back" : "did NOT come back -- restart the machine");
+    return 0;
+}
+
+int nvidia_mode_set(uint32_t w, uint32_t h, uint32_t hz, uint32_t pitch) {
+    nv_lock();
+    int ok = set(0, w, h, hz, pitch);
+    nv_unlock();
+    return ok;
+}
+
+static int run(const char *what);
 int nvidia_mode_run(const char *what) {
-    int dry = k_strcmp(what, "plan") == 0 || k_strcmp(what, "plan400") == 0;
-    int vga = k_strcmp(what, "640x400") == 0 || k_strcmp(what, "plan400") == 0;
-    if (!nv_attach() || !nvidia_readout_monitor()) return 0;
-    const struct display_edid *e = nv_monitor();
-    // The mode on screen must be the monitor's own first timing: the one
-    // case measured, and what "the same again" sends.
-    if (!e || !e->timing_count) return 0;
-    const struct edid_timing *t = vga ? &VGA_400 : &e->timing[0];
-    struct raster r = raster_of(t), first = raster_of(&e->timing[0]);
-    if (rd(ARMED(0x414)) != first.total || rd(ARMED(0x200 + SOR * 0x20)) != 0x901u) {
-        klog_printf("nvidia: not the picture this was written for (total %#x, output %#x)\n", rd(ARMED(0x414)),
-                    rd(ARMED(0x200 + SOR * 0x20)));
-        return 0;
+    nv_lock();
+    int ok = run(what);
+    nv_unlock();
+    return ok;
+}
+
+static int run(const char *what) {
+    if (!g_now.pixel_khz) return 0;
+    if (k_strcmp(what, "same") == 0) {
+        struct edid_timing t;
+        k_memcpy(&t, &g_now, sizeof t);
+        return set(&t, t.hactive, t.vactive, 0, g_now_pitch) && nvidia_readout_state();
     }
-    if (!nvidia_mode_allowed(t, e)) {
-        klog_printf(KLOG_ERR "nvidia: %ux%u is outside the monitor's limits -- not sent\n", t->hactive, t->vactive);
-        return 0;
+    struct edid_timing t;
+    if (k_strcmp(what, "plan400") == 0) {
+        if (!nvidia_mode_find(640, 400, 70, &t)) return 0;
+    } else {
+        k_memcpy(&t, &g_now, sizeof t);
     }
-    build(&r, t->hactive, t->vactive);
-    if (!dry) return send(r.khz) && nvidia_readout_state();
+    struct raster r = raster_of(&t);
+    build(&r, t.hactive, t.vactive, g_now_pitch);
     for (int i = 0; i < g_npush; i += 2) {
         uint32_t m = g_push[i] & 0xFFC, now = rd(ARMED(m));
         klog_printf("nvidia: would send %03x %08x%s\n", m, g_push[i + 1], now == g_push[i + 1] ? "" : " (new)");
@@ -373,22 +510,47 @@ KTEST("nvidia", "a timing becomes the head's numbers, as the firmware set them")
 
 KTEST("nvidia", "no timing past the monitor's limits, and none without limits") {
     struct display_edid e;
+    struct edid_timing vga;
     k_memset(&e, 0, sizeof e);
-    KTEST_ASSERT(!nvidia_mode_allowed(&VGA_400, &e));    // it told none
+    KTEST_ASSERT(edid_dmt_timing(640, 400, 70, &vga));
+    KTEST_ASSERT(!nvidia_mode_allowed(&vga, &e));        // it told none
     e.min_vhz = 50; e.max_vhz = 120; e.min_hkhz = 30; e.max_hkhz = 61; e.max_pixel_mhz = 80;
-    KTEST_ASSERT(nvidia_mode_allowed(&VGA_400, &e));     // 31.5 kHz, 70 Hz
+    KTEST_ASSERT(nvidia_mode_allowed(&vga, &e));     // 31.5 kHz, 70 Hz
     struct edid_timing t;
     KTEST_ASSERT(edid_dmt_timing(1280, 1024, 60, &t));
     KTEST_ASSERT(!nvidia_mode_allowed(&t, &e));          // 108 MHz, 64 kHz
     e.max_pixel_mhz = 200;
     KTEST_ASSERT(!nvidia_mode_allowed(&t, &e));          // the lines alone
     e.min_hkhz = 32;
-    KTEST_ASSERT(!nvidia_mode_allowed(&VGA_400, &e));    // too slow is refused too
-    KTEST_ASSERT(!nvidia_mode_allowed(&VGA_400, 0));
+    KTEST_ASSERT(!nvidia_mode_allowed(&vga, &e));    // too slow is refused too
+    KTEST_ASSERT(!nvidia_mode_allowed(&vga, 0));
 }
 
 KTEST("nvidia", "the link's watermark is the firmware's within one, and 0 past what it carries") {
     uint32_t w = nvidia_mode_watermark(56250, 162000, 2);
     KTEST_ASSERT(w >= 0x14 && w <= 0x15);                // the firmware's is 0x14
     KTEST_ASSERT_EQ(nvidia_mode_watermark(120000, 162000, 2), 0u);
+}
+
+KTEST("nvidia", "a size gets the fastest rate the monitor and the link hold, or the rate asked for") {
+    struct display_edid e;                                // the Compaq S510's
+    struct edid_timing t;
+    k_memset(&e, 0, sizeof e);
+    e.min_vhz = 50; e.max_vhz = 120; e.min_hkhz = 30; e.max_hkhz = 61; e.max_pixel_mhz = 80;
+    e.timing_count = 1;
+    KTEST_ASSERT(edid_dmt_timing(800, 600, 85, &e.timing[0]));
+    e.timing[0].hsync_pos = e.timing[0].vsync_pos = 0;    // its own polarity, not DMT's
+    KTEST_ASSERT(nvidia_mode_pick(800, 600, 0, &e, 162000, 2, &t));
+    KTEST_ASSERT(t.pixel_khz == 56250 && !t.hsync_pos && !t.vsync_pos);
+    KTEST_ASSERT(nvidia_mode_pick(1024, 768, 0, &e, 162000, 2, &t));
+    KTEST_ASSERT_EQ(t.pixel_khz, 75000u);                 // 70 Hz: 75 is too near the line limit
+    KTEST_ASSERT(!nvidia_mode_pick(1024, 768, 75, &e, 162000, 2, &t));
+    KTEST_ASSERT(nvidia_mode_pick(640, 480, 60, &e, 162000, 2, &t));
+    KTEST_ASSERT_EQ(t.pixel_khz, 25175u);
+    KTEST_ASSERT(nvidia_mode_pick(640, 480, 0, &e, 162000, 2, &t));
+    KTEST_ASSERT_EQ(t.pixel_khz, 31500u);                 // 75 Hz
+    KTEST_ASSERT(nvidia_mode_pick(640, 400, 70, &e, 162000, 2, &t));
+    KTEST_ASSERT(!nvidia_mode_pick(1280, 1024, 0, &e, 162000, 2, &t));
+    KTEST_ASSERT(!nvidia_mode_pick(640, 480, 61, &e, 162000, 2, &t));
+    KTEST_ASSERT(!nvidia_mode_pick(1024, 768, 0, &e, 162000, 1, &t));   // one lane is 54 MHz
 }

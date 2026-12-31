@@ -29,6 +29,7 @@
 #include "vmsvga.h"
 #include "bochs.h"
 #include "intel_display.h"
+#include "nvidia_display.h"
 #include "vesafb.h"
 #include "display.h"
 #include "fs.h"
@@ -241,6 +242,7 @@ void kernel_main(uint64_t multiboot_info_addr) {
     // cursor plane and the backlight; declines anything but a gen8 whose
     // live plane is GRUB's framebuffer. See intel_display.h.
     intel_display_register();
+    nvidia_display_register();   // a GTX 900 card's firmware picture; its modes come once the clock runs
     // Between the cards that own specific hardware and the fallback:
     // bochs claims the ordinary `-vga std` adapter, but only when it can
     // set a BIGGER mode than GRUB negotiated -- otherwise it declines and

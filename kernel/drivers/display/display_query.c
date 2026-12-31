@@ -32,6 +32,8 @@ static int display_q_fill(int index, void *out) {
     q->caps = d->caps;
     q->scanouts = (uint64_t)display_scanout_count();
     if (!display_power_get()) q->flags |= QUERY_DISPLAY_F_OFF;
+    if (d->mode_not_kept) q->flags |= QUERY_DISPLAY_F_NOT_KEPT;
+    q->now_mhz = display_refresh_mhz();
     copy_str(q->driver, sizeof q->driver, d->name);
     const struct display_edid *e = display_edid();
     if (e) {
@@ -64,6 +66,7 @@ static const struct query_field display_q_fields[] = {
     QUERY_FIELD_AS(struct query_display, native_height, "native.height", QUERY_TYPE_U64),
     QUERY_FIELD(struct query_display, pixel_khz,     QUERY_TYPE_U64),
     QUERY_FIELD(struct query_display, refresh_mhz,   QUERY_TYPE_U64),
+    QUERY_FIELD(struct query_display, now_mhz,       QUERY_TYPE_U64),
     QUERY_FIELD_AS(struct query_display, width_mm, "physical.width_mm", QUERY_TYPE_U64),
     QUERY_FIELD_AS(struct query_display, height_mm, "physical.height_mm", QUERY_TYPE_U64),
 };

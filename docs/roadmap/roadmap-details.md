@@ -101,8 +101,6 @@ list below. The list is GENERATED; the text above it is hand-written.
 - w16: count 3.1's HC_GETNEXT asks per event on real 3.11 -- [details/gui-retro.md](details/gui-retro.md)
 - CRT: the i7-6700's own graphics (Skylake) in the Intel driver, with 640x400 at 70 Hz as a first test picture -- [details/gui-retro.md](details/gui-retro.md)
 - CRT: mode changes on the motherboard's VGA port -- probably DisplayPort to a converter chip, where gen9 only sets HDMI and DVI -- [details/gui-retro.md](details/gui-retro.md)
-- CRT: mode changes on the GTX 970 (GM204) through its core display channel, nouveau's way -- instead of the two above, or after them -- [details/gui-retro.md](details/gui-retro.md)
-- CRT: the standard VGA and VESA timings at 70-75 Hz, offered only inside the limits the monitor reports -- [details/gui-retro.md](details/gui-retro.md)
 - CRT: a full-screen DOS or Windows 3.x game shown in its own video mode, a new mode followed once it has settled -- [details/gui-retro.md](details/gui-retro.md)
 - CRT: the emulated VGA's retrace follows the monitor's, so each of a game's pictures is shown exactly once -- [details/gui-retro.md](details/gui-retro.md)
 - Retro Launcher full screen: big pictures, all of it from the keyboard, a pointer only once a mouse moves -- mockups first -- [details/gui-retro.md](details/gui-retro.md)

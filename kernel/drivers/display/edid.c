@@ -160,39 +160,56 @@ int edid_parse(const uint8_t *b, int len, struct display_edid *out) {
     return 1;
 }
 
-// VESA DMT (v1.0 r13) for the display ladder's sizes at 60 Hz. pixel
+// VESA DMT (v1.0 r13) for the display ladder's sizes, at 60 Hz and, up to
+// 1024x768, at the rates a CRT does not flicker at; then VGA's own three
+// 70 Hz modes, which are IBM's and in no DMT. A size's rates ascend. pixel
 // kHz; h: active, front porch, sync, back porch; v the same; polarity.
 static const struct {
     uint16_t w, h; uint8_t hz; uint32_t khz;
     uint16_t hfp, hs, hbp, vfp, vs, vbp; uint8_t hpos, vpos;
 } DMT[] = {
     {  640,  480, 60,  25175, 16,  96,  48, 10, 2, 33, 0, 0 },   // 0x04
+    {  640,  480, 72,  31500, 24,  40, 128,  9, 3, 28, 0, 0 },   // 0x05
+    {  640,  480, 75,  31500, 16,  64, 120,  1, 3, 16, 0, 0 },   // 0x06
+    {  640,  480, 85,  36000, 56,  56,  80,  1, 3, 25, 0, 0 },   // 0x07
     {  800,  600, 60,  40000, 40, 128,  88,  1, 4, 23, 1, 1 },   // 0x09
+    {  800,  600, 72,  50000, 56, 120,  64, 37, 6, 23, 1, 1 },   // 0x0a
+    {  800,  600, 75,  49500, 16,  80, 160,  1, 3, 21, 1, 1 },   // 0x0b
+    {  800,  600, 85,  56250, 32,  64, 152,  1, 3, 27, 1, 1 },   // 0x0c
     { 1024,  768, 60,  65000, 24, 136, 160,  3, 6, 29, 0, 0 },   // 0x10
+    { 1024,  768, 70,  75000, 24, 136, 144,  3, 6, 29, 0, 0 },   // 0x11
+    { 1024,  768, 75,  78750, 16,  96, 176,  1, 3, 28, 1, 1 },   // 0x12
     { 1280,  720, 60,  74250, 110, 40, 220,  5, 5, 20, 1, 1 },   // 0x55
     { 1280, 1024, 60, 108000, 48, 112, 248,  1, 3, 38, 1, 1 },   // 0x23
     { 1366,  768, 60,  85500, 70, 143, 213,  3, 3, 24, 1, 1 },   // 0x51
     { 1600,  900, 60, 108000, 24,  80,  96,  1, 3, 96, 1, 1 },   // 0x53, reduced blanking
     { 1920, 1080, 60, 148500, 88,  44, 148,  4, 5, 36, 1, 1 },   // 0x52
+    {  640,  350, 70,  25175, 16,  96,  48, 37, 2, 60, 1, 0 },   // VGA's graphics on an EGA's 350 lines
+    {  640,  400, 70,  25175, 16,  96,  48, 12, 2, 35, 0, 1 },   // 320x200, each line twice
+    {  720,  400, 70,  28322, 18, 108,  54, 12, 2, 35, 0, 1 },   // text
 };
 
+int edid_dmt_at(int i, struct edid_mode *m, struct edid_timing *out) {
+    if (i < 0 || i >= (int)(sizeof DMT / sizeof DMT[0])) return 0;
+    if (m) *m = (struct edid_mode){ DMT[i].w, DMT[i].h, DMT[i].hz };
+    k_memset(out, 0, sizeof *out);
+    out->pixel_khz = DMT[i].khz;
+    out->hactive = DMT[i].w;
+    out->hsync_off = DMT[i].hfp;
+    out->hsync_w = DMT[i].hs;
+    out->hblank = (uint16_t)(DMT[i].hfp + DMT[i].hs + DMT[i].hbp);
+    out->vactive = DMT[i].h;
+    out->vsync_off = DMT[i].vfp;
+    out->vsync_w = DMT[i].vs;
+    out->vblank = (uint16_t)(DMT[i].vfp + DMT[i].vs + DMT[i].vbp);
+    out->hsync_pos = DMT[i].hpos;
+    out->vsync_pos = DMT[i].vpos;
+    return 1;
+}
+
 int edid_dmt_timing(uint16_t w, uint16_t h, uint8_t hz, struct edid_timing *out) {
-    for (unsigned i = 0; i < sizeof DMT / sizeof DMT[0]; i++) {
-        if (DMT[i].w != w || DMT[i].h != h || DMT[i].hz != hz) continue;
-        k_memset(out, 0, sizeof *out);
-        out->pixel_khz = DMT[i].khz;
-        out->hactive = w;
-        out->hsync_off = DMT[i].hfp;
-        out->hsync_w = DMT[i].hs;
-        out->hblank = (uint16_t)(DMT[i].hfp + DMT[i].hs + DMT[i].hbp);
-        out->vactive = h;
-        out->vsync_off = DMT[i].vfp;
-        out->vsync_w = DMT[i].vs;
-        out->vblank = (uint16_t)(DMT[i].vfp + DMT[i].vs + DMT[i].vbp);
-        out->hsync_pos = DMT[i].hpos;
-        out->vsync_pos = DMT[i].vpos;
-        return 1;
-    }
+    for (unsigned i = 0; i < sizeof DMT / sizeof DMT[0]; i++)
+        if (DMT[i].w == w && DMT[i].h == h && DMT[i].hz == hz) return edid_dmt_at((int)i, 0, out);
     return 0;
 }
 

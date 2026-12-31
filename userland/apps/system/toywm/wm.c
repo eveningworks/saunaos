@@ -1042,6 +1042,8 @@ void wm_vt_shown(int on) {
     wm_logf("wm: back on screen\n");
 }
 
+static uint64_t g_frame_ns;        // one refresh; 0 until asked
+
 // WIN_EV_SCREEN. Unlike the font, the screen's size IS cached in
 // places: the grant and the back buffer, the pointer's seed, the icon
 // grid's rows, every window's position, and a maximized window's size.
@@ -1055,6 +1057,7 @@ void wm_screen_changed(void) {
     }
     screen_w = g_wm_screen.back.w;
     screen_h = g_wm_screen.back.h;
+    g_frame_ns = 0;   // another mode may have another refresh: asked again
     wm_rawin_clamp(screen_w, screen_h);
     wm_layout_changed();
     wm_hwcursor_invalidate();
@@ -1208,7 +1211,6 @@ static int overlay_close_frame(void) {
 // clock and KWin's RenderLoop schedule it. Elsewhere the first change
 // after a quiet moment goes at once and the next waits one refresh after
 // the last (WM_PACING_REFRESH), which cannot know the phase.
-static uint64_t g_frame_ns;        // one refresh; 0 until asked
 static uint64_t g_last_frame_ns;   // when the last composed frame began
 static int g_pacing = WM_PACING_VBLANK;   // `gui pacing` compares the modes
 static unsigned g_frames_paced;    // passes that owed a frame and waited
@@ -1252,9 +1254,8 @@ static uint64_t frame_interval_ns(void) {
         struct query_display d;
         g_frame_ns = 1000000000ull / 60;
         if (sys_query_record(QUERY_DISPLAY, 0, &d, sizeof d) >= (int)sizeof d &&
-            (d.flags & QUERY_DISPLAY_F_EDID) && d.refresh_mhz >= 24000 &&
-            d.refresh_mhz <= 360000)
-            g_frame_ns = 1000000000000ull / d.refresh_mhz;
+            d.now_mhz >= 24000 && d.now_mhz <= 360000)
+            g_frame_ns = 1000000000000ull / d.now_mhz;
     }
     return g_frame_ns;
 }

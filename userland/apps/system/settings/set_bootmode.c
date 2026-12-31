@@ -56,7 +56,8 @@ static void refresh(void) {
 
 void bootmode_page_opened(void) {
     g_bm_ok = 0;
-    if (!slot_find(SET_RESOLUTION) || !ubootmode_read(&g_bm)) return;
+    // A display that changes size at once keeps the ordinary row.
+    if (!slot_find(SET_RESOLUTION) || !ubootmode_read(&g_bm) || g_bm.live) return;
     g_bm_ok = 1;
     g_bm_count = 0;
     snprintf(g_bm_text[0], sizeof g_bm_text[0], "Automatic");

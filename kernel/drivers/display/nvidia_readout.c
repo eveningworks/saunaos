@@ -1,7 +1,7 @@
 // The screen timing of an NVIDIA GM20x (Maxwell 2: the GTX 970 is a
 // GM204) as its firmware left it, read and logged on demand -- the facts
-// a modeset would start from, before anything here sets one. vesafb
-// drives the picture; this never touches it.
+// a modeset starts from. nvidia_display.c drives the picture; this never
+// touches it.
 //
 // Three steps, `kernel.nvidia_read`'s words:
 //   state   -- reads alone: each head's timing and measured refresh, the
@@ -30,9 +30,10 @@
 #include "kfmt.h"
 #include "string.h"
 #include "fs.h"
+#include "kmutex.h"
 #include "ktest.h"
 
-// driver-none: a readout beside vesafb, which drives the card
+// driver-none: a readout; nvidia_display.c is the driver
 
 #define NV_VENDOR     0x10DE
 #define NV_PMC_BOOT_0 0x000000          // bits 20-28: the chip, 0x124 for GM204
@@ -58,6 +59,7 @@
 #define AUX_MOT       4
 #define AUX_DPCD_READ 9
 #define AUX_CHUNK     16
+#define AUX_WAIT_US   5000
 #define DDC_ADDR      0x50
 
 static volatile uint8_t *g_regs;
@@ -93,6 +95,9 @@ int nv_attach(void) {
     g_regs = 0;   // the mapping stays: paging_map_device() has no undo
     return 0;
 }
+
+// Is this where the CPU sees the card's memory begin (BAR 1)?
+int nv_is_vram_start(uint64_t addr) { return addr == pci_bar_mem_addr(card(), 1); }
 
 // Is something plugged into this AUX channel? A channel the chip lacks
 // answers 0xbadfXXXX, whose bits would say yes.
@@ -192,7 +197,9 @@ static int aux_xfer(int ch, int type, uint32_t addr, uint8_t *buf, int len) {
         wr(AUX(AUX_CTRL, ch), 0x80000000u | ctrl);
         wr(AUX(AUX_CTRL, ch), ctrl);
         wr(AUX(AUX_CTRL, ch), 0x00010000u | ctrl);
-        if (!wait_ctrl(ch, 0x00010000, 0, 2000)) break;
+        // A DisplayPort-to-VGA adapter busy with its slow side can take longer
+        // than the 2 ms nouveau gives it, now and then: asked again, not given up.
+        if (!wait_ctrl(ch, 0x00010000, 0, AUX_WAIT_US)) { st = 0; continue; }
         st = rd(AUX(AUX_STAT, ch));
         wr(AUX(AUX_STAT, ch), st);                              // its bits clear by writing them
         uint32_t reply = (st >> 16) & 0xF;
@@ -214,7 +221,7 @@ out:
     return got;
 }
 
-static int read_edid(int ch, uint8_t *out) {
+static int read_edid_once(int ch, uint8_t *out) {
     uint8_t off = 0;
     int pos = 0;
     if (aux_xfer(ch, AUX_I2C_WRITE | AUX_MOT, DDC_ADDR, &off, 1) != 1) return 0;
@@ -227,43 +234,93 @@ static int read_edid(int ch, uint8_t *out) {
     return pos;
 }
 
-static struct display_edid g_monitor;
-static int g_have_monitor;
-
-const struct display_edid *nv_monitor(void) { return g_have_monitor ? &g_monitor : 0; }
-
-int nvidia_readout_monitor(void) {
-    g_have_monitor = 0;
-    if (!nv_attach() || rd(NV_DISP_UNITS) == 0xFFFFFFFFu) return 0;
-    int found = 0;
-    for (int ch = 0; ch < AUX_CHANNELS; ch++) {
-        if (!nvidia_readout_aux_sink(rd(AUX(AUX_STAT, ch)))) continue;
-        uint32_t autodpcd = rd(AUX(AUX_AUTODPCD, ch)), power = rd(AUX(AUX_PAD_POWER, ch));
-        wr(AUX(AUX_AUTODPCD, ch), autodpcd & ~0x00010000u);     // the card's own polling, held off
-        wr(AUX(AUX_PAD_POWER, ch), power & ~1u);                // a request on dead pins never ends
-        uint8_t d[AUX_CHUNK] = { 0 }, link[AUX_CHUNK] = { 0 }, port[AUX_CHUNK] = { 0 };
-        static uint8_t raw[EDID_BLOCK + AUX_CHUNK];
-        k_memset(raw, 0, sizeof raw);
-        int n = aux_xfer(ch, AUX_DPCD_READ, 0x000, d, AUX_CHUNK);
-        int l = aux_xfer(ch, AUX_DPCD_READ, 0x100, link, 2);
-        int p = aux_xfer(ch, AUX_DPCD_READ, 0x080, port, 4);
-        int e = read_edid(ch, raw);
-        wr(AUX(AUX_PAD_POWER, ch), power);
-        wr(AUX(AUX_AUTODPCD, ch), autodpcd);
-        klog_printf("nvidia: AUX %d: DPCD %d bytes: rev %d.%d, max rate %#x lanes %d, downstream %#x\n", ch, n,
-                    d[0] >> 4, d[0] & 0xF, d[1], d[2] & 0x1F, d[5]);
-        klog_printf("nvidia: AUX %d: link (%d) rate %#x lanes %d; port (%d) %02x %02x %02x %02x\n", ch, l,
-                    link[0], link[1] & 0x1F, p, port[0], port[1], port[2], port[3]);
-        struct display_edid ed;
-        if (edid_parse(raw, e, &ed)) {
-            display_log_edid(&ed);
-            k_memcpy(&g_monitor, &ed, sizeof ed);   // a struct assignment would call memcpy()
-            g_have_monitor = 1;
-            found++;
-        } else {
-            klog_printf("nvidia: AUX %d: no usable EDID (%d bytes, header %02x %02x)\n", ch, e, raw[0], raw[1]);
+// A whole block or another try: no mode is set without the monitor's limits.
+#define EDID_TRIES 3
+static int read_edid(int ch, uint8_t *out) {
+    struct display_edid e;
+    int n = 0;
+    for (int i = 0; i < EDID_TRIES; i++) {
+        if (i) clocksource_delay_ms(20);
+        n = read_edid_once(ch, out);
+        if (edid_parse(out, n, &e)) {
+            if (i) klog_printf("nvidia: AUX %d: the EDID came at try %d\n", ch, i + 1);
+            break;
         }
     }
+    return n;
+}
+
+// What each channel's monitor last said, kept when it later misses a read;
+// and the channel whose monitor is on the screen this drives, or -1.
+static struct { int good; struct display_edid e; uint8_t raw[EDID_BLOCK]; } g_mon[AUX_CHANNELS];
+static int g_ours = -1;
+static struct kmutex g_lock;
+
+void nv_lock(void) { kmutex_lock(&g_lock); }
+void nv_unlock(void) { kmutex_unlock(&g_lock); }
+
+int nv_monitor_choose(int (*is_ours)(const struct display_edid *)) {
+    g_ours = -1;
+    for (int ch = 0; ch < AUX_CHANNELS; ch++) {
+        if (!g_mon[ch].good || !is_ours(&g_mon[ch].e)) continue;
+        if (g_ours >= 0) {   // two alike: which is ours cannot be said, nor whose limits hold
+            klog_printf("nvidia: AUX %d and %d both show this mode -- neither is taken\n", g_ours, ch);
+            g_ours = -1;
+            return 0;
+        }
+        g_ours = ch;
+    }
+    return g_ours >= 0;
+}
+
+const struct display_edid *nv_monitor(void) { return g_ours >= 0 ? &g_mon[g_ours].e : 0; }
+
+int nv_monitor_raw(uint8_t *out, int cap) {
+    int n = cap < EDID_BLOCK ? cap : EDID_BLOCK;
+    if (g_ours < 0 || n <= 0) return 0;
+    k_memcpy(out, g_mon[g_ours].raw, (size_t)n);
+    return n;
+}
+
+// One channel asked; 1 when its monitor gave a usable EDID just now.
+static int ask(int ch) {
+    if (!nvidia_readout_aux_sink(rd(AUX(AUX_STAT, ch)))) return 0;
+    uint32_t autodpcd = rd(AUX(AUX_AUTODPCD, ch)), power = rd(AUX(AUX_PAD_POWER, ch));
+    wr(AUX(AUX_AUTODPCD, ch), autodpcd & ~0x00010000u);     // the card's own polling, held off
+    wr(AUX(AUX_PAD_POWER, ch), power & ~1u);                // a request on dead pins never ends
+    uint8_t d[AUX_CHUNK] = { 0 }, link[AUX_CHUNK] = { 0 }, port[AUX_CHUNK] = { 0 };
+    static uint8_t raw[EDID_BLOCK + AUX_CHUNK];
+    k_memset(raw, 0, sizeof raw);
+    int n = aux_xfer(ch, AUX_DPCD_READ, 0x000, d, AUX_CHUNK);
+    int l = aux_xfer(ch, AUX_DPCD_READ, 0x100, link, 2);
+    int p = aux_xfer(ch, AUX_DPCD_READ, 0x080, port, 4);
+    int e = read_edid(ch, raw);
+    wr(AUX(AUX_PAD_POWER, ch), power);
+    wr(AUX(AUX_AUTODPCD, ch), autodpcd);
+    klog_printf("nvidia: AUX %d: DPCD %d bytes: rev %d.%d, max rate %#x lanes %d, downstream %#x\n", ch, n,
+                d[0] >> 4, d[0] & 0xF, d[1], d[2] & 0x1F, d[5]);
+    klog_printf("nvidia: AUX %d: link (%d) rate %#x lanes %d; port (%d) %02x %02x %02x %02x\n", ch, l,
+                link[0], link[1] & 0x1F, p, port[0], port[1], port[2], port[3]);
+    struct display_edid ed;
+    if (!edid_parse(raw, e, &ed)) {
+        klog_printf("nvidia: AUX %d: no usable EDID (%d bytes, header %02x %02x)\n", ch, e, raw[0], raw[1]);
+        return 0;
+    }
+    display_log_edid(&ed);
+    k_memcpy(&g_mon[ch].e, &ed, sizeof ed);   // a struct assignment would call memcpy()
+    k_memcpy(g_mon[ch].raw, raw, sizeof g_mon[ch].raw);
+    g_mon[ch].good = 1;
+    return 1;
+}
+
+int nv_monitor_ask(void) { return g_ours >= 0 && ask(g_ours); }
+
+int nvidia_readout_monitor(void) {
+    if (!nv_attach() || rd(NV_DISP_UNITS) == 0xFFFFFFFFu) return 0;
+    int found = 0;
+    nv_lock();
+    for (int ch = 0; ch < AUX_CHANNELS; ch++) found += ask(ch);
+    nv_unlock();
     return found > 0;
 }
 

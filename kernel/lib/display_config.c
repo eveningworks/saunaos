@@ -142,6 +142,7 @@ static int resolution_apply(const char *value) {
     uint32_t w, h;
     if (!parse_mode(value, &w, &h)) return SETTING_INVALID;
     if (!screen_set_mode(w, h)) return SETTING_INVALID;
+    if (display_active()->mode_not_kept) return SETTING_UNSAVED;
     char buf[24];
     k_snprintf(buf, sizeof buf, "%ux%u", w, h);
     return etc_config_set(DISPLAY_CONFIG_FILE, RESOLUTION_KEY, buf)
@@ -175,6 +176,10 @@ static void resolution_init(void) {
     if (!etc_config_get(DISPLAY_CONFIG_FILE, RESOLUTION_KEY, buf, sizeof buf)) return;
     uint32_t w, h;
     if (!parse_mode(buf, &w, &h)) return;
+    if (display_active() && display_active()->mode_not_kept) {
+        klog_printf("display: stored resolution %ux%u left alone -- this driver starts in the firmware's mode\n", w, h);
+        return;
+    }
     if (!screen_set_mode(w, h))
         klog_printf("display: stored resolution %ux%u not applied\n", w, h);
 }
