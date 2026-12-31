@@ -7,20 +7,6 @@ Records, kept whole; a block that becomes an item's long form moves to the file
 for that item's group. [roadmap-details.md](../roadmap-details.md) is the index
 over this folder.
 
-### `animation_test`'s "glide pacing: the app's maximized frame is not held back by the glide" fails on a slow guest
-
-On the Xeon runner (`local_info.txt`, `ssh xeon`), from the mirror
-`gui_remote.py` keeps there, after any `--remote` run:
-
-    ssh xeon 'cd saunaos-runner && python3 tools/runners/gui_regress.py --remote none \
-        -k anim --disk ../saunaos-runner-work/fresh.img -j 1'
-
-`glide pacing: the app's maximized frame is not held back by the glide`
-reports `present ms on [...] vs off [...]`: ~300 against ~180 there,
-~110 against ~100 on the dev host. `maximize_ms.present` is timed inside
-the WM (click to the app's present at the new size). The next step is a
-trace of the glide's frames against the app's run time on that guest.
-
 # Detail moved out of the roadmap (2026-08-18)
 
 The roadmap became one line per item, ordered by what has to be built

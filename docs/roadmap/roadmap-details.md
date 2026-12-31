@@ -262,7 +262,6 @@ list below. The list is GENERATED; the text above it is hand-written.
 
 ## Unfiled -- [details/unfiled.md](details/unfiled.md)
 
-- `animation_test`'s "glide pacing: the app's maximized frame is not held back by the glide" fails on a slow guest -- [details/unfiled.md](details/unfiled.md)
 - Detail moved out of the roadmap (2026-08-18) -- [details/unfiled.md](details/unfiled.md)
 - Layer 2 -- Core kernel services (syscalls, processes, IPC) -- [details/unfiled.md](details/unfiled.md)
 - Layer 3 -- Storage -- [details/unfiled.md](details/unfiled.md)
