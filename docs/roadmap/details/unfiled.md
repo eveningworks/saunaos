@@ -354,29 +354,6 @@ measurement.
 
 ## Known issues and papercuts (unscheduled)
 
-### One `etc_config_set()` write failed on a graphical boot, and did not reproduce
-
-Seen once, in a full `ktest_run.py` on 2026-08-18:
-`FAIL: etc_config_set(SCRATCH, "colour", "amber") expected 1, got 0`, a
-write to `/tmp/ktest_etc.conf` reporting failure. The two runs after it
-failed `fsck`'s `r.leaked == 0` with 2 leaked blocks -- which is the
-DOCUMENTED dirty-fixture cascade, not a second bug: `make iso` re-seeds
-`disk.img` by sync and never reformats, so blocks leaked by one run are
-still leaked for the next. `make clean-disk && make iso` cleared it.
-
-**Not reproduced**: 12 consecutive in-guest `ktest etc_config` runs with
-the desktop up were clean, and `fsck` was clean afterwards. So there is
-one observation of a failed write and no mechanism.
-
-Why it is worth recording anyway: since init starts the desktop, EVERY
-ktest run now has a compositing process doing its own file I/O
-concurrently, and `etc_config_set()` bumping `fs_generation()` is exactly
-what makes the desktop re-read `/usr/wm/applications`. That is a legitimate
-thing for an OS to support -- it is what Notepad saving a file does --
-but it is newly the default during the test suite. If a write failure
-recurs, this is the interaction to instrument first, and
-`kernel/fs/vfs.c`'s `FS_OP()` preemption guard is where to look.
-
 
 ## Idea: make heap debug reachable from boot (2026-08-17)
 

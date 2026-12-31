@@ -275,7 +275,6 @@ list below. The list is GENERATED; the text above it is hand-written.
 - Layer 7 -- The GUI -- [details/unfiled.md](details/unfiled.md)
 - Layer 8 -- Tooling, observability and docs -- [details/unfiled.md](details/unfiled.md)
 - Known issues and papercuts (unscheduled) -- [details/unfiled.md](details/unfiled.md)
-- One `etc_config_set()` write failed on a graphical boot, and did not reproduce -- [details/unfiled.md](details/unfiled.md)
 - Idea: make heap debug reachable from boot (2026-08-17) -- [details/unfiled.md](details/unfiled.md)
 - DIAGNOSED and fixed: GP fault in the heap after repeated setting changes (2026-08-17) -- [details/unfiled.md](details/unfiled.md)
 - Where else the `block_device`/`fs_ops` layering approach fits (design, unscheduled) -- [details/unfiled.md](details/unfiled.md)
