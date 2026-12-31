@@ -774,6 +774,12 @@ struct query_firmware {
 // uacpi_wake.c): /proc/acpi/wakeup's rows. LIST (struct query_acpi_wake).
 #define QUERY_ACPI_WAKE 74
 
+// THE MODES THE SCREEN CAN BE SET TO: one record per size and refresh rate,
+// sizes as the `resolution` setting lists them, a size's rates fastest
+// first. LIST, empty where nothing can be changed. System Settings fills
+// the rates of a size being picked from it (struct query_display_mode).
+#define QUERY_DISPLAY_MODES 75
+
 struct query_input {
     uint64_t events;    // key presses, moves, button changes, wheel notches
     uint64_t last_ms;   // sys_monotonic ms of the last one; 0 for none
@@ -783,6 +789,13 @@ struct query_imgcache {
     char     path[QUERY_IMGCACHE_PATH_MAX];
     uint64_t frames;
     uint64_t fallbacks;
+};
+
+struct query_display_mode {
+    uint64_t width, height;
+    uint64_t hz;      // whole hertz; 0 where the display has no choice of rate
+    uint64_t flags;
+#define QUERY_DISPLAY_MODE_F_PICKED (1u << 0) // the rate this size gets when none is asked for
 };
 
 struct query_vblank {

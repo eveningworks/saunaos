@@ -76,6 +76,11 @@ pointer on the cursor plane, **page-flips across three scanouts** so a
 present never waits, and drives the backlight — `system.brightness`,
 with a slider in the tray.
 
+An **NVIDIA GTX 900 card driving a CRT** through DisplayPort sets real modes
+too, nouveau's way (`docs/design/nvidia-modeset-design.md`): each size at the
+rates the monitor's own limits hold, chosen in System Settings' Resolution and
+Refresh rate rows, and always the firmware's picture again after a restart.
+
 Keyboards, mice and tablets from PS/2, virtio and USB all feed one
 **input core** whose canonical event is evdev-shaped. Its diagnostic
 (`kernel.kbdtap`, off by default) is what `kbd` prints as all four

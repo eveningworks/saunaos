@@ -486,7 +486,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing; the toolkit pieces are built (`uui_section`, `uui_changebar`, `uui_expander`, the sidebar's `navview`).
 
-**Status (2026-12-30; `settings:`):** last shipped: Change date and time's fields one height; before it the Shortcuts page's keycaps (`ui/uui_keylist.h`). Next: nothing picked. Offered, not chosen: the compositor's own keys as editable actions. The redesign is done.
+**Status (2026-12-31; `settings:`):** last shipped: Display's Refresh rate row, each size's rates listed as it is picked; before it Change date and time's fields one height. Next: nothing picked. Offered, not chosen: the compositor's own keys as editable actions. The redesign is done.
 
 *3 done -- [roadmap-done.md](roadmap-done.md#system-settings-redesign)*
 
@@ -918,7 +918,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 *1 done -- [roadmap-done.md](roadmap-done.md#w16-dos-and-retro-launcher-on-linux)*
 
 ### A retro games PC on a CRT
-**Status (2026-12-31; `crt:`):** last shipped: a display driver for the GTX 970 (`nvidia_display.c`): real modes from Settings, each at a rate the CRT holds. Next, picked: a Refresh rate row in Settings, then a full-screen game in its own mode with an Automatic/Always/Never row in Retro Launcher's Options.
+**Status (2026-12-31; `crt:`):** last shipped: a Refresh rate row in Settings, each size's rates listed as it is picked; before it a display driver for the GTX 970 (5bc086d4b). Next, picked: a full-screen game in its own mode, with an Automatic/Always/Never row in Retro Launcher's Options > Display.
 
 **Needs:** the i7-6700 PC and a 15" CRT (1024x768 at most). A PC that starts in Retro Launcher and shows each DOS game in the game's own video mode. The screen modes come first: they are what may turn out not to work.
 

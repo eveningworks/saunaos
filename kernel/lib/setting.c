@@ -512,7 +512,7 @@ static enum setting_result value_ok(const struct setting *s, const char *value) 
     // reach this function without passing through any control. It was
     // each setting's own `apply` that refused an unknown value, which
     // worked only for the ones that remembered to.
-    if (setting_has_choices(s) && !choice_valid(s, value))
+    if (setting_has_choices(s) && !choice_valid(s, value) && !(s->also && s->also(value)))
         return SETTING_INVALID;
     return SETTING_SAVED;
 }

@@ -632,6 +632,14 @@ static void adm_done(struct uapp *a, int rc, int err, void *arg) {
     uapp_redraw(a);
 }
 
+// Display's three rows about the mode, which know of each other.
+#define SET_RESOLUTION "system.resolution"
+#define SET_SCALING    "system.scaling"
+#define SET_REFRESH    "system.refresh_rate"
+static int is_resolution(const struct slot *sl) {
+    return sl->setting >= 0 && !opt_of(sl->setting) && !strcmp(g_name[sl->setting], SET_RESOLUTION);
+}
+
 // Applies every staged change on the page, and reports the OUTCOME:
 // SETTING_UNSAVED is live but will not survive a reboot, which a settings
 // UI must never report as plain success. A machine-wide change goes to
@@ -647,10 +655,15 @@ int apply_page(void) {
     g_adm_val = calloc((size_t)g_slot_count + 1, sizeof *g_adm_val);
     if (!g_adm || !g_adm_name || !g_adm_val) { adm_free(); strlcpy(g_status, "Out of memory", sizeof g_status); return 0; }
 
+    // A NEW SIZE AND ITS RATE ARE ONE CHANGE, "1024x768@60": a CRT goes dark once.
+    struct slot *res_sl = slot_find(SET_RESOLUTION), *rate_with = slot_find(SET_REFRESH);
+    if (!res_sl || res_sl->staged == res_sl->baseline || (rate_with && slot_disabled(rate_with))) rate_with = 0;
     for (int i = 0; i < g_slot_count; i++) {
         struct slot *sl = &g_slot[i];
         if (sl->setting < 0 || sl->staged < 0) continue;
         if (sl->staged == sl->baseline) continue;
+        if (sl == rate_with) continue;   // went with its size, below
+        struct slot *rate = is_resolution(sl) ? rate_with : 0;
 
         // A SAVER OPTION IS A LINE IN A FILE: the write is the change.
         const struct usaver_opt *o = opt_of(sl->setting);
@@ -680,6 +693,7 @@ int apply_page(void) {
         m.op = SETTING_OP_SET;
         strlcpy(m.name, g_name[sl->setting], sizeof m.name);
         strlcpy(m.value, staged_value(sl), sizeof m.value);
+        if (rate) snprintf(m.value, sizeof m.value, "%s@%s", staged_value(sl), staged_value(rate));
         if (usetting_dispatch(&m) != 0) { failed++; continue; }
 
         ulogf("settings: set %s %s result %u\n", g_name[sl->setting],
@@ -941,10 +955,40 @@ static void draw_monitor(struct ugfx_surface *s, const struct uui_custom *c) {
 // DISPLAY > SCREEN'S MONITOR, above Resolution (mockup D1): the staged
 // mode, placed on the panel as the staged Scaling places it. A scaling
 // row the kernel calls unavailable means no scaler.
-#define SET_RESOLUTION "system.resolution"
-#define SET_SCALING    "system.scaling"
 static struct uui_custom g_screen;
 static struct preview_screen g_screen_ps;
+
+// ANOTHER SIZE BRINGS ITS OWN RATES, before Apply: the Refresh rate row lists
+// those of the size staged, on the one it gets if nobody chooses -- or, for
+// the size on screen, the one it has. A display with no choice of rate has
+// its row left alone.
+static void rates_follow(struct slot *res) {
+    struct slot *sl = slot_find(SET_REFRESH);
+    char size[SETTING_ABI_VALUE_MAX];
+    if (!sl || sl->kind != CTRL_COMBO || res->staged < 0) return;
+    struct query_display_mode m;
+    int n = 0, sel = -1, here = res->staged == res->baseline;
+    for (unsigned i = 0; sys_query_record(QUERY_DISPLAY_MODES, i, &m, sizeof m) >= (int)sizeof m; i++) {
+        snprintf(size, sizeof size, "%llux%llu", (unsigned long long)m.width, (unsigned long long)m.height);
+        if (!m.hz || strcmp(size, staged_value(res))) continue;
+        if (!UGROW(sl->choice, sl->choice_cap, n + 1) || !UGROW(sl->choice_raw, sl->raw_cap, n + 1) ||
+            !UGROW(sl->choice_ptr, sl->ptr_cap, n + 1))
+            break;
+        snprintf(sl->choice_raw[n], sizeof sl->choice_raw[n], "%llu", (unsigned long long)m.hz);
+        snprintf(sl->choice[n], sizeof sl->choice[n], "%llu Hz", (unsigned long long)m.hz);
+        if (here ? !strcmp(sl->choice_raw[n], g_value[sl->setting]) : (m.flags & QUERY_DISPLAY_MODE_F_PICKED) != 0)
+            sel = n;
+        n++;
+    }
+    if (!n) return;
+    for (int c = 0; c < n; c++) sl->choice_ptr[c] = sl->choice[c];
+    sl->choice_count = n;
+    sl->baseline = sl->staged = sel < 0 ? 0 : sel;
+    sl->row.changed = 0;
+    uui_dropdown_set_items(&sl->combo, sl->choice_ptr, n);
+    uui_dropdown_set_selected(&sl->combo, sl->staged);
+    sl->combo.disabled = n < 2;
+}
 
 struct slot *slot_find(const char *name) {
     for (int i = 0; i < g_slot_count; i++)
@@ -965,6 +1009,8 @@ static void draw_screen(struct ugfx_surface *s, const struct uui_custom *c) {
     g_screen_ps.mode_h = (int)mh;
     g_screen_ps.can_scale = sc && !slot_disabled(sc);
     g_screen_ps.scaling = sc ? staged_value(sc) : "full";
+    struct slot *hz = slot_find(SET_REFRESH);
+    g_screen_ps.hz = hz ? atoi(staged_value(hz)) : 0;
     preview_screen(s, c->x, c->y, c->w, c->h, &g_screen_ps);
     uapp_logf_layout("settings: screen %s\n", g_screen_ps.caption);
 }
@@ -1187,6 +1233,7 @@ int control_changed(int slot_index) {
     // the row's dot and the Apply bar's count.
     if (sl->setting >= 0 && sl->staged >= 0)
         ulogf("settings: staged %s %s\n", g_name[sl->setting], staged_value(sl));
+    if (is_resolution(sl)) rates_follow(sl);
     // A SWITCH OTHER ROWS FOLLOW (WhenUnmet=hide) changes which are shown.
     if (controls_rows(slot_index)) {
         g_prose_fitted = 0;

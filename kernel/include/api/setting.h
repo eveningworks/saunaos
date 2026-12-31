@@ -223,6 +223,10 @@ struct setting {
     // subsystem knowing. See userland/libs/base/usetting_text.h.
     int (*choice_label)(int index, char *out, uint32_t out_size);
 
+    // OPTIONAL, ENUM only: is this value one the list does not show and
+    // `apply` takes all the same? The resolution's "1024x768@60" is.
+    int (*also)(const char *value);
+
     // The current value, as the string that would be written to `file`.
     // Reads the subsystem's live state, not the file: the two agree
     // only until someone edits the file by hand, and the live one is

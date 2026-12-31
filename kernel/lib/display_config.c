@@ -138,10 +138,30 @@ static void resolution_get(char *out, uint32_t out_size) {
     k_snprintf(out, out_size, "%dx%d", gfx_width(), gfx_height());
 }
 
+// "1024x768@60": a size with one of its rates, so that both change at once --
+// a CRT goes dark at each change. `hz` 0 without the rate.
+static int parse_mode_rate(const char *s, uint32_t *w, uint32_t *h, uint32_t *hz) {
+    char size[24];
+    const char *at = s ? k_strchr(s, '@') : 0;
+    *hz = 0;
+    if (!at) return parse_mode(s, w, h);
+    if ((size_t)(at - s) >= sizeof size || !k_parse_u32(at + 1, hz) || !*hz) return 0;
+    k_strlcpy(size, s, (uint32_t)(at - s) + 1);
+    return parse_mode(size, w, h);
+}
+
+static int resolution_also(const char *value) {
+    uint32_t w, h, hz;
+    if (!parse_mode_rate(value, &w, &h, &hz) || !hz || !screen_mode_listed(w, h)) return 0;
+    for (int i = 0, r; (r = display_rate_at(w, h, i)); i++)
+        if ((uint32_t)r == hz) return 1;
+    return 0;
+}
+
 static int resolution_apply(const char *value) {
-    uint32_t w, h;
-    if (!parse_mode(value, &w, &h)) return SETTING_INVALID;
-    if (!screen_set_mode(w, h)) return SETTING_INVALID;
+    uint32_t w, h, hz;
+    if (!parse_mode_rate(value, &w, &h, &hz)) return SETTING_INVALID;
+    if (!(hz ? screen_set_mode_at(w, h, hz) : screen_set_mode(w, h))) return SETTING_INVALID;
     if (display_active()->mode_not_kept) return SETTING_UNSAVED;
     char buf[24];
     k_snprintf(buf, sizeof buf, "%ux%u", w, h);
@@ -163,6 +183,7 @@ static const struct setting g_resolution_setting = {
     .category = "Display",
     .group  = "Screen",
     .choice = resolution_choice,
+    .also   = resolution_also,
     .get    = resolution_get,
     .apply  = resolution_apply,
     .unavailable = resolution_unavailable,
@@ -183,6 +204,62 @@ static void resolution_init(void) {
     if (!screen_set_mode(w, h))
         klog_printf("display: stored resolution %ux%u not applied\n", w, h);
 }
+
+// --- the refresh rate -------------------------------------------------
+//
+// The rates the driver has for the size ON SCREEN, so the list changes with
+// the resolution. NEVER STORED: a rate belongs to its size, and the one
+// driver with a choice keeps no mode over a restart (`mode_not_kept`).
+#define REFRESH_KEY "refresh_rate"
+
+static int rate_here(int index) { return display_rate_at((uint32_t)gfx_width(), (uint32_t)gfx_height(), index); }
+
+static int refresh_now(void) { return display_rate_name(display_refresh_mhz(), rate_here); }
+
+static int refresh_choice(int index, char *out, uint32_t out_size) {
+    int hz = rate_here(index);
+    if (!hz && index == 0) hz = refresh_now();   // no choice: the one there is, 0 for unknown
+    else if (!hz) return 0;
+    k_snprintf(out, out_size, "%d", hz);
+    return 1;
+}
+
+static int refresh_label(int index, char *out, uint32_t out_size) {
+    char hz[8];
+    if (!refresh_choice(index, hz, sizeof hz)) return 0;
+    if (hz[0] == '0') k_strlcpy(out, "Not known", out_size);
+    else k_snprintf(out, out_size, "%s Hz", hz);
+    return 1;
+}
+
+static void refresh_get(char *out, uint32_t out_size) { k_snprintf(out, out_size, "%d", refresh_now()); }
+
+static int refresh_apply(const char *value) {
+    uint32_t hz;
+    if (!k_parse_u32(value, &hz) || !hz) return SETTING_INVALID;
+    if ((int)hz != refresh_now() && !screen_set_mode_at((uint32_t)gfx_width(), (uint32_t)gfx_height(), hz))
+        return SETTING_INVALID;
+    return SETTING_UNSAVED;
+}
+
+static const char *refresh_unavailable(void) {
+    return rate_here(1) ? 0 : "This display has one refresh rate for its size";
+}
+
+static const struct setting g_refresh_setting = {
+    .who = SETTING_WHO_SEAT,
+    .name   = REFRESH_KEY,
+    .label  = "Refresh rate",
+    .type   = SETTING_TYPE_ENUM,
+    .file   = DISPLAY_CONFIG_FILE,
+    .category = "Display",
+    .group  = "Screen",
+    .choice = refresh_choice,
+    .choice_label = refresh_label,
+    .get    = refresh_get,
+    .apply  = refresh_apply,
+    .unavailable = refresh_unavailable,
+};
 
 // --- the scaling policy ------------------------------------------------
 //
@@ -249,5 +326,6 @@ static void scaling_init(void) {
 void display_config_setting_register(void) {
     setting_register(&g_brightness_setting);
     setting_register(&g_resolution_setting);
+    setting_register(&g_refresh_setting);
     setting_register(&g_scaling_setting);
 }

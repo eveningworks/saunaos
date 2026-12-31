@@ -387,6 +387,7 @@ int preview_placement_same(void);
 struct preview_screen {
     int panel_w, panel_h, mode_w, mode_h, can_scale;
     const char *scaling;
+    int hz;             // the mode's refresh, 0 when not known
     char caption[96];   // OUT: the line under the monitor
 };
 void preview_screen(struct ugfx_surface *s, int x, int y, int w, int h, struct preview_screen *ps);

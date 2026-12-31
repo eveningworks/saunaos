@@ -26,3 +26,18 @@ KTEST("screen", "setting the current mode is a no-op that succeeds, and an unlis
     KTEST_ASSERT_EQ(gfx_width(), w);
     KTEST_ASSERT_EQ(gfx_height(), h);
 }
+
+static int crt_rates(int i) {
+    static const int R[] = { 85, 75, 72, 60 };
+    return i >= 0 && i < 4 ? R[i] : 0;
+}
+static int no_rates(int i) { (void)i; return 0; }
+
+KTEST("screen", "a refresh is named as its rate is listed, 72.81 Hz as 72") {
+    KTEST_ASSERT_EQ(display_rate_name(72809, crt_rates), 72);
+    KTEST_ASSERT_EQ(display_rate_name(59940, crt_rates), 60);
+    KTEST_ASSERT_EQ(display_rate_name(85061, crt_rates), 85);
+    KTEST_ASSERT_EQ(display_rate_name(70069, crt_rates), 70);   // none near: rounded
+    KTEST_ASSERT_EQ(display_rate_name(59940, no_rates), 60);
+    KTEST_ASSERT_EQ(display_rate_name(0, no_rates), 0);
+}

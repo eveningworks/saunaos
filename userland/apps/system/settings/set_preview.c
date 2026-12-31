@@ -435,8 +435,10 @@ void preview_screen(struct ugfx_surface *s, int x, int y, int w, int h, struct p
 
     char *text = ps->caption;
     size_t cap_n = sizeof ps->caption;
+    char hz[24] = "";
+    if (ps->hz) snprintf(hz, sizeof hz, ", %d Hz", ps->hz);
     if (!scaled)
-        snprintf(text, cap_n, "%dx%d%s", mw, mh,
+        snprintf(text, cap_n, "%dx%d%s%s", mw, mh, hz,
                  ps->panel_w == mw && ps->panel_h == mh ? ", the panel's own size" : "");
     else
         snprintf(text, cap_n, "%dx%d on a %dx%d panel: %s", mw, mh, pw, ph,

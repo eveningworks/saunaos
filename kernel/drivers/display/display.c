@@ -378,6 +378,18 @@ uint32_t display_refresh_mhz(void) {
     return g_have_edid && g_edid.timing_count ? edid_refresh_mhz(&g_edid.timing[0]) : 0;
 }
 
+int display_rate_at(uint32_t w, uint32_t h, int index) {
+    return display_has(DISPLAY_CAP_MODESET) && g_active->rate_at ? g_active->rate_at(w, h, index) : 0;
+}
+
+int display_rate_name(uint32_t mhz, int (*at)(int index)) {
+    for (int i = 0, hz; at && (hz = at(i)); i++) {
+        uint32_t listed = (uint32_t)hz * 1000;
+        if ((mhz > listed ? mhz - listed : listed - mhz) < 1000) return hz;
+    }
+    return (int)((mhz + 500) / 1000);
+}
+
 int display_backlight_get(void) {
     if (!display_has(DISPLAY_CAP_BACKLIGHT)) return -1;
     return g_active->backlight_get();

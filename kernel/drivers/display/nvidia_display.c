@@ -73,6 +73,14 @@ static int nvidia_set_mode(const struct display_mode *m) {
     return 1;
 }
 
+static int nvidia_rate_at(uint32_t w, uint32_t h, int index) {
+    struct edid_timing t;
+    if (index < 0) return nvidia_mode_find(w, h, 0, &t) ? (int)((edid_refresh_mhz(&t) + 500) / 1000) : 0;
+    for (int hz = 255, n = 0; hz > 0; hz--)
+        if (nvidia_mode_find(w, h, (uint32_t)hz, &t) && n++ == index) return hz;
+    return 0;
+}
+
 static struct display_driver nvidia_driver = {   // its caps gain MODESET at INIT_SETTLE
     .name = "nvidia-display",
     .probe = nvidia_probe,
@@ -82,6 +90,7 @@ static struct display_driver nvidia_driver = {   // its caps gain MODESET at INI
     .set_mode = nvidia_set_mode,
     .mode_not_kept = 1,
     .refresh_mhz = nvidia_mode_refresh_mhz,
+    .rate_at = nvidia_rate_at,
 };
 
 int nvidia_display_modes(void) { return display_active() == &nvidia_driver && display_has(DISPLAY_CAP_MODESET); }

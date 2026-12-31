@@ -142,6 +142,9 @@ struct display_driver {
     // Optional: the refresh on the screen now, in millihertz, 0 for unknown.
     // Without it the EDID's preferred timing is believed.
     uint32_t (*refresh_mhz)(void);
+    // Optional: the rates set_mode takes for a size, in whole hertz and
+    // fastest first; 0 past the last. Index -1 is the one it picks itself.
+    int (*rate_at)(uint32_t w, uint32_t h, int index);
 
     // Required together when DISPLAY_CAP_BACKLIGHT. Levels are PERCENT,
     // 0..100; the driver owns the PWM duty behind them. set returns 1
@@ -228,6 +231,13 @@ int  display_mode_count(void);
 void display_mode_at(int index, struct display_mode *out);
 int  display_set_mode(const struct display_mode *mode);
 uint32_t display_refresh_mhz(void);   // the mode on screen's; 0 when not known
+// The rates a size can have, fastest first, 0 past the last; index -1 is the
+// one it gets when none is asked for. All 0 where the display has no choice.
+int  display_rate_at(uint32_t w, uint32_t h, int index);
+// A refresh as its rate is LISTED: VESA's "72 Hz" of 640x480 is 72.81, which
+// rounds to one in no list. `at` as display_rate_at() for a size; the nearest
+// whole number where none is within a hertz.
+int  display_rate_name(uint32_t mhz, int (*at)(int index));
 // Backlight, in percent. get returns -1 and set returns 0 without
 // DISPLAY_CAP_BACKLIGHT.
 int  display_backlight_get(void);

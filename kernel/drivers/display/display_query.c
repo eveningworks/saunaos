@@ -120,8 +120,53 @@ static const struct query_provider vblank_provider = {
     .field_count = sizeof vblank_q_fields / sizeof vblank_q_fields[0],
 };
 
+// QUERY_DISPLAY_MODES: LIST. Record `index`, or with `out` NULL how many.
+static int modes_walk(int index, struct query_display_mode *out) {
+    int n = 0;
+    for (int i = 0; i < display_mode_count(); i++) {
+        struct display_mode m;
+        display_mode_at(i, &m);
+        int picked = display_rate_at(m.width, m.height, -1);
+        for (int r = 0, hz; (hz = display_rate_at(m.width, m.height, r)) || r == 0; r++) {
+            if (out && n == index) {
+                k_memset(out, 0, sizeof *out);
+                out->width = m.width;
+                out->height = m.height;
+                out->hz = (uint64_t)hz;
+                if (hz == picked) out->flags |= QUERY_DISPLAY_MODE_F_PICKED;
+                return 1;
+            }
+            n++;
+            if (!hz) break;
+        }
+    }
+    return out ? 0 : n;
+}
+
+static int modes_q_count(void) { return modes_walk(0, 0); }
+static int modes_q_fill(int index, void *out) { return modes_walk(index, out); }
+
+static const struct query_field modes_q_fields[] = {
+    QUERY_FIELD(struct query_display_mode, width,  QUERY_TYPE_U64),
+    QUERY_FIELD(struct query_display_mode, height, QUERY_TYPE_U64),
+    QUERY_FIELD(struct query_display_mode, hz,     QUERY_TYPE_U64),
+    QUERY_FIELD(struct query_display_mode, flags,  QUERY_TYPE_U64),
+};
+
+static const struct query_provider modes_provider = {
+    .cls = QUERY_DISPLAY_MODES,
+    .name = "display_modes",
+    .record_size = sizeof(struct query_display_mode),
+    .flags = QUERY_F_LIST,
+    .count = modes_q_count,
+    .fill = modes_q_fill,
+    .fields = modes_q_fields,
+    .field_count = sizeof modes_q_fields / sizeof modes_q_fields[0],
+};
+
 static void display_query_init(void) {
     query_register(&display_provider);
+    query_register(&modes_provider);
     query_register(&vblank_provider);
 }
 INITCALL(display_query_init, INIT_QUERY);

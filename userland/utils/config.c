@@ -593,9 +593,9 @@ static int cmd_set(const char *name, const char *value) {
                 ch.choice = c;
                 if (usetting_dispatch(&ch) != 0) break;
                 put(" ");
-                // The DISPLAY name, which falls back to the value, so a
-                // refusal lists what a reader will see in the UI.
-                put(ch.label[0] ? ch.label : ch.value);
+                // The VALUE, which is what this command takes: "85", not
+                // the "85 Hz" System Settings shows for it.
+                put(ch.value);
             }
             put("\n");
             break;

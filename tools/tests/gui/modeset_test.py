@@ -24,7 +24,8 @@ WHAT IT ASSERTS, AND THE ORACLE
 3. IT COMES BACK: the original mode is restored the same way, and the
    setting reads back through the hardware (`config get`).
 4. A MODE THE DRIVER DOES NOT LIST IS REFUSED, and the screen is
-   untouched by the refusal.
+   untouched by the refusal. So is a refresh rate, with its reason, on a
+   display that has only one.
 5. AN ICON SAVED OFF A SMALLER SCREEN IS PULLED IN, NOT MOVED: one
    dragged to the far-right column is on screen at SMALL (the old
    desktop drew it past the edge -- the ASUS at 800x600, 2026-11-23),
@@ -252,6 +253,12 @@ def run(dbg, qmp, shot, orig, TARGET):
           or "invalid" in reply.lower(), reply.strip().replace("\r", " ")[-100:])
     check("...and the screen is untouched", screen(dbg) == TARGET and
           shot_size(qmp, shot("mode_refused.png")) == TARGET)
+
+    # No QEMU adapter has a choice of refresh rate: the row says so, and why.
+    # Setting one is the nvidia-display driver's, tried on the CRT itself.
+    reply = dbg.send("sh config set refresh_rate 60") or ""
+    check("a refresh rate is refused with its reason where the display has one",
+          "one refresh rate" in reply, reply.strip().replace("\r", " ")[-100:])
 
     # --- 4. and back ----------------------------------------------------
     set_res(dbg, *orig)
