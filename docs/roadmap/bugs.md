@@ -80,6 +80,4 @@ it has exonerated one this session and convicted another.
 - [ ] **A DESKTOP CUBE CAPTURE SHOWED THE SAVER'S OWN "Cube" TASKBAR BUTTON** -- details in bugs-details.md
 - [ ] **SHAPES' SPINNING TEAPOT TORE IN THE README'S `apps.png` (0e41efb6): the handle, the body's right edge and the spout jump sideways at the same heights, two frames of the spin in one picture.** -- details in bugs-details.md
 - [ ] **TASK MANAGER READ `(Not Responding)` WHILE DRAWING AND ANSWERING CLICKS** (bare-metal laptop, 2026-09-02, once; NOT reproduced; the WM's log line had rolled out of the klog ring) -- details in bugs-details.md
-- [ ] `stress 200` failed with "couldn't create test file" on the first command after a boot that had just replayed a journal transaction, then the identical command passed moments later -- virtio-blk, KVM
 - [ ] **A GUI CLIENT READ A SESSION-FONT GLYPH CELL AS ENTIRELY BLANK ONCE** after many face and size switches (not reproduced; a refused `font_face_build()` plausible, NOT established) -- details in bugs-details.md
-- [ ] One `etc_config_set()` write failed on a graphical boot, and did not reproduce
