@@ -22,6 +22,8 @@ it is saved.
   header to its first test is its setup) -- the slowest suites and tests
   printed, every suite and each test of a second or more recorded in
   `test_history.py` for `--times ktest_run`;
+  a KASAN build (`PROFILE=debug`) gets 1 GiB and a longer hang guard by
+  itself, since at 256 MiB its test volumes do not fit;
   `--virtio-disk PATH` attaches a second disk on virtio-blk, which then
   carries the filesystem while the IDE drive stays for the
   `[ata]`/`[atac]` suites, `--ahci-disk PATH` the same on an ICH9 AHCI

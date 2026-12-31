@@ -43,7 +43,6 @@ before writing a rate here, and before believing an old one.
 - [ ] **`animation_test`'s "glide pacing: the app's maximized frame is not held back by the glide" FAILS ON A SLOW GUEST** (2026-12-02, the Xeon runner, `gui_regress.py --remote`: a Haswell E5-2690 v3 VM at 2.6 GHz, TCG) -- details in test-flakes-details.md
 - [ ] **THE `tty` KTEST "dash runs a background job, foregrounds it, and survives Ctrl-C" FAILED 4 OF ~2,200 FULL `ktest_run`s** (three as a stall; last 2026-12-07, 440 clean runs since) -- details in test-flakes-details.md; `retry: ktest_run: dash runs a background job, foregrounds it, and survives Ctrl-C`
 - [ ] **THE `thread` KTEST "a ring-3 program can create, join and share with threads" FAILED 3 FULL `ktest_run`s** (2026-11-30, 12-03 and 12-28: `expected 0, got 2`) -- details in test-flakes-details.md; `retry: ktest_run: a ring-3 program can create, join and share with threads`
-- [ ] **`[win_input]` "SYS_WAIT_READY times out, wakes early, and consumes nothing" FAILED 2 RUNS IN 11 UNDER `PROFILE=debug`, THREE GUESTS AT ONCE** (2026-11-22, `win_input_test.c`:300, the helper no longer running 400 ms after its spawn) -- details in test-flakes-details.md
 
 ## Intermittent -- a rate, not a verdict
 

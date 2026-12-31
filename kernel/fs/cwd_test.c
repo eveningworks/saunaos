@@ -16,7 +16,7 @@
 #include "timer.h"
 
 #define CWD_TEST_PATH "/tests/cwd_test"
-#define TIMEOUT_TICKS 600 // 6s at the PIT's 100Hz
+#define TIMEOUT_TICKS 6000 // 60s at the PIT's 100Hz: only a hang reaches it
 
 KTEST("cwd", "chdir/getcwd, the path syscalls, and inheritance across spawn") {
     if (!fs_exists(CWD_TEST_PATH)) KTEST_SKIP("no " CWD_TEST_PATH " on this boot");

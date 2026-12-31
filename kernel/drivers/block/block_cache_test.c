@@ -137,7 +137,8 @@ KTEST("blkcache", "a page read twice survives a scan bigger than the cache") {
 // insert on another core grows it.
 
 #define HAM_PAGES 1536u    // 6 MiB a core
-#define HAM_ROUNDS 6000
+#define HAM_BURSTS 40
+#define HAM_BURST_ROUNDS 150   // 6000 rounds a core in all
 #define HAM_CORES 8        // one fake disk each; more cores sit it out
 static const struct block_device g_ham_disk[HAM_CORES];
 static volatile uint32_t g_ham_bad, g_ham_hits;
@@ -146,17 +147,21 @@ struct ham_arg {
     uint32_t me;
     uint32_t *buf;   // one page
     uint32_t *ver;   // HAM_PAGES: the version this core wrote last
+    uint64_t seed;   // carried from burst to burst
 };
 
 static uint32_t ham_word(uint32_t me, uint32_t page, uint32_t ver, uint32_t k) {
     return (me << 28) ^ (page << 12) ^ (ver * 0x9E3779B1u) ^ k;
 }
 
+// One BURST: a core waiting for the kernel lock answers calls, so this may
+// run while that core's ticket is the one served -- nobody gets the lock
+// until it returns (seek_hammer(), fd_lock_test.c).
 static void cache_hammer(void *argp) {
     struct ham_arg *a = argp;
     const struct block_device *d = &g_ham_disk[a->me];
-    uint64_t seed = 0x9E3779B97F4A7C15ull * (a->me + 1);
-    for (int r = 0; r < HAM_ROUNDS; r++) {
+    uint64_t seed = a->seed;
+    for (int r = 0; r < HAM_BURST_ROUNDS; r++) {
         seed = seed * 6364136223846793005ull + 1442695040888963407ull;
         uint32_t page = (uint32_t)(seed >> 33) % HAM_PAGES;
         if (seed & 1) {
@@ -173,6 +178,7 @@ static void cache_hammer(void *argp) {
             }
         }
     }
+    a->seed = seed;
 }
 
 static int bcache_row(void) {
@@ -190,6 +196,7 @@ KTEST("smp", "every core using the disk cache at once reads back exactly what it
     int ok = 1;
     for (int i = 0; i < cores; i++) {
         args[i].me = (uint32_t)i;
+        args[i].seed = 0x9E3779B97F4A7C15ull * (uint64_t)(i + 1);
         args[i].buf = kmalloc(4096);
         args[i].ver = kzalloc(HAM_PAGES * sizeof *args[i].ver);
         if (!args[i].buf || !args[i].ver) ok = 0;
@@ -204,9 +211,11 @@ KTEST("smp", "every core using the disk cache at once reads back exactly what it
     uint64_t cont = lockstat_at(bcache_row())->contended;
     g_ham_bad = g_ham_hits = 0;
     int ran = 1;
-    for (int i = 1; ok && i < cores; i++) ran += smp_call(i, cache_hammer, &args[i], 0);
-    if (ok) cache_hammer(&args[0]);
-    for (int i = 1; ok && i < cores; i++) smp_call_wait(i, 60000);
+    for (int b = 0; ok && b < HAM_BURSTS; b++) {
+        for (int i = 1; i < cores; i++) ran += smp_call(i, cache_hammer, &args[i], 0);
+        cache_hammer(&args[0]);
+        for (int i = 1; i < cores; i++) smp_call_wait(i, 60000);
+    }
     for (int i = 0; i < cores; i++) {
         bcache_forget(&g_ham_disk[i]);
         kfree(args[i].buf);

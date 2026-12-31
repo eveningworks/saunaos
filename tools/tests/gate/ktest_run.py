@@ -52,6 +52,23 @@ from host_latency import shallow_idle  # noqa: E402
 # did twice (2026-09-11, and 2026-11-25 with a 118 s PASS against 120 s).
 # The PASS line prints the suite's own time; keep this a few times that.
 DEFAULT_TIMEOUT = 300.0
+DEFAULT_MEM = 256
+
+# A KASAN KERNEL IS SLOWER AND BIGGER: its shadow is an eighth of RAM and
+# its heap is padded, so at 256 MiB the test volumes of 4 to 64 MiB do not
+# fit -- some tests skip, others fail ([blk-gone], [page-report]).
+KASAN_TIMEOUT = 1500.0
+KASAN_MEM = 1024
+
+
+def is_kasan_build(iso):
+    """Whether the build beside `iso` is a KASAN one (the Makefile's record)."""
+    flag = os.path.join(os.path.dirname(os.path.abspath(iso)), "build", ".sanitize-flag")
+    try:
+        with open(flag) as f:
+            return "KASAN=1" in f.read().split()
+    except OSError:
+        return False
 
 
 def fail(message, facts):
@@ -190,10 +207,11 @@ def run():
     ap.add_argument("--iso", default="saunaos.iso")
     ap.add_argument("--disk", default="disk.img")
     ap.add_argument("--suite", default="", help="run only this suite (e.g. fs, mm, lib)")
-    ap.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT,
+    ap.add_argument("--timeout", type=float, default=None,
                     help="seconds allowed for the boot, and again for the "
                          "suite from the moment it is sent (a hang guard, "
-                         "not a budget for both)")
+                         f"not a budget for both; default {DEFAULT_TIMEOUT:.0f}, "
+                         f"{KASAN_TIMEOUT:.0f} for a KASAN build)")
     ap.add_argument("--virtio-disk", default=None,
                     help="also attach PATH as a virtio-blk disk. With the `virtioblk` "
                          "boot flag baked into the ISO, the filesystem then lives on "
@@ -204,9 +222,9 @@ def run():
                          "KTESTs keep the IDE drive.")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT,
                     help="COM1's TCP port on the host")
-    ap.add_argument("--mem", type=int, default=256, metavar="MIB",
-                    help="guest RAM in MiB (default 256). 8192 is what makes the "
-                         "mm suite's above-4-GiB check run rather than skip.")
+    ap.add_argument("--mem", type=int, default=None, metavar="MIB",
+                    help=f"guest RAM in MiB (default {DEFAULT_MEM}, {KASAN_MEM} for a "
+                         "KASAN build). 8192 is what makes the mm suite's above-4-GiB check run rather than skip.")
     ap.add_argument("--cpus", type=int, default=4, metavar="N",
                     help="vCPUs (default 4): the [smp] KTESTs start the others and "
                          "the suite runs with them scheduling, which one vCPU would leave untested.")
@@ -220,6 +238,11 @@ def run():
     if not os.path.exists(args.iso):
         print(f"ktest_run: {args.iso} not found -- build it first (make iso)")
         return 1
+    kasan = is_kasan_build(args.iso)
+    if args.mem is None:
+        args.mem = KASAN_MEM if kasan else DEFAULT_MEM
+    if args.timeout is None:
+        args.timeout = KASAN_TIMEOUT if kasan else DEFAULT_TIMEOUT
 
     guest = SerialGuest(args.iso, args.disk, port=args.port,
                         qemu_log=args.qemu_log, virtio_disk=args.virtio_disk,

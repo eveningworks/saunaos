@@ -47,7 +47,6 @@ it has exonerated one this session and convicted another.
 - [ ] **ON THE ASUS A CONNECT TO THE DEV HOST'S UPDATE SERVER SOMETIMES GETS NO SYN-ACK: `cannot connect ... connection reset by peer`.** -- details in bugs-details.md
 - [ ] **SUSTAINED USB-STORAGE I/O STALLS THE WHOLE MACHINE UNDER QEMU (NOT ON THE ASUS).** -- details in bugs-details.md
 - [ ] **A USB3 HUB RESETS THE BARE-METAL ASUS, AND EVERY SOFTWARE EXPLANATION IS NOW ELIMINATED.** -- details in bugs-details.md
-- [ ] **UNDER `PROFILE=debug` THE FULL KTEST SUITE HUNG IN `[smp]` ON THE KERNEL LOCK WITH NO HOLDER RECORDED** (2026-11-22, 1 run in 1; `ktest smp` alone 7 in 7; cause NOT established) -- details in bugs-details.md
 
 ## Intermittent -- a rate, not a verdict
 - [ ] **THE ASUS FLASHED A RED PANIC SCREEN WHILE REBOOTING -- NOT SEEN SINCE 2026-10-16, AND ITS TEXT WOULD BE KEPT NOW.** (0 in 46 deliberate restarts on 2026-12-30; cause NOT established) -- details in bugs-details.md

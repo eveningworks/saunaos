@@ -295,7 +295,6 @@ void __attribute__((noinline)) slot_free(int slot) {
     int pid = procs[slot].pid;
     procs[slot].ext->free_site = (uintptr_t)__builtin_return_address(0);
     procs[slot].ext->free_pid  = pid;
-    procs[slot].ext->free_core = (int)spin_cpu_index();
     procs[slot].ext->free_ns   = clocksource_now_ns();
     if (procs[slot].fd_holds)   // a frame abandoned with a hold: that description never closes
         klog_printf(KLOG_ERR "sched: pid %d freed holding %u open-file description(s)\n",
@@ -315,6 +314,7 @@ void __attribute__((noinline)) slot_free(int slot) {
     // and the clears below then wiped the newcomer's pid: a live thread
     // with pid 0, which panics the machine when it exits.
     uint64_t f = irq_save();
+    procs[slot].ext->free_core = (int)spin_cpu_index();
     if (pid > 0 && pid < SCHED_PID_MAX && g_pid_slot[pid] == slot + 1) g_pid_slot[pid] = 0;
     sched_set_state(slot, SCHED_UNUSED);   // its chain, pi_lock and queue: hold none of them here
     if (g_test_slot_unused) g_test_slot_unused(slot);
