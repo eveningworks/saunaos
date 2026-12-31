@@ -1822,6 +1822,11 @@ static void req_fullscreen(int from, struct wmchan_msg *m) {
     if (idx >= 0) wm_set_fullscreen(idx, m->a, 1);
 }
 
+static void req_screen_mode(int from, struct wmchan_msg *m) {
+    int idx = find_client_window(from, m->window);
+    if (idx >= 0) wm_screenmode_ask(idx, m->a, m->b, m->c & 0xFFFF, (m->c & WIN_SCREEN_MODE_ANY) != 0);
+}
+
 static void req_cursor(int from, struct wmchan_msg *m) {
     on_window_cursor(from, m->window, m->a);
 }
@@ -2224,6 +2229,7 @@ static void (*const wm_req_table[])(int, struct wmchan_msg *) = {
     [WIN_REQ_HINTS] = req_hints,
     [WIN_REQ_MOVE_START] = req_move_start,
     [WIN_REQ_FULLSCREEN] = req_fullscreen,
+    [WIN_REQ_SCREEN_MODE] = req_screen_mode,
     [WIN_REQ_WINDOW_STATE] = req_window_state,
     [WIN_REQ_SET_POINTER] = req_set_pointer,
     [WIN_REQ_POINTER_LOCK] = req_pointer_lock,

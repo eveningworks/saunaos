@@ -1919,6 +1919,27 @@ struct win_shell_toast {
     uint16_t r[4][4];   // x, y, w, h of each button
 };
 
+// --- a game in its own screen mode ----------------------------------------
+//
+// A WINDOW NAMES THE MODE ITS PICTURE IS MADE FOR, and the compositor BORROWS
+// it while that window is fullscreen and in front -- ChangeDisplaySettings'
+// CDS_FULLSCREEN, with the compositor in charge. Every other window stays as
+// it is, told nothing, and the desktop's mode is back as soon as another
+// window comes forward, the window leaves fullscreen, or it is gone. A mode
+// the display does not take leaves the window scaled, as without this.
+// window = which; a, b, c = w, h, hz (0: the display's pick), a = 0 for none;
+// Only on an analog monitor whose modes can be set, or with
+// WIN_SCREEN_MODE_ANY in c on any display.
+#define WIN_REQ_SCREEN_MODE   76
+#define WIN_SCREEN_MODE_ANY   0x10000
+
+// The compositor's half: a, b, c = the mode to borrow, a = 0 to give the
+// desktop's back. The kernel keeps the desktop's mode, so a compositor that
+// died with one borrowed finds it back when it claims the role. No
+// WIN_EV_SCREEN follows: WIN_REQ_FB_MAP again on every answer. Compositor
+// only; -1 when the display refused.
+#define WIN_REQ_FB_MODE       77
+
 // --- the taskbar (docs/design/deskshell-design.md, stage 4) --------------
 //
 // THE WINDOW LIST IS THE COMPOSITOR'S: it keeps the windows and which the

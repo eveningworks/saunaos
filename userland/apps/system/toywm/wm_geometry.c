@@ -178,8 +178,10 @@ int wm_geometry_restore(int idx) {
     // the user had deliberately placed -- 200,150 came back as 200,120
     // the first time this was tried. Off the screen entirely is the
     // only thing being prevented here.
-    if (x > screen_w - w) x = screen_w - w;
-    if (y > screen_h - h) y = screen_h - h;
+    int dw, dh;
+    wm_desk_size(&dw, &dh);
+    if (x > dw - w) x = dw - w;
+    if (y > dh - h) y = dh - h;
     if (x < 0) x = 0;
     if (y < 0) y = 0;   // the title bar must be reachable
 

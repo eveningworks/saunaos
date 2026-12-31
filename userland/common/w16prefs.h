@@ -57,6 +57,8 @@ enum { W16_SCALE_AUTO, W16_SCALE_1, W16_SCALE_1_25, W16_SCALE_1_5, W16_SCALE_1_7
        W16_SCALE_2_5, W16_SCALE_3, W16_SCALE_COUNT };
 extern const int w16_prefs_scale_q[W16_SCALE_COUNT];   // [W16_SCALE_AUTO] is 0
 enum { W16_METHOD_SHARP, W16_METHOD_PIXELS, W16_METHOD_SMOOTH };
+// Fullscreen in the program's own screen mode: on a CRT, on any display that takes it, or never.
+enum { W16_OWNMODE_AUTO, W16_OWNMODE_ALWAYS, W16_OWNMODE_NEVER };
 enum { W16_FRAME_31, W16_FRAME_DESKTOP };
 enum { W16_VER_310, W16_VER_311, W16_VER_300 };
 enum { W16_FAULT_BOX, W16_FAULT_REPORT };
@@ -175,6 +177,7 @@ struct w16_prefs {
     int dos_fit;                     // W16_FIT_*: how fullscreen's picture is sized
     int dos_lock;                    // the pointer locks once the program takes the mouse: Ctrl+F10's last word, kept
     int dos_steady;                  // W16_STEADY_*: Reduce flicker; Auto's finding is written as On
+    int own_mode;                    // W16_OWNMODE_*: every program's, never one's own
     int dos_fps;                     // the DOS window's frame-rate readout shown: every program's, never one's own
 };
 

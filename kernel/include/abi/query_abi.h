@@ -2205,6 +2205,7 @@ struct query_display {
     char     panel[QUERY_DISPLAY_NAME_MAX];  // the EDID monitor name, or ""
     char     vendor[4];                      // the PNP id's three letters
     uint64_t now_mhz;          // the refresh of the mode on screen, in millihertz; 0 unknown
+    uint64_t own_width, own_height;   // the desktop's size, also while a game's mode is on screen
 };
 
 struct query_cpu {

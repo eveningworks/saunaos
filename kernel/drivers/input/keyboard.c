@@ -3,6 +3,7 @@
 #include "keyboard.h"
 #include "keyboard_layout.h"
 #include "io.h"
+#include "screen.h"   // screen_return()
 #include "vga.h"
 #include "klog.h"
 #include "scheduler.h" // scheduler_idle(), and the fd-0 reader wake below
@@ -841,7 +842,11 @@ int keyboard_getchar_mods(uint8_t *out_mods) {
         // drawing too.
         // A held screen (vga.h) whose desktop never came back: the
         // console takes the screen AND the keyboard.
-        if (vga_hold_expired()) keyboard_suspend_blocking(0);
+        if (vga_hold_expired()) {
+            keyboard_suspend_blocking(0);
+            screen_return();   // the desktop may have died in a game's mode
+            vga_resume();
+        }
         if (!keyboard_blocking_suspended()) {
             vga_cursor_tick();
         }

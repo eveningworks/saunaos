@@ -249,7 +249,13 @@ static void full_fit(int sw, int sh) {
 static void update_full(struct uapp *a) {
     pthread_mutex_lock(&g_w16.lock);
     int want = covers_screen(), ww = w16_up(g_w16.win.w), wh = w16_up(g_w16.win.h);
+    int fits_vga = g_w16.win.w == W16_SCREEN_W && g_w16.win.h == W16_SCREEN_H;
     pthread_mutex_unlock(&g_w16.lock);
+    // The 640 x 480 it was written for, as the screen's own mode where that is wanted (Options > Display);
+    // a larger one has the desktop's.
+    int own = want && g_w16_prefs.own_mode != W16_OWNMODE_NEVER && fits_vga;
+    if (own) uapp_set_screen_mode(a, W16_SCREEN_W, W16_SCREEN_H, 60, g_w16_prefs.own_mode == W16_OWNMODE_ALWAYS);
+    else uapp_set_screen_mode(a, 0, 0, 0, 0);
     if (want == g_full) return;
     g_full = want;
     if (want) g_prog_q = g_w16_q;

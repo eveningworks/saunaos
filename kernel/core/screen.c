@@ -25,24 +25,69 @@ int screen_mode_listed(uint32_t w, uint32_t h) {
     return 0;
 }
 
+// What screen_return() goes back to, under g_lock.
+static struct { int on; uint32_t w, h, hz; } g_own;
+
+void screen_own_size(uint32_t *w, uint32_t *h) {
+    int on = g_own.on;
+    *w = on ? g_own.w : (uint32_t)gfx_width();
+    *h = on ? g_own.h : (uint32_t)gfx_height();
+}
+
 int screen_set_mode(uint32_t w, uint32_t h) {
-    if ((uint32_t)gfx_width() == w && (uint32_t)gfx_height() == h) return 1;
+    // Not when it is only borrowed: asked for by a person, it is to stay.
+    if ((uint32_t)gfx_width() == w && (uint32_t)gfx_height() == h && !g_own.on) return 1;
     if (!screen_mode_listed(w, h)) return 0;
     return screen_set_mode_at(w, h, 0);
 }
 
 // One change at a time: each is many steps, and preemptible between them.
 static struct kmutex g_lock;
-static int set_mode_at(uint32_t w, uint32_t h, uint32_t hz);
+static int set_mode_at(uint32_t w, uint32_t h, uint32_t hz, int tell);
 
 int screen_set_mode_at(uint32_t w, uint32_t h, uint32_t hz) {
     kmutex_lock(&g_lock);
-    int ok = set_mode_at(w, h, hz);
+    int ok = set_mode_at(w, h, hz, 1);
+    if (ok) g_own.on = 0;
     kmutex_unlock(&g_lock);
     return ok;
 }
 
-static int set_mode_at(uint32_t w, uint32_t h, uint32_t hz) {
+static int own_rate(int i) { return display_rate_at(g_own.w, g_own.h, i); }
+
+// ANY PROGRAM'S WINDOW CAN ASK, so not every size a driver might take: what
+// a person could set, and VGA's own three that no list shows.
+static int borrowable(uint32_t w, uint32_t h) {
+    return (w == 640 && (h == 350 || h == 400)) || (w == 720 && h == 400) || screen_mode_listed(w, h);
+}
+
+int screen_borrow(uint32_t w, uint32_t h, uint32_t hz) {
+    if (!borrowable(w, h)) return 0;
+    kmutex_lock(&g_lock);
+    if (!g_own.on) {
+        g_own.w = (uint32_t)gfx_width();
+        g_own.h = (uint32_t)gfx_height();
+        // 0 where the display has no choice of rate: whatever it gives.
+        g_own.hz = own_rate(0) ? (uint32_t)display_rate_name(display_refresh_mhz(), own_rate) : 0;
+    }
+    int ok = set_mode_at(w, h, hz, 0);
+    if (ok) g_own.on = 1;
+    kmutex_unlock(&g_lock);
+    return ok;
+}
+
+int screen_return(void) {
+    kmutex_lock(&g_lock);
+    int ok = !g_own.on || set_mode_at(g_own.w, g_own.h, g_own.hz, 0);
+    if (ok) g_own.on = 0;
+    kmutex_unlock(&g_lock);
+    return ok;
+}
+
+// `tell`: the compositor hears of it, and the consoles take the new size,
+// blank. Not for a borrowed mode: the compositor asked, and the consoles'
+// own size comes back before one is shown.
+static int set_mode_at(uint32_t w, uint32_t h, uint32_t hz, int tell) {
     if (!display_has(DISPLAY_CAP_MODESET) || hz > 255) return 0;
 
     struct display_mode m = { .width = w, .height = h, .bpp = 32, .hz = (uint8_t)hz };
@@ -63,11 +108,11 @@ static int set_mode_at(uint32_t w, uint32_t h, uint32_t hz) {
         win_surface_remode();   // ends the prepare's no-op presents
         return 0;
     }
-    vga_reflow();
+    if (tell) vga_reflow();
     mouse_set_bounds(gfx_width(), gfx_height());
     if (!win_surface_remode())
         klog_write(KLOG_ERR "screen: the compositor's grant could not be re-mapped\n");
-    win_server_screen_changed(gfx_width(), gfx_height());
+    if (tell) win_server_screen_changed(gfx_width(), gfx_height());
     klog_printf("screen: mode %dx%d, %d scanout(s)\n", gfx_width(), gfx_height(),
                 display_scanout_count());
     return 1;

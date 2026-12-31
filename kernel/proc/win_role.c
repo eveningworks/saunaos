@@ -17,6 +17,7 @@
 #include "font_ttf.h" // the glyph tables WIN_REQ_FONT shares out
 #include "font_face.h" // ...or the runtime atlas, when a face is loaded
 #include "gfx.h"      // gfx_font_size() -- which variant is active
+#include "screen.h"         // screen_borrow() -- WIN_REQ_FB_MODE
 #include "win_surface.h" // the compositor's framebuffer grant (M41 stage 4a)
 #include "timer.h"       // coarse_ticks() -- the ring-3 debug leg's deadline
 #include "win_input.h"   // the compositor's queue -- tell_compositor(), and reset with the role
@@ -235,6 +236,7 @@ int win_server_request(int pid, struct win_request_msg *req) {
                             pid, g_comp_pid);
                 return 0;
             }
+            screen_return();   // a mode the last holder borrowed and could not give back
             return win_server_set_compositor(pid, vmm_current_pml4());
         }
         // Releasing is only yours to do. Without this any process could
@@ -264,6 +266,11 @@ int win_server_request(int pid, struct win_request_msg *req) {
         req->mods = (uint32_t)count;
         req->window = (uint32_t)back;
         return 0;
+    }
+    if (req->type == WIN_REQ_FB_MODE) {
+        if (pid != g_comp_pid || !g_comp_pid || req->a < 0 || req->b < 0 || req->c < 0) return -1;
+        int ok = req->a ? screen_borrow((uint32_t)req->a, (uint32_t)req->b, (uint32_t)req->c) : screen_return();
+        return ok ? 0 : -1;
     }
     if (req->type == WIN_REQ_FB_PRESENT) {
         // The compositor, or the one client it leased the grant to;
@@ -514,6 +521,7 @@ static void compositor_gone(int held) {
                        : "win: compositor handed over -- holding its last frame for the next\n");
         return;
     }
+    screen_return();   // no desktop follows to do it: the console is not a game's
     // Shutting down: the shutdown screen, not the console's log and prompt.
     if (splash_shutdown_takeover()) return;
     vga_resume();

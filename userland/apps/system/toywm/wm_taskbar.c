@@ -115,9 +115,9 @@ void taskbar_menu_anchor(int pos, int *x, int *y) {
     }
 }
 
-// The screen less `t` pixels on the strip's edge.
-static void screen_less(int t, struct urect *r) {
-    r->x = 0; r->y = 0; r->w = screen_w; r->h = screen_h;
+// `r`, at 0,0, less `t` pixels on the strip's edge.
+static void edge_less(int t, struct urect *r) {
+    r->x = 0; r->y = 0;
     switch (g_edge) {
     case TASKBAR_EDGE_TOP:   r->y = t; r->h -= t; break;
     case TASKBAR_EDGE_LEFT:  r->x = t; r->w -= t; break;
@@ -126,8 +126,17 @@ static void screen_less(int t, struct urect *r) {
     }
 }
 
-void wm_workarea(struct urect *r) { screen_less(taskbar_reserved(), r); }
-void wm_dock_area(struct urect *r) { screen_less(taskbar_thick, r); }
+// Where WINDOWS go: the desktop's, whatever mode a game has borrowed.
+void wm_workarea(struct urect *r) {
+    wm_desk_size(&r->w, &r->h);
+    edge_less(taskbar_reserved(), r);
+}
+// Where a card or a menu docks: on the screen there is.
+void wm_dock_area(struct urect *r) {
+    r->w = screen_w;
+    r->h = screen_h;
+    edge_less(taskbar_thick, r);
+}
 
 void wm_damage_workarea(void) {
     struct urect r;

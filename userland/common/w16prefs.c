@@ -19,6 +19,7 @@
 
 static const char *const SCALE_WORDS[] = { "auto", "1", "1.25", "1.5", "1.75", "2", "2.5", "3" };
 const int w16_prefs_scale_q[W16_SCALE_COUNT] = { 0, 4, 5, 6, 7, 8, 10, 12 };
+static const char *const OWNMODE_WORDS[] = { "auto", "always", "never" };
 static const char *const METHOD_WORDS[] = { "sharp", "pixels", "smooth" };
 static const char *const FRAME_WORDS[] = { "win31", "desktop" };
 static const char *const VERSION_WORDS[] = { "3.10", "3.11", "3.00" };
@@ -145,6 +146,7 @@ const struct upref w16_prefs_keys[] = {
     UPREF_BOOL_KEY("add_folder", struct w16_prefs, add_folder, 1),
     UPREF_BOOL_KEY("sound_drv", struct w16_prefs, sound_drv, 1),
     UPREF_WORD_KEY("truetype", struct w16_prefs, truetype, TT_WORDS, 2, W16_TT_SMOOTH),
+    UPREF_WORD_KEY("own_mode", struct w16_prefs, own_mode, OWNMODE_WORDS, 3, W16_OWNMODE_AUTO),
     UPREF_BOOL_KEY("dos_fps", struct w16_prefs, dos_fps, 0),
     UPREF_TEXT_KEY("cd_drives", struct w16_prefs, cd_drives, "", is_drive_letters),
     LABEL_KEY(d, 0), LABEL_KEY(e, 1), LABEL_KEY(f, 2), LABEL_KEY(g, 3), LABEL_KEY(h, 4), LABEL_KEY(i, 5),

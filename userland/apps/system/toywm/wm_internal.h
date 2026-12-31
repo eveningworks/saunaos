@@ -23,6 +23,19 @@
 extern struct ugfx_screen g_wm_screen;
 // WIN_EV_SCREEN: re-map the grant and re-lay out for the new size (wm.c).
 void wm_screen_changed(void);
+// A mode borrowed for the front fullscreen window, or given back
+// (wm_screenmode.c): once per loop, before a frame. wm_screen_adopt() takes
+// the screen's new size with every window but a fullscreen one left alone.
+void wm_screenmode_update(void);
+void wm_screenmode_ask(int idx, int w, int h, int hz, int any);
+int  wm_screen_adopt(void);
+// THE DESKTOP'S OWN SIZE, which screen_w and screen_h are not while a game's
+// mode is on screen: what every window but the game's is placed and sized by.
+void wm_desk_size(int *w, int *h);
+void wm_screenmode_end(void);           // give it back now, before what is laid out next
+void wm_screenmode_forget(void);        // somebody else set the screen's mode
+int  wm_screenmode_defers_layout(void); // 1: a mode is borrowed, and the layout is made after it
+int  wm_dialog_owner_index(int i);      // the window an owned dialog belongs to, or -1
 void wm_layout_changed(void); // the usable area moved: relay windows and the grid
 // What the theme makes the chrome measure: WM_TITLEBAR_H and the two borders.
 struct wm_chrome_size { int bar, frame, fixed; };

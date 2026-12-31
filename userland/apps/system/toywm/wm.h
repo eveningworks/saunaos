@@ -91,6 +91,10 @@ struct window {
     // screen and there is no chrome (window_content_*, wm.c).
     int fullscreen;
     enum window_state fs_prev;
+    // The screen mode its fullscreen picture is made for (WIN_REQ_SCREEN_MODE),
+    // mode_w 0 for none; `mode_any`: on any display, not only a CRT;
+    // `mode_no`: the display refused it. wm_screenmode.c.
+    int mode_w, mode_h, mode_hz, mode_any, mode_no;
     // What a MINIMIZED window restores to -- normal or maximized, the
     // shape of Windows' WPF_RESTORETOMAXIMIZED. Set and read only by
     // wm_window_minimize()/wm_window_unminimize() (wm_input.c).

@@ -1061,6 +1061,13 @@ int uapp_launch(struct uapp *a, char *const argv[]);
 // flip on the app's behalf, and the app notices nothing.
 void uapp_set_fullscreen(struct uapp *a, int on);
 
+// THE SCREEN MODE its fullscreen picture is made for, which the screen then
+// has while this window is fullscreen and in front (WIN_REQ_SCREEN_MODE) --
+// `hz` 0 for the display's pick, w = 0 for none. `any`: on any display that
+// takes it, else only on a CRT. The screen's new size arrives as a resize; a
+// mode the display refuses changes nothing.
+void uapp_set_screen_mode(struct uapp *a, int w, int h, int hz, int any);
+
 // THE WINDOW'S OWN BUTTONS, for an app drawing its frame (UAPP_NO_DECOR)
 // -- xdg_toplevel.set_minimized / set_maximized. A maximize or restore
 // comes back as a resize proposal, on_resize then seeing

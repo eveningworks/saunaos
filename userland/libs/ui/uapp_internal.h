@@ -243,6 +243,7 @@ struct uapp {
     // on every move.
     int motion_cursor;
     int fullscreen;    // as last asked for, or as the window menu's proposal said
+    int mode_w, mode_h, mode_hz, mode_any;   // uapp_set_screen_mode()'s, sent again to a new compositor
     int fs_asked;      // a request not yet answered: a proposal in the other state is older than it
     int maximized;     // the last WIN_EV_RESIZE's WIN_RESIZE_MAXIMIZED
     // The lease (WIN_EV_SCANOUT): the toplevel draws into the display's

@@ -232,20 +232,6 @@ link can stay up, a new mode is the transcoder's timing and M/N alone.
 "Intel modesetting: external outputs on DDI B-D" in the Hardware section is
 the general form of this.
 
-### CRT: a full-screen DOS or Windows 3.x game shown in its own video mode, a new mode followed once it has settled
-
-| The game's mode | The CRT's |
-|---|---|
-| 320x200 | 640x400 at 70 Hz, each line twice, as a VGA card sent it |
-| text | 720x400 at 70 Hz |
-| 640x350 | 640x350 at 70 Hz |
-| 320x240, 640x480, Windows 3.x, most 3dfx games | 640x480 at 60 Hz |
-| 800x600, 1024x768 | the same, at 70-75 Hz where the monitor can |
-
-A CRT goes black for a moment at each change, and some games go from text to
-an intro to the game within seconds, so a mode is followed once it has stayed.
-The desktop's own size comes back when the game ends or leaves full screen.
-
 ### CRT: the emulated VGA's retrace follows the monitor's, so each of a game's pictures is shown exactly once
 
 The DOS machine's retrace comes from emulated time at 70 Hz and the screen has

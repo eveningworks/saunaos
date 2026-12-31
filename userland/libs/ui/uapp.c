@@ -307,8 +307,11 @@ void clamp_to_screen(int *w, int *h) {
     struct query_display d;
     if (sys_query_record(QUERY_DISPLAY, 0, &d, sizeof d) >= (int)sizeof d &&
         d.width > 0 && d.height > 0) {
-        if ((int)d.width < mw) mw = (int)d.width;
-        if ((int)d.height < mh) mh = (int)d.height;
+        // The desktop's own size where a game's mode is on screen for now.
+        int sw = (int)(d.own_width > d.width ? d.own_width : d.width);
+        int sh = (int)(d.own_height > d.height ? d.own_height : d.height);
+        if (sw < mw) mw = sw;
+        if (sh < mh) mh = sh;
     }
     if (*w > mw) *w = mw;
     if (*h > mh) *h = mh;
@@ -572,6 +575,16 @@ void uapp_set_fullscreen(struct uapp *a, int on) {
     a->fs_asked = 1;
     if (on && !a->shown) a->hold_until_ms = sys_monotonic_ns() / 1000000ULL + 300;
     wmchan_send(WIN_REQ_FULLSCREEN, a->window, on, 0, 0, 0);
+}
+
+void uapp_set_screen_mode(struct uapp *a, int w, int h, int hz, int any) {
+    if (!a || !a->running) return;
+    if (a->mode_w == w && a->mode_h == h && a->mode_hz == hz && a->mode_any == any) return;
+    a->mode_w = w;
+    a->mode_h = h;
+    a->mode_hz = hz;
+    a->mode_any = any;
+    wmchan_send(WIN_REQ_SCREEN_MODE, a->window, w, h, hz | (any ? WIN_SCREEN_MODE_ANY : 0), 0);
 }
 
 // The toolkit's own channel, for a library that must not open a second

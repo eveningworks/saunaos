@@ -1048,6 +1048,7 @@ them by title.
 
 - [x] CRT: mode changes on the GTX 970 (GM204) through its core display channel, nouveau's way -- instead of the two above, or after them
 - [x] CRT: the standard VGA and VESA timings at 70-75 Hz, offered only inside the limits the monitor reports
+- [x] CRT: a full-screen DOS or Windows 3.x game shown in its own video mode, a new mode followed once it has settled
 
 
 ## Hardware

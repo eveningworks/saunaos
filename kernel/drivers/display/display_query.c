@@ -5,6 +5,7 @@
 #include "query.h"
 #include "display.h"
 #include "edid.h"
+#include "screen.h"   // screen_own_size()
 #include "string.h"
 #include "initcall.h"
 
@@ -34,6 +35,10 @@ static int display_q_fill(int index, void *out) {
     if (!display_power_get()) q->flags |= QUERY_DISPLAY_F_OFF;
     if (d->mode_not_kept) q->flags |= QUERY_DISPLAY_F_NOT_KEPT;
     q->now_mhz = display_refresh_mhz();
+    uint32_t ow, oh;
+    screen_own_size(&ow, &oh);
+    q->own_width = ow;
+    q->own_height = oh;
     copy_str(q->driver, sizeof q->driver, d->name);
     const struct display_edid *e = display_edid();
     if (e) {
@@ -67,6 +72,8 @@ static const struct query_field display_q_fields[] = {
     QUERY_FIELD(struct query_display, pixel_khz,     QUERY_TYPE_U64),
     QUERY_FIELD(struct query_display, refresh_mhz,   QUERY_TYPE_U64),
     QUERY_FIELD(struct query_display, now_mhz,       QUERY_TYPE_U64),
+    QUERY_FIELD(struct query_display, own_width,     QUERY_TYPE_U64),
+    QUERY_FIELD(struct query_display, own_height,    QUERY_TYPE_U64),
     QUERY_FIELD_AS(struct query_display, width_mm, "physical.width_mm", QUERY_TYPE_U64),
     QUERY_FIELD_AS(struct query_display, height_mm, "physical.height_mm", QUERY_TYPE_U64),
 };

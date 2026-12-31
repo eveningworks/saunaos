@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 47 | 89 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 11 |
 | [Storage](#storage) | 98 | 88 |
-| [The GUI](#the-gui) | 277 | 478 |
+| [The GUI](#the-gui) | 276 | 479 |
 | [Hardware](#hardware) | 132 | 212 |
 | [Tooling and docs](#tooling-and-docs) | 60 | 114 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **718** | **1220** |
+| **Total** | **717** | **1221** |
 <!-- END at-a-glance -->
 
 
@@ -805,7 +805,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Running 16-bit Windows programs (w16)
 **Needs:** nothing -- a ring-3 program; `docs/design/w16-design.md` is the plan.
-**Status (2026-12-29; `w16:`, `retrolauncher:`):** last shipped: a real-mode undefined opcode is INT 6, so Windows 3.11 starts on a 386 with HIMEM alone (5d183659a); before it the redesign's step 4 of 4 -- Favourites, Home's shelves and a category's games under its sub-categories (`dos-design/window.md`). Next: not picked -- the items below.
+**Status (2026-12-31; `w16:`, `retrolauncher:`):** last shipped: a full-screen DOS or Windows 3.x game in its own screen mode on a CRT (`own_mode`, Options > Display); before it a real-mode undefined opcode is INT 6, so Windows 3.11 starts on a 386 with HIMEM alone (5d183659a). Next: not picked -- the items below.
 
 - [ ] w16: a dialog template's x lands 3 px left of 3.11's -- Notepad's Page Setup at 17 where the reference has 20; y is exact
 - [ ] w16: a combo box's list reaching past its dialog's edge -- it opens upward when it cannot open down
@@ -918,18 +918,17 @@ The desktop is in ring 3 already. These are what it still lacks.
 *1 done -- [roadmap-done.md](roadmap-done.md#w16-dos-and-retro-launcher-on-linux)*
 
 ### A retro games PC on a CRT
-**Status (2026-12-31; `crt:`):** last shipped: a Refresh rate row in Settings, each size's rates listed as it is picked; before it a display driver for the GTX 970 (5bc086d4b). Next, picked: a full-screen game in its own mode, with an Automatic/Always/Never row in Retro Launcher's Options > Display.
+**Status (2026-12-31; `crt:`):** last shipped: a full-screen game in its own screen mode on a CRT, with an Automatic/Always/Never row in Retro Launcher's Options; before it Settings' Refresh rate row (e6fd7b366) and the GTX 970's display driver. Next: not picked -- the items below.
 
 **Needs:** the i7-6700 PC and a 15" CRT (1024x768 at most). A PC that starts in Retro Launcher and shows each DOS game in the game's own video mode. The screen modes come first: they are what may turn out not to work.
 
 - [ ] CRT: the i7-6700's own graphics (Skylake) in the Intel driver, with 640x400 at 70 Hz as a first test picture
 - [ ] CRT: mode changes on the motherboard's VGA port -- probably DisplayPort to a converter chip, where gen9 only sets HDMI and DVI
-- [ ] CRT: a full-screen DOS or Windows 3.x game shown in its own video mode, a new mode followed once it has settled
 - [ ] CRT: the emulated VGA's retrace follows the monitor's, so each of a game's pictures is shown exactly once
 - [ ] Retro Launcher full screen: big pictures, all of it from the keyboard, a pointer only once a mouse moves -- mockups first
 - [ ] A "SaunaOS Retro" boot entry: signs in and opens Retro Launcher full screen, with ways to the desktop and to turn off
 
-*2 done -- [roadmap-done.md](roadmap-done.md#a-retro-games-pc-on-a-crt)*
+*3 done -- [roadmap-done.md](roadmap-done.md#a-retro-games-pc-on-a-crt)*
 
 
 ## Hardware

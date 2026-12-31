@@ -252,6 +252,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `occlusion_test.py` -- Visible regions (userland/apps/system/toywm/wm_render.c): a window covered by an
 - `onebar_test.py` -- One bar: an app's menu bar folded behind its toolbar's ≡ (ui/uui_onebar.h), end to end in Log Viewer, then in every app that has one
 - `osk_test.py` -- the on-screen keyboard (userland/apps/system/toywm/osk.c)
+- `own_mode_test.py` -- A DOS game full screen in its own screen mode, and the desktop's back after it
 - `pager_test.py` -- The shared pager: it draws, it turns a page, and it puts the terminal back
 - `paint_test.py` -- Paint, end to end, read back from the PICTURE
 - `pins_gui_test.py` -- Pin to Places in the File Manager (base/upins.h): a folder's context

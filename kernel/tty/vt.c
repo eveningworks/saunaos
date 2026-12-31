@@ -12,6 +12,7 @@
 #include "vga.h"
 #include "keyboard.h"   // keyboard_compositor_owns()
 #include "win_role.h"   // win_server_desktop_shown()
+#include "screen.h"      // screen_return()
 #include "win_surface.h" // the compositor's scanouts, hidden behind a text VT
 #include "win_input.h"   // ...and its pointer
 #include "display.h"     // display_power_set()
@@ -90,6 +91,7 @@ int vt_text_shown(void) {
 // alone: a hung desktop cannot refuse the switch.
 static void desktop_shown(int on) {
     if (!on) {
+        screen_return();   // a game's mode is the desktop's to have, not a console's
         keyboard_desktop_hidden(1);
         win_input_set_hidden(1);
         win_surface_set_hidden(1);

@@ -754,6 +754,7 @@ void wm_set_fullscreen(int i, int on, int asked) {
         w = windows[window_count - 1];   // the raise moved it
     } else {
         w->fullscreen = 0;
+        wm_screenmode_end();   // first: its size on the desktop is no share of a game's screen
         if (w->fs_prev == WIN_MAXIMIZED) {
             w->state = WIN_MAXIMIZED;
             wm_geometry_maximize(w);

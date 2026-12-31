@@ -252,6 +252,9 @@ static struct {
     int lock_pending;             // Locked: lock once the pointer is over the picture (no click needed)
     // FULLSCREEN (Alt+Enter, the window menu, View): the picture fitted to the screen, on black, no
     // bars. Kept per program; a fullscreen left because the program ended is not the person's word.
+    int own_w, own_h;             // the screen mode asked for fullscreen's picture, 0 for none (own_mode_tick())
+    int due_w, due_h;             // the one the program's mode wants now, and since when
+    uint64_t due_ns;
     int full;
     int mode_gfx, mode_w, mode_h; // the shown mode, which the fit is for
     int full_ended;               // leaving because the program ended
@@ -919,6 +922,26 @@ static void box_shape(int *bw, int *bh, int *lines) {
     }
 }
 
+// The screen mode a VGA card would send for the program's mode, by its lines: 200 are sent twice, text is
+// 720x400, all at 70 Hz; 240 and 480 lines are 60 Hz; an SVGA mode is itself, at the display's own pick.
+static void own_screen(int *w, int *h, int *hz) {
+    int gh = g.mode_h;
+    *w = 640, *h = 480, *hz = 60;
+    if (!g.mode_gfx) *w = 720, *h = 400, *hz = 70;
+    else if (gh > 480) *w = g.mode_w, *h = gh, *hz = 0;
+    else if (gh == 200 || gh == 400) *h = 400, *hz = 70;
+    else if (gh == 350) *h = 350, *hz = 70;
+    else if (gh == 300) *w = 800, *h = 600, *hz = 0;
+}
+
+// The screen is in the mode asked for and the program still in the one it was asked for: the picture is
+// the whole of it, whatever the pixels' shape -- the monitor's glass makes it 4:3, as it made VGA's.
+static int own_mode_on(int aw, int ah) {
+    int w, h, hz;
+    own_screen(&w, &h, &hz);
+    return g.full && g.own_w && w == g.own_w && h == g.own_h && aw == w && ah == h;
+}
+
 // The picture in the aw x ah room at (ax, ay): the box as large as fits, or -- W16_FIT_WHOLE -- its
 // lines a whole number of the screen's each, the width at the box's shape; centred on black. A room
 // too small for one of each line fits instead. A window at its own size shows the box as its scale
@@ -927,7 +950,9 @@ static void fit_view(int ax, int ay, int aw, int ah) {
     int bw, bh, lines;
     box_shape(&bw, &bh, &lines);
     int w = aw, h = ah;
-    if (g.full || g.user_sized || aw != g.box_w || ah != g.box_h) {
+    if (own_mode_on(aw, ah)) {
+        // filled, below
+    } else if (g.full || g.user_sized || aw != g.box_w || ah != g.box_h) {
         h = (int)((int64_t)bh * aw / bw);
         if (h > ah) {
             h = ah;
@@ -1189,8 +1214,33 @@ static void speed_tick(struct uapp *a) {
     }
 }
 
+// Fullscreen in the program's own screen mode, asked for once its mode has STAYED: a monitor goes dark at
+// each change, and a game goes from text through a logo to its title in a second or two. The compositor
+// gives the mode only while this window is fullscreen and in front.
+#define OWN_MODE_NS 700000000ull
+static void own_mode_tick(struct uapp *a) {
+    if (g_w16_prefs.own_mode == W16_OWNMODE_NEVER || !g.full) {
+        g.due_w = 0;
+        return;
+    }
+    int w, h, hz;
+    own_screen(&w, &h, &hz);
+    if (w != g.due_w || h != g.due_h) {
+        g.due_w = w;
+        g.due_h = h;
+        g.due_ns = mono_ns();
+    }
+    if ((g.own_w == w && g.own_h == h) || mono_ns() - g.due_ns < OWN_MODE_NS) return;
+    g.own_w = w;
+    g.own_h = h;
+    uapp_set_screen_mode(a, w, h, hz, g_w16_prefs.own_mode == W16_OWNMODE_ALWAYS);
+    place(uapp_width(a), uapp_height(a));
+    uapp_redraw(a);
+}
+
 static int on_tick(struct uapp *a) {
     g.ticked = 1;
+    own_mode_tick(a);
     if (g.fps_on) fps_tick(a);
     speed_tick(a);
     unsigned frame = frame_now();

@@ -5,6 +5,7 @@
 #include "screen.h"
 #include "display.h"
 #include "gfx.h"
+#include "win_surface.h" // win_surface_holder() -- skip under a compositor
 #include "ktest.h"
 
 KTEST("screen", "the current mode is in the list, and the list is empty only without MODESET") {
@@ -40,4 +41,29 @@ KTEST("screen", "a refresh is named as its rate is listed, 72.81 Hz as 72") {
     KTEST_ASSERT_EQ(display_rate_name(70069, crt_rates), 70);   // none near: rounded
     KTEST_ASSERT_EQ(display_rate_name(59940, no_rates), 60);
     KTEST_ASSERT_EQ(display_rate_name(0, no_rates), 0);
+}
+
+KTEST("screen", "a borrowed mode gives the screen's own back, once, and a mode set for good keeps none") {
+    uint32_t w = (uint32_t)gfx_width(), h = (uint32_t)gfx_height();
+    if (win_surface_holder()) KTEST_SKIP("a compositor holds the screen");
+    KTEST_ASSERT_EQ(screen_return(), 1);                 // nothing borrowed
+    if (!display_has(DISPLAY_CAP_MODESET) || !screen_mode_listed(800, 600) || w == 800) KTEST_SKIP("no second mode here");
+    KTEST_ASSERT_EQ(screen_borrow(1, 1, 0), 0);          // a program's word is not enough
+    KTEST_ASSERT_EQ(screen_borrow(60000, 60000, 0), 0);
+    KTEST_ASSERT_EQ(screen_borrow(641, 400, 70), 0);
+    KTEST_ASSERT_EQ(screen_borrow(800, 600, 0), 1);
+    KTEST_ASSERT_EQ(gfx_width(), 800);
+    uint32_t ow, oh;
+    screen_own_size(&ow, &oh);
+    KTEST_ASSERT(ow == w && oh == h);
+    KTEST_ASSERT_EQ(screen_borrow(640, 480, 0), 1);      // changed while borrowed: the first is what is owed
+    KTEST_ASSERT_EQ(screen_return(), 1);
+    KTEST_ASSERT_EQ((uint32_t)gfx_width(), w);
+    KTEST_ASSERT_EQ((uint32_t)gfx_height(), h);
+    KTEST_ASSERT_EQ(screen_borrow(800, 600, 0), 1);
+    KTEST_ASSERT_EQ(screen_set_mode(800, 600), 1);       // the borrowed size, asked for: it stays
+    KTEST_ASSERT_EQ(screen_return(), 1);
+    KTEST_ASSERT_EQ(gfx_width(), 800);
+    KTEST_ASSERT_EQ(screen_set_mode(w, h), 1);
+    KTEST_ASSERT_EQ((uint32_t)gfx_width(), w);
 }

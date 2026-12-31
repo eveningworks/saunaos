@@ -46,6 +46,9 @@ static int toplevel_again(struct uapp *a) {
         return 0;
     uapp_declare(a);
     if (a->fullscreen) wmchan_send(WIN_REQ_FULLSCREEN, a->window, 1, 0, 0, 0);
+    if (a->mode_w)
+        wmchan_send(WIN_REQ_SCREEN_MODE, a->window, a->mode_w, a->mode_h,
+                    a->mode_hz | (a->mode_any ? WIN_SCREEN_MODE_ANY : 0), 0);
     a->tb_sent_state = a->tb_sent_permille = a->tb_sent_badge = -1;
     a->attn_asked = 0;
     top_again(&a->top);

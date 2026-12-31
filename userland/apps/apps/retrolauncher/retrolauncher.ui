@@ -154,6 +154,11 @@ options #options title="Retro Launcher Options" size=118x30 {
             item "Pixels" value=pixels
             item "Smooth" value=smooth
         }
+        choice #own_mode caption="Full screen in the game's own mode" desc="The screen switches to the game's size, as on a real PC. Automatic does this only on a CRT." key=own_mode {
+            item "Automatic" value=auto
+            item "Always" value=always
+            item "Never" value=never
+        }
         choice #frame caption="Window frame" key=frame {
             item "Windows 3.1" value=win31
             item "The desktop's" value=desktop

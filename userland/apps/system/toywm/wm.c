@@ -307,7 +307,7 @@ int wm_focus_drawn_index(void) { return focus_index(1); }
 // ---- stacking (wm_internal.h's wm_stacking()) ----
 
 // The window a dialog belongs to, or -1.
-static int dialog_owner_index(int i) {
+int wm_dialog_owner_index(int i) {
     for (int j = 0; j < window_count; j++)
         if (j != i && windows[j]->client_pid == windows[i]->client_pid &&
             windows[j]->client_win == windows[i]->dialog_owner && wm_can_own(windows[j]))
@@ -318,7 +318,7 @@ static int dialog_owner_index(int i) {
 // A FOCUSED FULLSCREEN WINDOW GOES OVER Always on Top, as KWin's active
 // layer does: a fullscreen screenshot overlay or video would otherwise
 // sit under a pinned clock. Focus on one of its dialogs counts.
-// `o` is a dialog's owner (dialog_owner_index()), -1 for anything else.
+// `o` is a dialog's owner (wm_dialog_owner_index()), -1 for anything else.
 // DESKLETS ARE THE BOTTOM LAYER (wm_desklets.h): over the desktop's
 // icons, under every window, whichever was pressed last.
 static int layer_of(int i, int o, int focus, int focus_owner) {
@@ -339,9 +339,9 @@ static int layer_of(int i, int o, int focus, int focus_owner) {
 // own (its owner's Always on Top differs) keeps its place in that layer.
 const int *wm_stacking(const int **pos) {
     int focus = wm_focus_index();
-    int focus_owner = focus >= 0 && windows[focus]->dialog ? dialog_owner_index(focus) : -1;
+    int focus_owner = focus >= 0 && windows[focus]->dialog ? wm_dialog_owner_index(focus) : -1;
     // Each window's owner and layer once: this runs for every pointer event's hit test.
-    for (int i = 0; i < window_count; i++) g_own[i] = windows[i]->dialog ? dialog_owner_index(i) : -1;
+    for (int i = 0; i < window_count; i++) g_own[i] = windows[i]->dialog ? wm_dialog_owner_index(i) : -1;
     for (int i = 0; i < window_count; i++) g_lay[i] = layer_of(i, g_own[i], focus, focus_owner);
     int n = 0;
     for (int layer = 0; layer < 6; layer++)
@@ -1028,6 +1028,7 @@ int wm_vt_hidden;
 
 void wm_vt_shown(int on) {
     wm_vt_hidden = !on;
+    if (!on) wm_screenmode_forget();   // the kernel gave a borrowed mode back before the switch
     wm_client_update_suspended();
     if (!on) {
         wm_logf("wm: another virtual terminal has the screen\n");
@@ -1050,15 +1051,36 @@ static uint64_t g_frame_ns;        // one refresh; 0 until asked
 // Each is re-derived here; the overlays are simply closed, since they
 // re-clamp on their next open, and the last thing is an unconditional
 // frame.
-void wm_screen_changed(void) {
+static int take_screen(void) {
     if (!ugfx_screen_remode(&g_wm_screen)) {
         wm_logf("wm: screen changed but the grant could not be re-mapped\n");
-        return;
+        return 0;
     }
     screen_w = g_wm_screen.back.w;
     screen_h = g_wm_screen.back.h;
     g_frame_ns = 0;   // another mode may have another refresh: asked again
     wm_rawin_clamp(screen_w, screen_h);
+    return 1;
+}
+
+int wm_screen_adopt(void) {
+    if (!take_screen()) return 0;
+    wm_overlay_close_others(0);
+    for (int i = 0; i < window_count; i++) {
+        struct window *w = windows[i];
+        if (!w->fullscreen) continue;
+        w->x = w->y = 0;
+        if (w->client_pid > 0) wm_client_send_resize(w, screen_w, screen_h);
+    }
+    wm_hwcursor_invalidate();
+    wm_render_reset();
+    WM_REDRAW();
+    return 1;
+}
+
+void wm_screen_changed(void) {
+    wm_screenmode_forget();
+    if (!take_screen()) return;
     wm_layout_changed();
     wm_hwcursor_invalidate();
     wm_logf("wm: screen changed -- %dx%d, %d scanout(s)\n", screen_w, screen_h,
@@ -1156,6 +1178,7 @@ void wm_chrome_changed(struct wm_chrome_size was) {
 
 void wm_layout_changed(void) {
     wm_overlay_close_others(0);
+    if (wm_screenmode_defers_layout()) { WM_REDRAW(); return; }
 
     wm_desklets_layout_changed();
     for (int i = 0; i < window_count; i++) {
@@ -1691,6 +1714,7 @@ void wm_run(void) {
         // through the kernel and announced there, while its title
         // arrives on the channel. See base/uwmchan.h.
         wm_client_chan_pump();
+        wm_screenmode_update();  // a game's own mode, once its window and the focus are known
         wm_rawin_mouse(&mx, &my, &buttons);
         wm_ptrlock_frame(&mx, &my);   // a held pointer: where it is held
 

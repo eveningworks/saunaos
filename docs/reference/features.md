@@ -80,6 +80,8 @@ An **NVIDIA GTX 900 card driving a CRT** through DisplayPort sets real modes
 too, nouveau's way (`docs/design/nvidia-modeset-design.md`): each size at the
 rates the monitor's own limits hold, chosen in System Settings' Resolution and
 Refresh rate rows, and always the firmware's picture again after a restart.
+On such a monitor a full-screen DOS or Windows 3.x game gets **the screen mode
+it was made for**, 640x400 at 70 Hz for 320x200, while it is in front.
 
 Keyboards, mice and tablets from PS/2, virtio and USB all feed one
 **input core** whose canonical event is evdev-shaped. Its diagnostic

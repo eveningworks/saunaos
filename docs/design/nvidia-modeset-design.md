@@ -3,7 +3,8 @@
 **Status: Partly built**
 
 All five steps are built: `nvidia_display.c` drives the card and changes its
-mode on request. A game asking for a mode is the roadmap's next item.
+mode on request. A full-screen game asks through the compositor
+(`docs/decisions/gui-compositor.md`, "A game's own screen mode is borrowed").
 
 For the roadmap's "A retro games PC on a CRT": DOS games in their own video
 modes on the i7-6700 PC, whose CRT hangs off the GTX 970 through a DisplayPort

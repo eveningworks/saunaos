@@ -369,6 +369,14 @@ steps as a per-program choice, kept per program, a hint and a mouse lock.
   Ctrl+F10 too. **A program that uses the mouse** is locked on entering
   (or when it first takes the mouse up), the lock given back on leaving
   and taken again when the window gets the focus back.
+- **On a CRT, fullscreen is the program's own screen mode** (2026-12-31).
+  `own_screen()` (`dosapp16.c`) says which a VGA card would send for the
+  mode's lines, `own_mode_tick()` asks for it once it has stayed 0.7 s, and
+  the compositor borrows it (`docs/decisions/gui-compositor.md`, "A game's
+  own screen mode is borrowed, and the desktop is not told"). In it the
+  picture is the whole screen, whatever the pixels' shape: the glass makes
+  it 4:3, as it made VGA's. Until then, and in a mode refused, `fit_view()`
+  fits it as on any display.
 - **A program that ends** while fullscreen comes back to its window, where
   Run again and Close are; that leaving is not written to its settings.
 - **Not done**: the display lease (`UAPP_SCANOUT`) -- the screen effect
