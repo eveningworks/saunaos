@@ -8,7 +8,7 @@
 THE REGISTRY IS docs/roadmap/test-flakes.md: an open entry opts in with a
 marker naming the step and the check, exactly as the step records it --
 
-    `retry: ktest_run: a ring-3 program can create, join and share with threads`
+    `retry: ktest_run: dash runs a background job, foregrounds it, and survives Ctrl-C`
 
 -- so an entry that leaves the file (its cause found) stops being retried
 with it, and there is no second list to drift. The failures are the ones

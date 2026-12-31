@@ -840,7 +840,8 @@ KTEST("tty", "a child in the same session may take the terminal, from ring 3") {
 // and not the shell, which is only true if `fg` moved the terminal's
 // foreground group -- the tcsetpgrp() that used to fail outright.
 #define DASHJOBS_TEST_PATH "/tests/dashjobs_test"
-#define DASHJOBS_TIMEOUT_TICKS 1200 // 12s at 100Hz -- a shell, a job, and waits
+#define DASHJOBS_TEST_OUT "/tmp/dashjobs_test.out"   // what the terminal said, when it failed
+#define DASHJOBS_TIMEOUT_TICKS 9000 // 90 s: a guard against a hang, longer than the program's own
 
 KTEST("tty", "dash runs a background job, foregrounds it, and survives Ctrl-C") {
     if (!fs_exists(DASHJOBS_TEST_PATH)) KTEST_SKIP("no " DASHJOBS_TEST_PATH);
@@ -860,6 +861,7 @@ KTEST("tty", "dash runs a background job, foregrounds it, and survives Ctrl-C") 
     // userland/tests/dashjobs_test.c. 15 is the one that matters: the
     // job was still Running after Ctrl-C, so `fg` never moved the
     // terminal and the signal went to the wrong group.
+    if (code) ktest_note_file(DASHJOBS_TEST_OUT, "");
     KTEST_ASSERT_EQ(code, 0);
 }
 

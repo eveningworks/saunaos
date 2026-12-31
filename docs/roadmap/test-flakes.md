@@ -46,7 +46,6 @@ before writing a rate here, and before believing an old one.
 ## Intermittent -- a rate, not a verdict
 
 - [ ] **THE `tty` KTEST "dash runs a background job, foregrounds it, and survives Ctrl-C" FAILED TWICE WITH EXIT CODE 8** (2026-12-07 and 12-31, 575 runs between) -- details in test-flakes-details.md; `retry: ktest_run: dash runs a background job, foregrounds it, and survives Ctrl-C`
-- [ ] **THE `thread` KTEST "a ring-3 program can create, join and share with threads" FAILED 3 FULL `ktest_run`s** (2026-11-30, 12-03 and 12-28: `expected 0, got 2`) -- details in test-flakes-details.md; `retry: ktest_run: a ring-3 program can create, join and share with threads`
 - [ ] **`remote_test.py`: A TELNET SESSION SOMETIMES SAYS NOTHING, 3 RUNS IN 16** (2026-12-23; 2026-12-27: 0 of 10 runs and 0 of 15,378 sessions; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`audio_test.py --card hda` FAILS A TIMING CHECK NOW AND THEN, A DIFFERENT ONE EACH TIME** (2 in 5 on 2026-11-02, 1 in 2 on 2026-11-17, worse beside other guests; 48/48 alone) -- details in test-flakes-details.md
 - [ ] **`sleep_test`'s deadline checks FAIL NOW AND THEN under TCG WHERE THE HOST'S IDLE STATES CANNOT BE HELD** (a Claude Code cloud container: no `/dev/cpu_dma_latency`) -- details in test-flakes-details.md

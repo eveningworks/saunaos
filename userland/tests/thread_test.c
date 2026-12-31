@@ -180,7 +180,7 @@ static void *sig_worker(void *arg) {
     volatile int here = 0;
     g_worker_sp = (uintptr_t)&here;
     g_worker_tid = sys_gettid();
-    for (int i = 0; i < 4000 && !g_sig_tid; i++) sys_yield();
+    for (int ms = 0; ms < 10000 && !g_sig_tid; ms++) sys_sleep_ms(1);   // the 10 s only ends a hang
     g_worker_done = 1;
     return 0;
 }
@@ -316,7 +316,7 @@ static void *forever(void *arg) {
 // heap ALSO dies of SIGSEGV eventually (the recursion walks down until it
 // reaches something unmapped), so the map is read too -- a PROT_NONE page
 // directly below the region holding the thread's stack.
-static uint64_t anon_region_of(uint64_t va, uint64_t *base, uint64_t *prot) {
+static uint64_t anon_region_once(uint64_t va, uint64_t *base, uint64_t *prot) {
     struct query_procmap q;
     for (unsigned i = 0; ; i++) {
         if (sys_query_record(QUERY_PROCMAP, i, &q, sizeof q) < (int)sizeof q) return 0;
@@ -327,6 +327,20 @@ static uint64_t anon_region_of(uint64_t va, uint64_t *base, uint64_t *prot) {
             return q.bytes;
         }
     }
+}
+
+// THE TABLE IS EVERY PROCESS'S, READ A ROW AT A TIME: one starting or ending meanwhile moves the rows,
+// and one walk can step over ours. Two in a row that agree are believed.
+static uint64_t anon_region_of(uint64_t va, uint64_t *base, uint64_t *prot) {
+    uint64_t b = 0, p = 0, was = anon_region_once(va, &b, &p), was_b = b;
+    for (int i = 0; i < 100; i++) {
+        uint64_t now = anon_region_once(va, &b, &p);
+        if (now == was && b == was_b) break;
+        was = now;
+        was_b = b;
+    }
+    if (was) { *base = b; *prot = p; }
+    return was;
 }
 
 // Holds its stack until told: a joined thread's stack is unmapped.
@@ -406,12 +420,17 @@ static void detached_checks(void) {
         if (pthread_create(&t, &a, quick, NULL) != 0) break;
         made++;
     }
-    // The last few may still be running; one more create reaps the rest.
-    for (int i = 0; i < 50; i++) sys_yield();
-    pthread_t t;
-    int last = pthread_create(&t, NULL, quick, NULL) == 0;
-    if (last) pthread_join(t, NULL);
-    int after = anon_regions();
+    // The last few may still be running, and a create reaps what has ended: until they are gone, the
+    // 10 s only ending a wait for stacks that never go.
+    int last = 0, after = 0;
+    for (int ms = 0; ms < 10000; ms += 10) {
+        pthread_t t;
+        last = pthread_create(&t, NULL, quick, NULL) == 0;
+        if (last) pthread_join(t, NULL);
+        after = anon_regions();
+        if (after <= before + 8) break;
+        sys_sleep_ms(10);
+    }
     utest_checkf(made == 600, "600 detached threads start, one after another (%d did)", made);
     utest_checkf(last && after <= before + 8,
                  "...and their stacks are freed: %d anonymous regions before, %d after", before, after);
@@ -581,7 +600,7 @@ int main(int argc, char **argv) {
     {
         pthread_t st;
         int ok = pthread_create(&st, NULL, sig_worker, NULL) == 0;
-        for (int i = 0; ok && i < 4000 && !g_worker_tid; i++) sys_yield();
+        for (int ms = 0; ok && ms < 10000 && !g_worker_tid; ms++) sys_sleep_ms(1);   // as the detached thread's wait above
         struct sigaction sa;
         memset(&sa, 0, sizeof sa);
         sa.sa_handler = on_usr1;

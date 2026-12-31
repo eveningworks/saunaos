@@ -9,6 +9,9 @@
 // to decide whether `make test` passed. A klog_write() report would
 // always go to the serial log and never to the window the user typed in.
 #include "ktest.h"
+#include "string.h"
+#include "fs.h"
+#include "heap.h"
 #include "scheduler.h" // ktest_spare_pids()
 #include "block.h"
 #include "kapi.h"
@@ -60,6 +63,24 @@ void ktest_fail_eq(struct ktest_ctx *ctx, const char *expr, int64_t got, int64_t
 void ktest_note(const char *line) {
     vga_write("\n    NOTE: ");
     vga_write(line);
+}
+
+void ktest_note_file(const char *path, const char *only) {
+    enum { CAP = 32768 };
+    char *buf = kmalloc(CAP);
+    if (!buf) return;
+    uint32_t n = fs_read_into(path, buf, CAP);
+    buf[n < CAP ? n : CAP - 1] = '\0';
+    for (char *l = buf; *l; ) {
+        char *end = l;
+        while (*end && *end != '\n') end++;
+        int more = *end != 0;
+        *end = '\0';
+        if (!only[0] || k_strstr(l, only)) ktest_note(l);
+        l = end + more;
+    }
+    if (!n) ktest_note("the program left nothing to read");
+    kfree(buf);
 }
 
 void ktest_skip(struct ktest_ctx *ctx, const char *reason) {

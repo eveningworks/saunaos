@@ -11,6 +11,7 @@
 // it by exit code.
 #include "ktest.h"
 #include "scheduler.h"
+#include "sched_debug.h"
 #include "timer.h"
 #include "fs.h"
 #include "proc_info.h"
@@ -22,8 +23,9 @@
 #define HEAPRACE_PATH    "/tests/heaprace_test"
 
 // A HANG GUARD, NOT A DEADLINE: under PROFILE=debug (KASAN and UBSAN in
-// ring 3) on a loaded TCG host one run takes over 16 s.
-#define TIMEOUT_TICKS 6000
+// ring 3) on a loaded TCG host one run takes over 16 s, and beside eleven
+// other guests over 60.
+#define TIMEOUT_TICKS 20000
 
 // ONE RUN OF THE PROGRAM, THREE TESTS ASSERTING ON IT: a run is seconds
 // of CPU under TCG, and each test used to spawn its own. Every observation the
@@ -73,29 +75,15 @@ static const struct observed *observed_run(void) {
         }
         if (scheduler_poll(pid, &g_obs.code) == SCHED_POLL_EXITED) { g_obs.exited = 1; break; }
     }
+    if (pid && !g_obs.exited) {                  // is it running at all? Twice: what moved between
+        sched_debug_dump();
+        for (uint64_t t = coarse_ticks(); coarse_ticks() - t < 100;) { }
+        sched_debug_dump();
+    }
     // The spawn is reaped by the poll above, so the table must be back
     // where it started -- one leaked thread makes this larger.
     g_obs.after = live_slots();
     return &g_obs;
-}
-
-// The run's failed checks, said in the report: the exit code only counts them.
-static void say_failed_checks(void) {
-    enum { CAP = 32768 };
-    char *buf = kmalloc(CAP);
-    if (!buf) return;
-    uint32_t n = fs_read_into(THREAD_TEST_OUT, buf, CAP);
-    buf[n] = '\0';
-    for (char *l = buf; *l; ) {
-        char *end = l;
-        while (*end && *end != '\n') end++;
-        int more = *end != 0;
-        *end = '\0';
-        if (k_strstr(l, ": FAIL")) ktest_note(l);
-        l = end + more;
-    }
-    if (!n) ktest_note("no " THREAD_TEST_OUT " to read");
-    kfree(buf);
 }
 
 KTEST("thread", "a ring-3 program can create, join and share with threads") {
@@ -106,7 +94,7 @@ KTEST("thread", "a ring-3 program can create, join and share with threads") {
     // The exit code is the number of failed checks. The child names
     // each one on its own stdout and in /tmp/thread_test.out; the
     // report repeats them.
-    if (o->code) say_failed_checks();
+    if (o->code) ktest_note_file(THREAD_TEST_OUT, ": FAIL");   // the exit code only counts them
     KTEST_ASSERT_EQ(o->code, 0);
 }
 

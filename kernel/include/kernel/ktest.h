@@ -114,6 +114,8 @@ void ktest_fail_eq(struct ktest_ctx *ctx, const char *expr, int64_t got, int64_t
 // A line of the report itself, for what a failure should say beyond its
 // assertion (klog_printf() does not reach the report over the debug console).
 void ktest_note(const char *line);
+// The lines of `path` with `only` in them ("": every one) as notes -- what a ring-3 test left about its failure.
+void ktest_note_file(const char *path, const char *only);
 void ktest_skip(struct ktest_ctx *ctx, const char *reason);
 
 // Fills out[0..n-1] with distinct pids NO process holds (a zombie counts
