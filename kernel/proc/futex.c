@@ -34,6 +34,7 @@
 #include "pmm.h"
 #include "string.h"
 #include "futex.h"
+#include "spinlock.h"
 #include "devevent.h" // the device-event source's KTEST
 #include "win_input.h"   // the event post the wakeword rides
 #include "win_role.h"    // the KTEST below gives a spare pid the role
@@ -128,6 +129,11 @@ struct wakeword {
 };
 static struct wakeword *g_wakeword;
 static int g_ww_cap;
+// A word is looked up and bumped in one step against its owner's teardown:
+// preempted between the two, the bump landed in a frame already given back.
+// Irqsave, because a device's interrupt notes too. The frame it pinned is let
+// go outside it.
+static struct spinlock g_ww_lock;
 
 static int ww_slot(int pid) {
     int s = scheduler_pid_slot(pid);
@@ -135,14 +141,16 @@ static int ww_slot(int pid) {
 }
 
 void futex_note_ready(int pid) {
+    uint64_t f = spin_lock_irqsave(&g_ww_lock);
     int s = ww_slot(pid);
-    if (s < 0) return;
-    uint64_t phys = g_wakeword[s].phys;
-    if (!phys) return;
+    uint64_t phys = s < 0 ? 0 : g_wakeword[s].phys;
     // The bump is what closes the lost-wakeup race, not the wake: a
     // waiter that sampled the word before this and parks after it finds
     // the value already moved and does not park at all.
-    (*(volatile uint32_t *)(uintptr_t)phys)++;
+    if (phys) __atomic_fetch_add((uint32_t *)(uintptr_t)phys, 1, __ATOMIC_RELAXED);
+    spin_unlock_irqrestore(&g_ww_lock, f);
+    if (!phys) return;
+    // From here `phys` is only a key: nobody, or a spurious wake, if it went.
     scheduler_wake_n((const void *)(uintptr_t)phys, 0, 0);
 }
 
@@ -151,20 +159,19 @@ uint64_t futex_wakeword_phys(int pid) {
     return s < 0 ? 0 : g_wakeword[s].phys & ~0xFFFULL;
 }
 
-static void ww_unpin(struct wakeword *w) {
-    if (w->pinned) pmm_free_frame(w->phys & ~0xFFFULL);
-    w->pinned = 0;
+// Puts `next` in slot `s` and drops what the word there had pinned.
+static void ww_swap(int s, struct wakeword next) {
+    uint64_t f = spin_lock_irqsave(&g_ww_lock);
+    struct wakeword was = g_wakeword[s];
+    if (next.phys) next.watches = was.watches;   // a new word keeps its subscriptions
+    g_wakeword[s] = next;
+    spin_unlock_irqrestore(&g_ww_lock, f);
+    if (was.pinned) pmm_free_frame(was.phys & ~0xFFFULL);
 }
 
 void futex_wakeword_release(uint64_t pml4_phys) {
     for (int i = 0; i < g_ww_cap; i++)
-        if (g_wakeword[i].pml4 == pml4_phys) {
-            ww_unpin(&g_wakeword[i]);
-            g_wakeword[i].pid = 0;
-            g_wakeword[i].phys = 0;
-            g_wakeword[i].pml4 = 0;
-            g_wakeword[i].watches = 0;
-        }
+        if (g_wakeword[i].pml4 == pml4_phys) ww_swap(i, (struct wakeword){ 0 });
 }
 
 int futex_watch(int pid, int what, int on) {
@@ -196,13 +203,10 @@ static void ww_set(int pid, uint64_t phys, uint64_t pml4) {
     if (s >= g_ww_cap) return;
     // The new frame is pinned before the old one is let go: registering
     // the same page again must not drop its last reference in between.
-    int pinned = phys ? pmm_frame_pin(phys & ~0xFFFULL) : 0;
-    ww_unpin(&g_wakeword[s]);
-    g_wakeword[s].pinned = pinned;
-    g_wakeword[s].pid = phys ? pid : 0;
-    g_wakeword[s].phys = phys;
-    g_wakeword[s].pml4 = phys ? pml4 : 0;
-    if (!phys) g_wakeword[s].watches = 0;
+    struct wakeword next = { 0 };
+    if (phys) next = (struct wakeword){ .pid = pid, .phys = phys, .pml4 = pml4,
+                                        .pinned = pmm_frame_pin(phys & ~0xFFFULL) };
+    ww_swap(s, next);
 }
 
 int sys_wakeword(struct syscall_ctx *c) {

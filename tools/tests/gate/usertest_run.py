@@ -207,6 +207,9 @@ TESTS = [
     # A byte typed while the reader changes the terminal's mode keeps its
     # place: evidence only with several cores (its header). SPAWNED: a thread.
     ("ttyorder_test", None, None, None),
+    # Two threads spawning at once, one of them holding its child stopped.
+    # SPAWNED: threads and children.
+    ("spawnhold_test", None, None, None),
     ("pagerace_test", None, None, None),
     # Audit area 6: a handler keeps the interrupted code's FPU state, and a
     # pending signal whose disposition went back to an ignoring SIG_DFL is

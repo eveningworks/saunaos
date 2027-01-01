@@ -112,6 +112,7 @@ int diag_list(char *out, int cap) {
 
 void diag_provider_gone(int pid) {
     if (pid <= 0) return;
+    scheduler_preempt_disable();   // whole, as diag_request()'s steps are
     for (int i = 0; i < DIAG_MAX_PROVIDERS; i++)
         if (g_prov[i].pid == pid) { g_prov[i].pid = 0; g_prov[i].name[0] = '\0'; }
 
@@ -126,6 +127,7 @@ void diag_provider_gone(int pid) {
         g_incoming_len = 0;
     }
     if (g_owner == pid) g_owner = 0;
+    scheduler_preempt_enable();
 }
 
 // Fills `msg` with the next chunk of the held reply.
@@ -160,7 +162,7 @@ static void abandon(void) {
 }
 
 // Hands the command to `p` and returns at once.
-static int post(struct provider *p, const char *line) {
+static void post(struct provider *p, const char *line) {
     abandon();   // an asker that left without its answer
     k_strlcpy(g_pending, line, sizeof g_pending);
     g_pending_valid = 1;
@@ -174,7 +176,6 @@ static int post(struct provider *p, const char *line) {
     // queue, which only a windowing client has. Every process has a
     // wakeword, so a service with no window is reachable the same way.
     futex_note_ready(p->pid);
-    return 0;
 }
 
 static int collect(char *out, int cap) {
@@ -205,25 +206,21 @@ static int give_up(char *out, int cap) {
 // this path faulted inside isr_common on the first try. Ring 3 gets
 // PENDING and polls from its own side instead.
 //
-// Interrupts must be ON: the timer is what schedules the provider that
-// owes us the answer, so waiting with them off deadlocks against the
-// very process being waited for.
-static int wait_here(struct provider *p, const char *line, char *out, int cap) {
-    if (post(p, line) < 0) return -1;
+// Interrupts must be ON, and the preemption guard down: the timer is what
+// schedules the provider that owes us the answer.
+static void wait_here(void) {
     uint64_t deadline = coarse_ticks() + DIAG_WAIT_TICKS;
-    while (!g_reply_ready && coarse_ticks() < deadline) {
+    while (!__atomic_load_n(&g_reply_ready, __ATOMIC_ACQUIRE) && coarse_ticks() < deadline) {
         clockevent_idle_wake_at_tick(deadline);
         clockevent_idle_halt();
     }
-
-    return g_reply_ready ? collect(out, cap) : give_up(out, cap);
 }
 
 void diag_test_expire(void) { g_await_until = 0; }
 
-int diag_request(int pid, struct diag_msg *msg) {
-    if (!msg) return -1;
-
+// One step of the exchange, with the guard up. `*wait`: the console's command
+// is posted, and its answer is still to come.
+static int serve(int pid, struct diag_msg *msg, int *wait) {
     unsigned in_flags = msg->flags;
     msg->flags = 0;
     msg->uid = 0;
@@ -350,11 +347,7 @@ int diag_request(int pid, struct diag_msg *msg) {
             // A PROCESS. Post and hand back PENDING: the wait happens in
             // the caller's own ring, because a syscall may not block
             // here (see wait_here).
-            if (post(p, msg->text) < 0) {
-                g_owner = 0;
-                msg->type = DIAG_OUT; msg->len = 0; msg->text[0] = '\0';
-                return 0;
-            }
+            post(p, msg->text);
             g_awaiting = 1;
             g_await_until = coarse_ticks() + DIAG_WAIT_TICKS;
             msg->type = DIAG_OUT; msg->flags = DIAG_F_PENDING;
@@ -362,20 +355,35 @@ int diag_request(int pid, struct diag_msg *msg) {
             return 1;
         }
 
-        int n = wait_here(p, msg->text, g_reply, (int)sizeof g_reply);
-        if (n < 0) {
-            msg->type = DIAG_OUT; msg->len = 0; msg->text[0] = '\0';
-            return 0;
-        }
-        if (n > (int)sizeof g_reply) n = (int)sizeof g_reply;
-        g_len = n;
-        take_chunk(msg);
+        post(p, msg->text);
+        *wait = 1;
         return 1;
     }
 
     default:
         return -1;
     }
+}
+
+// **EACH STEP IS WHOLE, UNDER THE PREEMPTION GUARD** with the kernel lock held:
+// the command, who it is for, who asked and the answer's flag are one fact in
+// several words. Half posted, a command was taken by the provider asked before,
+// or its quick answer was cleared and its asker told nobody had answered.
+int diag_request(int pid, struct diag_msg *msg) {
+    if (!msg) return -1;
+    int wait = 0;
+    scheduler_preempt_disable();
+    int rc = serve(pid, msg, &wait);
+    scheduler_preempt_enable();
+    if (!wait) return rc;
+
+    wait_here();
+    scheduler_preempt_disable();
+    g_len = g_reply_ready ? collect(g_reply, (int)sizeof g_reply)
+                          : give_up(g_reply, (int)sizeof g_reply);
+    take_chunk(msg);
+    scheduler_preempt_enable();
+    return 1;
 }
 
 // SYS_DIAG. Copy in, act, copy back: the message is handled against a

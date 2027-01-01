@@ -416,20 +416,27 @@ int scheduler_continue(int pid) {
     return 1;
 }
 
+// **KEYED BY THE CALLING THREAD**, as the sandbox's arm is and for its reason
+// (kernel/proc/sandbox.c): the spawn sleeps loading the program. By process, a
+// sibling's spawn meanwhile started ITS child stopped, for nobody to continue.
 #define STOP_ARMS 8
-static int g_stop_arm[STOP_ARMS];   // the arming process's tgid, 0 = free
+static int g_stop_arm[STOP_ARMS];   // the arming thread's pid, 0 = free
 
 int scheduler_arm_spawn_stopped(void) {
+    int me = scheduler_current_pid(), rc = -EBUSY;
+    scheduler_preempt_disable();
     for (int i = 0; i < STOP_ARMS; i++) {
         if (g_stop_arm[i]) continue;
-        g_stop_arm[i] = scheduler_current_tgid();
-        return 0;
+        g_stop_arm[i] = me;
+        rc = 0;
+        break;
     }
-    return -EBUSY;
+    scheduler_preempt_enable();
+    return rc;
 }
 
 void scheduler_disarm_spawn_stopped(void) {
-    int me = scheduler_current_tgid();
+    int me = scheduler_current_pid();
     for (int i = 0; i < STOP_ARMS; i++)
         if (g_stop_arm[i] == me) g_stop_arm[i] = 0;
 }
@@ -437,7 +444,7 @@ void scheduler_disarm_spawn_stopped(void) {
 // The spawn path's half: `slot` is the new child. Already REPORTED, so a
 // waitpid(WUNTRACED) in the parent does not hear of a stop it asked for.
 void sched_spawn_stop_if_armed(int slot) {
-    int me = scheduler_current_tgid();
+    int me = scheduler_current_pid();
     for (int i = 0; me && i < STOP_ARMS; i++) {
         if (g_stop_arm[i] != me) continue;
         procs[slot].stopped = 1;

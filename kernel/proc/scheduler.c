@@ -1724,7 +1724,11 @@ void scheduler_cpu_time(uint64_t *proc_ns, uint64_t *kernel_ns) {
     // Billed first, so the slice in progress is not missing from the
     // answer -- without it a machine running ONE busy process reports
     // whatever it had at the last rotation, up to 10 ms stale.
+    // Interrupts off, as every other caller has them: a tick inside it
+    // billed the slice, and this then billed it again.
+    uint64_t f = irq_save();
     bill_current();
+    irq_restore(f);
     if (proc_ns) *proc_ns = g_proc_ns;
     if (kernel_ns) *kernel_ns = g_kernel_ns;
 }
@@ -3015,8 +3019,8 @@ void scheduler_wait_disarm(void) {
 }
 
 void scheduler_demo_run(void) {
-    int a = spawn_from_fs("/bin/counter_a", NULL, 0, -1, -1, -1, 0, 0, 0);
-    int b = spawn_from_fs("/bin/counter_b", NULL, 0, -1, -1, -1, 0, 0, 0);
+    int a = spawn_from_fs("/bin/counter_a", NULL, 0, -1, -1, -1, 0, 0, 0, 0);
+    int b = spawn_from_fs("/bin/counter_b", NULL, 0, -1, -1, -1, 0, 0, 0, 0);
     if (a < 0 || b < 0) {
         vga_write("schedtest: failed to spawn one or both counter processes --\n");
         vga_write("were /bin/counter_a and /bin/counter_b seeded onto disk.img?\n");

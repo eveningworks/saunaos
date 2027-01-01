@@ -575,10 +575,13 @@ static void ata_irq_handler(uint64_t *regs) {
 // TRIM, which deadlocks the emulator. Linux's ata_bmdma_port_intr()
 // ignores an interrupt without the bit the same way; docs/decisions.md,
 // "An ATA command is done when the bus master says so".
+//
+// THE FLAG IS TAKEN BEFORE THE REGISTER IS READ: an interrupt between the
+// two, the command's own, was else called stale (7 of 8 such lines were).
 static int dma_irq_seen(void) {
+    int fired = __atomic_exchange_n(&g_dma_irq_fired, 0, __ATOMIC_ACQ_REL);
     if (inb(g_bm_io + BM_STATUS) & BM_STATUS_IRQ) { g_dma_irq_fired = 1; return 1; }
-    if (g_dma_irq_fired) {
-        g_dma_irq_fired = 0;   // not ours: keep waiting
+    if (fired) {           // not ours: keep waiting
         if (++g_dma_stale_wakes <= 4)
             klog_printf(KLOG_WARN "ata: ignored a completion wake the bus master "
                         "does not report (#%u)\n", g_dma_stale_wakes);

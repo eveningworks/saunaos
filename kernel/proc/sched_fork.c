@@ -452,7 +452,7 @@ void scheduler_spawn_freeze(int on) {
 
 int spawn_from_fs(const char *path, const char *argvec, size_t argvec_len,
                           int stdout_desc, int stdin_desc, int stderr_desc,
-                          const char *env, int want_pgid, uint64_t parent_pml4) {
+                          const char *env, int want_pgid, uint64_t parent_pml4, int *out_pid) {
     if (g_spawn_frozen && scheduler_current_pid() != scheduler_init_pid()) {
         if (!g_frozen_said++) klog_printf("spawn: %s refused -- a soft restart is under way\n", path);
         return -EAGAIN;
@@ -653,6 +653,8 @@ int spawn_from_fs(const char *path, const char *argvec, size_t argvec_len,
                           procs[slot].name, line);
     }
 
+    // Before it may run, as a new thread's: a sibling's waitpid(-1) may reap it.
+    if (out_pid) *out_pid = procs[slot].pid;
     sched_publish(slot);   // placed, READY, unclaimed and counted, under its queue's lock
     return slot;
 }
@@ -761,8 +763,11 @@ int scheduler_thread_create(uint64_t entry, uint64_t user_rsp, uint64_t arg,
     procs[slot].ext->cwd.path[0] = '\0';
     procs[slot].ext->sandbox = 0;   // the leader's is the group's
     procs[slot].ext->cred = 0;      // ...and so is the identity
+    // ITS PID FIRST: once published it may run, exit and be freed before the
+    // next line, and its slot then names nobody, or somebody else.
+    int pid = procs[slot].pid;
     sched_publish(slot);   // placed, READY, unclaimed and counted, under its queue's lock
-    return procs[slot].pid;
+    return pid;
 }
 
 // --- fork ------------------------------------------------------------
@@ -884,8 +889,9 @@ int scheduler_fork(const uint64_t *regs) {
     procs[slot].ext->umask = procs[leader].ext->umask;
     procs[slot].ext->no_crash_report = procs[leader].ext->no_crash_report;
     strace_fork(procs[leader].pml4_phys, as);   // past the last failure path
+    int pid = procs[slot].pid;   // first, as a new thread's: 0 would tell the parent it is the child
     sched_publish(slot);   // placed, READY, unclaimed and counted, under its queue's lock
-    return procs[slot].pid;
+    return pid;
 }
 
 // --- exec ------------------------------------------------------------
@@ -1040,13 +1046,8 @@ int scheduler_spawn_attached(const char *path, const char *args) {
 int scheduler_spawn_group(const char *path, const char *argv, size_t argv_len,
                            int pipe_idx, int stdin_desc, int stderr_desc,
                            const char *env, int pgid, uint64_t parent_pml4) {
+    int pid = 0;
     int slot = spawn_from_fs(path, argv, argv_len, pipe_idx, stdin_desc, stderr_desc,
-                              env, pgid, parent_pml4);
-    if (slot < 0) return slot;
-    int pid = procs[slot].pid;
-    // Published a moment ago, so 0 means freed under the spawn -- and its
-    // thread may be running on another core with no pid (bugs.md, the
-    // boot double fault). Read once: the caller hears ESRCH either way.
-    if (!pid) slot_free_report(slot, path);
-    return pid ? pid : -ESRCH;
+                              env, pgid, parent_pml4, &pid);
+    return slot < 0 ? slot : pid;
 }

@@ -29,6 +29,32 @@ static uint32_t slice(uint64_t from, char *out, uint32_t cap) {
     return n;
 }
 
+void klog_test_on_read(void (*fn)(void));
+
+static void log_during_a_read(void) {
+    klog_test_on_read(0);
+    for (int i = 0; i < 12; i++) klog_printf("klog-ktest: written during a read, line %d\n", i);
+}
+
+KTEST("klog", "a read the ring moved under is read again, not handed over torn") {
+    uint64_t total = klog_total_bytes(), from = total - klog_retained_bytes();
+    if (!from) KTEST_SKIP("the ring has not wrapped yet, so nothing is overwritten");
+    static char got[256], again[256];
+    uint64_t first = 0, first2 = 0;
+    scheduler_preempt_disable();
+    klog_test_on_read(log_during_a_read);          // overwrites the oldest bytes, half-way
+    uint32_t n = klog_read(klog_total_bytes() - klog_retained_bytes(), got, sizeof got, &first);
+    klog_test_on_read(0);
+    uint32_t n2 = klog_read(first, again, sizeof again, &first2);
+    scheduler_preempt_enable();
+    // Nothing was written since, so the same offsets hold the same bytes --
+    // and a torn read's first ones are gone.
+    KTEST_ASSERT_EQ((int)n, (int)sizeof got);
+    KTEST_ASSERT_EQ((int)n2, (int)n);
+    KTEST_ASSERT(first2 == first);
+    KTEST_ASSERT(k_memcmp(got, again, n) == 0);
+}
+
 KTEST("klog", "a level marker sets the line's level and never reaches the ring") {
     char buf[256];
     scheduler_preempt_disable();

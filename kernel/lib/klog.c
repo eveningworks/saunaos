@@ -323,18 +323,32 @@ void klog_write_hex(uint64_t n) {
 // FIRST copied byte actually came from, which is `from` clamped up to
 // the oldest byte still retained -- so a reader compares the two and
 // knows whether it lost anything.
-uint32_t klog_read(uint64_t from, char *out, uint32_t cap, uint64_t *out_first) {
-    uint64_t total = klog_total;
-    uint64_t oldest = (total > KLOG_BUF_SIZE) ? total - KLOG_BUF_SIZE : 0;
-    if (from < oldest) from = oldest;
-    if (out_first) *out_first = from;
-    if (!out || !cap || from >= total) return 0;
+//
+// THE RING MOVES WHILE THIS COPIES, too: no lock is taken, for a panic's sake,
+// so what was overwritten meanwhile is looked for afterwards and read again
+// from the oldest byte there is now. A seqlock's reader, with a bound.
+#define READ_TRIES 4
+static void (*g_test_mid_read)(void);
+void klog_test_on_read(void (*fn)(void)) { g_test_mid_read = fn; }
 
-    uint64_t avail = total - from;
-    uint32_t n = (avail < cap) ? (uint32_t)avail : cap;
-    for (uint32_t i = 0; i < n; i++)
-        out[i] = klog_buf[(uint32_t)((from + i) % KLOG_BUF_SIZE)];
-    return n;
+uint32_t klog_read(uint64_t from, char *out, uint32_t cap, uint64_t *out_first) {
+    for (int tries = 0;; tries++) {
+        uint64_t total = __atomic_load_n(&klog_total, __ATOMIC_ACQUIRE);
+        uint64_t oldest = (total > KLOG_BUF_SIZE) ? total - KLOG_BUF_SIZE : 0;
+        if (from < oldest) from = oldest;
+        if (out_first) *out_first = from;
+        if (!out || !cap || from >= total) return 0;
+
+        uint64_t avail = total - from;
+        uint32_t n = (avail < cap) ? (uint32_t)avail : cap;
+        for (uint32_t i = 0; i < n; i++) {
+            if (i == n / 2 && g_test_mid_read) g_test_mid_read();
+            out[i] = klog_buf[(uint32_t)((from + i) % KLOG_BUF_SIZE)];
+        }
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        total = __atomic_load_n(&klog_total, __ATOMIC_ACQUIRE);
+        if (from + KLOG_BUF_SIZE >= total || tries == READ_TRIES) return n;
+    }
 }
 
 // How many bytes have EVER been written, and how many are still
