@@ -48,6 +48,9 @@ void vt_request_scroll(int lines);   // the shown VT's history; negative = back
 // Lights an idle-dark screen, for a caller that may not sleep: a panel's
 // way back does (display_power_set()).
 void vt_request_screen_on(void);
+// The desktop died with a mode borrowed (screen_borrow()): gives it back,
+// then the screen to the console.
+void vt_request_console(void);
 
 // Where a key goes: the shown VT's terminal, tty0 for VT1.
 struct tty *vt_input_tty(void);

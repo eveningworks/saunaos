@@ -20,7 +20,8 @@ monitor says it is digital and Automatic is for a CRT:
     has its usual size, a taskbar made taller fits the maximized window to
     the desktop, a text console and a resolution set from it have their own
     mode, and a maximized game window comes back maximized;
-  * the desktop killed with a mode borrowed: the next one has the desktop's;
+  * the desktop killed with a mode borrowed: the next one has the desktop's,
+    and with no next one the console does -- its exit taking no sleeping lock;
   * Automatic changes nothing here, and Never nothing anywhere.
 
 What a broken version would still pass, and what stops it: a compositor
@@ -31,7 +32,8 @@ back passes a check afterwards, so they are asked for DURING too.
 POSITIVE CONTROL: drop wm_screenmode_update()'s `!w->fullscreen` test --
 "leaving full screen" goes red; have wm_screen_adopt() call
 wm_layout_changed() -- "has not moved" does; drop win_role.c's
-screen_return() -- the killed desktop's check does.
+screen_return() -- the killed desktop's check does; have its compositor_gone()
+call win_server_console_back() itself -- "no sleeping lock" does.
 """
 
 RUNNER = {"covers": "a full-screen DOS game in its own screen mode, and the desktop's mode and windows after it"}
@@ -48,6 +50,7 @@ from qmp_test import QMPSession                 # noqa: E402
 import port_guard                               # noqa: E402
 from harness import Results, poll               # noqa: E402
 from modeset_test import maximize            # noqa: E402
+from compositor_death_test import TOYWM_SVC     # noqa: E402
 from dos16_window_test import CONF as PROG_CONFS, DAC13, DIR   # noqa: E402
 
 PROG, TITLE = "vgademo.com", "VGADEMO.COM - DOS"
@@ -100,6 +103,10 @@ def main():
         win = dbg.spawn(f"/bin/w16 {DIR}/{PROG}", TITLE)
         dbg.settle()
         return win is not None
+
+    def desktop_pid():
+        ps = dbg.send("sh ps") or ""
+        return next((ln.split()[0] for ln in ps.splitlines() if ln.split() and ln.split()[-1] == "toywm"), None)
 
     dbg.as_user("mkdir -p $HOME/.config")
     kept = dbg.as_user(f"cat {CONF}") or ""
@@ -216,8 +223,7 @@ def main():
         start()
         full(True)
         poll(lambda: device() == (640, 400), 15)
-        ps = dbg.send("sh ps") or ""
-        wm = next((ln.split()[0] for ln in ps.splitlines() if ln.split() and ln.split()[-1] == "toywm"), None)
+        wm = desktop_pid()
         dbg.send(f"sh kill -9 {wm}")
         check("the desktop killed with the mode borrowed: the next one has the desktop's",
               wm is not None and poll(lambda: device() == desk, 30), f"device {device()}, pid {wm}")
@@ -238,6 +244,25 @@ def main():
             dbg.send(f"sh kill -9 {dbg.window(TITLE)['client_pid']}")
             poll(lambda: dbg.window(TITLE) is None, 10)
         dbg.close_window(other)
+
+        # LAST: nothing starts the desktop again after this.
+        setting("always")
+        start()
+        full(True)
+        poll(lambda: device() == (640, 400), 15)
+        heard = []
+
+        def said(what):
+            heard.extend(dbg.logs())
+            return any(what in ln for ln in heard)
+        dbg.send(f"sh rm {TOYWM_SVC}")
+        poll(lambda: said("will not restart it"), 15)
+        dbg.send(f"sh kill {desktop_pid()}")
+        back = poll(lambda: said("console restored"), 15)
+        check("the desktop gone for good with the mode borrowed: the console is back, in the desktop's mode",
+              back and device() == desk, f"device {device()}, console back {bool(back)}")
+        atomic = [ln for ln in (dbg.send("sh dmesg") or "").splitlines() if "taken from atomic context" in ln]
+        check("...and no desktop's exit took a sleeping lock", not atomic, atomic[0] if atomic else "no such line")
     finally:
         lines = "\\n".join(ln.strip() for ln in kept.splitlines() if "=" in ln and " " not in ln.strip())
         dbg.as_user(f"printf '{lines}\\n' > {CONF}" if lines else f"rm -f {CONF}")

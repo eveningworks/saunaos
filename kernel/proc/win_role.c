@@ -23,6 +23,7 @@
 #include "win_input.h"   // the compositor's queue -- tell_compositor(), and reset with the role
 #include "mouse.h"       // mouse_set_position(), mouse_want_rel() -- WARP_POINTER, RAW_MOTION
 #include "vga.h"         // vga_resume() -- hand the screen back (R7)
+#include "vt.h"          // vt_request_console() -- ...and a borrowed mode, where sleeping is allowed
 #include "kfmt.h"        // klog_printf
 #include "ksignal.h"     // signal_dumps_core() -- a crash, not a kill
 #include "signal_abi.h"  // SIGNAL_EXIT_BASE
@@ -501,6 +502,14 @@ void win_server_client_gone(int pid) {
 
 int win_server_compositor_pid(void) { return g_comp_pid; }
 
+// The screen is the console's, its mode its own. Sleeps nowhere.
+static void console_back(void) {
+    // Shutting down: the shutdown screen, not the console's log and prompt.
+    if (splash_shutdown_takeover()) return;
+    vga_resume();
+    klog_write("win: compositor gone -- console restored\n");
+}
+
 // What happens when the desktop goes away.
 //
 // Reached from ONE place -- the role being cleared below -- so a clean
@@ -521,11 +530,20 @@ static void compositor_gone(int held) {
                        : "win: compositor handed over -- holding its last frame for the next\n");
         return;
     }
-    screen_return();   // no desktop follows to do it: the console is not a game's
-    // Shutting down: the shutdown screen, not the console's log and prompt.
-    if (splash_shutdown_takeover()) return;
-    vga_resume();
-    klog_write("win: compositor gone -- console restored\n");
+    // A GAME'S MODE IS GIVEN BACK FIRST, AND NOT HERE: this is the
+    // desktop's exit, under the preemption guard, and a mode change sleeps.
+    if (screen_borrowed()) vt_request_console();
+    else console_back();
+}
+
+void win_server_console_back(void) {
+    if (g_comp_pid) return;   // the next desktop is here, and the mode is its own business
+    screen_return();
+    // One step with the test: a desktop that claimed the role meanwhile has
+    // the screen, and had the mode back from its claim.
+    scheduler_preempt_disable();
+    if (!g_comp_pid) console_back();
+    scheduler_preempt_enable();
 }
 
 int win_server_set_compositor(int pid, uint64_t pml4) {

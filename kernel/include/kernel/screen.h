@@ -24,6 +24,9 @@ int screen_set_mode_at(uint32_t w, uint32_t h, uint32_t hz);
 // screen's own again: nothing is left to return to.
 int screen_borrow(uint32_t w, uint32_t h, uint32_t hz);
 int screen_return(void);
+// Is one borrowed? Takes no lock, for a caller that may not sleep: the
+// calls above do, and a mode change is long (vt_request_console()).
+int screen_borrowed(void);
 // The size that is the screen's own, whatever is borrowed.
 void screen_own_size(uint32_t *w, uint32_t *h);
 

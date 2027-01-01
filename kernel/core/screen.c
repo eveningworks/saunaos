@@ -34,6 +34,8 @@ void screen_own_size(uint32_t *w, uint32_t *h) {
     *h = on ? g_own.h : (uint32_t)gfx_height();
 }
 
+int screen_borrowed(void) { return __atomic_load_n(&g_own.on, __ATOMIC_RELAXED); }
+
 int screen_set_mode(uint32_t w, uint32_t h) {
     // Not when it is only borrowed: asked for by a person, it is to stay.
     if ((uint32_t)gfx_width() == w && (uint32_t)gfx_height() == h && !g_own.on) return 1;

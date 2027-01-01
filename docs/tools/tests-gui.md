@@ -2242,12 +2242,12 @@ from the default (a sound card, a USB mouse, `--reboot`).
   at 640x400 with mode 13h's swatches at twice their place, a maximized
   Notepad must keep its size meanwhile, and leaving full screen, another
   window coming forward, the game killed and the desktop killed must each
-  bring the desktop's mode back. What happens DURING the game is the
+  bring the desktop's mode back; killed with nothing to start it again, the
+  console does, and no exit takes a sleeping lock. What happens DURING the game is the
   desktop's: a window opened over it, a taller taskbar, a text console, a
   resolution set, a maximized game window. `auto` and `never` change
   nothing here.
-  Its three positive controls are in its header, each seen red
-  2026-12-31. In `gui_regress.py`.
+  Its positive controls are in its header, each seen red. In `gui_regress.py`.
 - **`live_wallpaper_test.py`** -- live wallpapers: the background client
   (`userland/apps/system/toywm/wm_background.c`), read through `gui background`, a JSON
   line with the pid, program, frame count and whether it is paused. It

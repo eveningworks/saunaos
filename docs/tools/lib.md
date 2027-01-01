@@ -1025,7 +1025,9 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   a crash inside a tool that PASSED (init restarts the compositor and
   every check passes) was reported nowhere before. A guest log holding a
   crash is kept in the history beside the run's (`--crashes` names it),
-  `--logs` or not.
+  `--logs` or not. **A `kmutex: ... taken from atomic context` line is listed
+  with them**, by the function that took the lock: no crash, but a hang on the
+  day the holder sleeps, and a passing tool says nothing of it.
 
       python3 tools/lib/guest_crashes.py run.klog   # each crash, symbolized
       python3 tools/lib/guest_crashes.py --selftest

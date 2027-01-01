@@ -701,6 +701,13 @@ registry), or hold the filesystem lock itself with
 write-back) and never blocks; a lock taken both ways with a lockdep
 subclass (a mount's) uses `kmutex_trylock_nested()` on the try path too.
 
+**A PROCESS'S EXIT IS SUCH A PATH, and work of it that sleeps is asked of a
+kernel thread.** The dying desktop lights the panel
+(`vt_request_screen_on()`) and gives a borrowed screen mode back
+(`vt_request_console()`) through the `vt` thread. `gui_regress.py` lists the
+line beside the guests' crashes, named by function, whether the tool passed
+or not (`guest_crashes.py`).
+
 ## A WAITER THAT CANNOT SLEEP IS ON NO WAIT QUEUE, SO A HAND-OFF MUST BE TOLD OF IT
 
 The kernel context spins for a kmutex, since it has no slot to park. An

@@ -11,6 +11,10 @@ it moves with every edit -- so it is turned into `function (file:line)`
 NOW, against this checkout's build of that program, the way Windows Error
 Reporting buckets by module and offset rather than by raw address.
 
+A `kmutex: ... taken from atomic context` line is listed with them: nothing
+crashed, but it is a hang waiting for its moment (kmutex.c), and a passing
+tool says nothing of it.
+
 A RIP outside the program's own ELF (a shared library's code: toywm links
 dynamically) cannot be placed without the guest's memory map, and says so
 rather than guessing.
@@ -35,6 +39,9 @@ _NO_REPORT = re.compile(r"crash: no report -- pid (\d+)")
 # A death by signal or by the sandbox writes a report with no RING-3 CRASH line.
 _SIGNAL = re.compile(r"signal: pid (\d+) terminated by (SIG\w+)")
 _SANDBOX = re.compile(r"sandbox: pid (\d+) \(.*\) called (\S+) without .* -- killed")
+# No crash, but as little seen in a tool that passes: it hangs the day the holder sleeps.
+_ATOMIC = re.compile(r"kmutex: \S+ taken from atomic context .* at 0x([0-9a-fA-F]+)")
+_SLIDE = re.compile(r"kernel relocated \+0x([0-9a-fA-F]+)")
 _ELVES = None
 
 
@@ -81,6 +88,15 @@ def parse(text):
             if m and int(m.group(1)) == pid:
                 kind = f"killed by the sandbox ({m.group(2)})"
         out.append({"at": k, "kind": kind, "rip": "", "pid": pid, "proc": r.group(1)})
+    slide = 0
+    for k, ln in enumerate(lines):
+        m = _SLIDE.search(ln)
+        if m:
+            slide = int(m.group(1), 16)
+        m = _ATOMIC.search(ln)
+        if m:   # the return address: one back is the call
+            out.append({"at": k, "kind": "a sleeping lock taken in atomic context", "pid": 0, "proc": "kernel",
+                        "rip": hex(int(m.group(1), 16) - slide - 1)})
     out.sort(key=lambda c: c["at"])
     for c in out:
         del c["at"]
@@ -191,9 +207,12 @@ def _selftest():
         "crash: report written to /var/crash/notepad-70.crash (900 bytes)",
         "sandbox: pid 71 (thumb) called open without the 'rpath' promise -- killed",
         "crash: report written to /var/crash/thumb-71.crash (900 bytes)",
+        "SaunaOS: kernel relocated +0x3a400000, running at 0x3a500000 (1 of 1005 candidate bases)",
+        "kmutex: 0x3a8dbb60 taken from atomic context (preempt 1, pid 26) at 0x3a5328fd -- it would spin forever",
     ])
     got = parse(log)
-    assert [c["proc"] for c in got] == ["toywm", "?", "?", "kernel", "notepad", "thumb"], got
+    assert [c["proc"] for c in got] == ["toywm", "?", "?", "kernel", "notepad", "thumb", "kernel"], got
+    assert got[6]["rip"] == "0x1328fc" and "atomic" in got[6]["kind"], got[6]
     assert got[4]["kind"] == "terminated by SIGABRT" and got[5]["kind"].startswith("killed by the sandbox"), got
     assert got[0]["rip"] == "0x800005bf93" and got[0]["pid"] == 24, got[0]
     assert got[2]["rip"] == "", "a crash's RIP must not be taken from the NEXT crash's dump"

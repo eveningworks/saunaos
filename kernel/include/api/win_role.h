@@ -46,6 +46,9 @@ void win_server_screen_changed(int w, int h);
 // The desktop's virtual terminal left the screen (0) or came back (1):
 // the cursor plane, and WIN_EV_VT to the compositor. kernel/tty/vt.c's.
 void win_server_desktop_shown(int on);
+// What a desktop that died with a mode borrowed left to do: the screen's
+// own mode, then the console on it. Sleeps. kernel/tty/vt.c's thread.
+void win_server_console_back(void);
 // WIN_EV_SETTING (a = the registry generation) and WIN_EV_FSWATCH
 // (a = a watch id): pushed configuration -- see abi/win_proto.h. The
 // first from setting.c's generation bump, the second from fswatch.c.
