@@ -319,6 +319,50 @@ KTEST("elf", "the image end is the HIGHEST segment, not the last one") {
     KTEST_ASSERT_EQ(end, high_only); // unchanged: the lower, later segment lost
 }
 
+// Loads g_elf and says which of its first `n` pages are mapped, a bit each.
+static int mapped_pages(struct elf_dyn_info *dyn, int n, unsigned *out, uint64_t *end) {
+    uint64_t as = vmm_create_address_space(), entry = 0;
+    if (!as) return -1;
+    int rc = elf_load((uint64_t)(uintptr_t)g_elf, ELF_LEN, as, &entry, end, dyn, 0);
+    *out = 0;
+    for (int i = 0; i < n; i++)
+        if (vmm_user_page_prot(as, IMAGE_BASE + (uint64_t)i * 4096) >= 0) *out |= 1u << i;
+    vmm_destroy_address_space(as);
+    return rc;
+}
+
+KTEST("elf", "whole pages of .bss are reported, not mapped, when the caller can arm them") {
+    make_valid();
+    eh()->e_phnum = 2;
+    ph(1)->p_type = T_PT_LOAD;
+    ph(1)->p_flags = 4 | 2; // PF_R | PF_W
+    ph(1)->p_offset = PAYLOAD;
+    ph(1)->p_vaddr = IMAGE_BASE + 4096 + 100;
+    ph(1)->p_filesz = 64;
+    ph(1)->p_memsz = 64 + 3 * 4096;   // the file's page, three of .bss
+    struct elf_dyn_info dyn;
+    unsigned pages;
+    uint64_t end = 0;
+    KTEST_ASSERT_EQ(mapped_pages(&dyn, 6, &pages, &end), 0);
+    KTEST_ASSERT_EQ(pages, 0x3);      // the code, and the page with file bytes in it
+    KTEST_ASSERT_EQ(dyn.bss_lo, IMAGE_BASE + 2 * 4096);
+    KTEST_ASSERT_EQ(dyn.bss_hi, IMAGE_BASE + 5 * 4096);
+    KTEST_ASSERT_EQ(end, dyn.bss_hi); // the heap still starts past all of it
+    // With nowhere to report it the loader maps everything: ld-toy.so's load.
+    KTEST_ASSERT_EQ(mapped_pages(0, 6, &pages, &end), 0);
+    KTEST_ASSERT_EQ(pages, 0x1F);
+    // Only memory the program may write, and only when there is a whole page.
+    ph(1)->p_flags = 4;
+    KTEST_ASSERT_EQ(mapped_pages(&dyn, 6, &pages, &end), 0);
+    KTEST_ASSERT_EQ(pages, 0x1F);
+    KTEST_ASSERT_EQ(dyn.bss_lo, dyn.bss_hi);
+    ph(1)->p_flags = 4 | 2;
+    ph(1)->p_memsz = 65;
+    KTEST_ASSERT_EQ(mapped_pages(&dyn, 6, &pages, &end), 0);
+    KTEST_ASSERT_EQ(pages, 0x3);
+    KTEST_ASSERT_EQ(dyn.bss_lo, dyn.bss_hi);
+}
+
 KTEST("elf", "a segment below the image base is refused") {
     make_valid();
     ph(0)->p_vaddr = 0x1000; // would map over the kernel's own low memory

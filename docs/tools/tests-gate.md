@@ -63,7 +63,8 @@ it is saved.
   judged per file and by the second instance's SHARED vs private
   bytes -- `aslr_test` -- each run's stack, heap, mappings and libraries
   are elsewhere, or all the same when the kernel was booted with
-  `norandmaps`, which is its control -- and more) as one
+  `norandmaps`, which is its control -- `bss_test` -- static data takes no
+  memory until it is touched -- and more) as one
   pass/fail table, asserting BOTH an
   exit code and required output. In `preflight.sh`, as three shards
   (`--shard I/3 --plan FILE`, slots 2 to 4) on guests of their own,

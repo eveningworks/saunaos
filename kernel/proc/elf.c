@@ -115,12 +115,14 @@ static int add_ok(uint64_t a, uint64_t b, uint64_t *out) {
 // byte-identical and a fallback is invisible to the process. A borrowed
 // frame is never the process's to free: teardown skips it, and a fork
 // repeats it (mmap_inherits_at). A WRITABLE segment is always private.
+//
+// Pages from `vaddr_end` up are left unmapped: the segment's own end, or
+// where its untouched .bss begins.
 static int load_segment(const struct elf_reader *r, const struct elf64_phdr *ph, uint64_t pml4_phys,
-                        int seg, const struct elf_source *src) {
+                        int seg, const struct elf_source *src, uint64_t vaddr_end) {
     int writable = (ph->p_flags & PF_W) != 0;
     int executable = (ph->p_flags & PF_X) != 0;
     uint64_t vaddr_start = ph->p_vaddr & ~(PAGE_SIZE - 1);
-    uint64_t vaddr_end = (ph->p_vaddr + ph->p_memsz + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
     int share = !writable && src && imgcache_path_ok(src->path);
 
     uint64_t seg_file_start = ph->p_vaddr;
@@ -244,6 +246,7 @@ int elf_load_from(const struct elf_reader *r, uint64_t pml4_phys,
         out_dyn->phoff = 0;
         out_dyn->phnum = 0;
         out_dyn->exec_stack = 0;
+        out_dyn->bss_lo = out_dyn->bss_hi = 0;
     }
 
     // Before the header is READ, not after -- reading a header out of a
@@ -370,13 +373,20 @@ int elf_load_from(const struct elf_reader *r, uint64_t pml4_phys,
         // A failure here is out of memory (or a file that came up short),
         // not a bad header -- the caller destroys the address space,
         // which frees whatever was mapped before it (see elf.h).
-        rc = load_segment(r, ph, pml4_phys, i, src);
-        if (rc < 0) goto out;
-
-        if (ph->p_memsz == 0) continue;
+        if (ph->p_memsz == 0) continue;   // maps nothing
         // segment_ok() has already refused anything that would overflow
-        // here or land past ELF_IMAGE_END, so both sums are safe.
+        // here or land past ELF_IMAGE_END, so the sums are safe.
         uint64_t end = (ph->p_vaddr + ph->p_memsz + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
+        uint64_t map_end = end;
+        // ONE span, the first: every program here has one writable segment,
+        // and a second one's .bss is simply loaded.
+        uint64_t zero_lo = (ph->p_vaddr + ph->p_filesz + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
+        if (out_dyn && (ph->p_flags & PF_W) && !out_dyn->bss_hi && zero_lo < end) {
+            out_dyn->bss_lo = map_end = zero_lo;
+            out_dyn->bss_hi = end;
+        }
+        rc = load_segment(r, ph, pml4_phys, i, src, map_end);
+        if (rc < 0) goto out;
         if (end > image_end) image_end = end;
     }
 

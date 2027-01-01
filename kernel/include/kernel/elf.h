@@ -72,6 +72,12 @@ struct elf_dyn_info {
     // (a GCC nested function's stack trampoline). A missing header means
     // NOT executable here, where Linux on x86-64 still says executable.
     uint8_t  exec_stack;
+    // ZEROED DATA THAT IS NOT LOADED: [bss_lo, bss_hi), the whole pages of
+    // .bss past the file's bytes, left unmapped for the fault path to fill
+    // on first touch (uheap_fault()). Equal when there are none. THE CALLER
+    // MUST ARM IT, in the process's sched_mm, or the program dies on its
+    // first static array; with a NULL out_dyn every page is mapped here.
+    uint64_t bss_lo, bss_hi;
 };
 
 // `out_dyn` may be NULL, and that is a POLICY, not a shortcut: a NULL

@@ -362,7 +362,7 @@ int elf_run_from_fs(const char *path, const char *args) {
     // called it, for the one binary that needed SYS_SBRK) -- made
     // universal here so any /bin binary can use it, not just the ones
     // whose bespoke kernel-side loader remembered to arm it.
-    syscall_reset_mm(as, image_end, dyn.exec_stack);
+    syscall_reset_mm(as, image_end, &dyn);
 
     // The string form is split HERE, into a vector the builder takes --
     // never longer than the path and the string it came from.

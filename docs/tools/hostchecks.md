@@ -976,13 +976,17 @@ the rest in the sweep. Each stays a standalone script with its own
   heap: that fuzz through `malloc`/`calloc`/`realloc`/`free`, and four
   threads freeing each other's blocks. `--netsurf PAGE` preloads the same allocator into the host's NetSurf
   and times a layout against glibc's -- the measurement that found the
-  old first-fit walk quadratic. Every kernel-heap fuzz runs again with
-  `HEAP_RETURNS=1`, the kernel's side, where a region a free empties goes
-  back (`munmap`, so a region given back while still in use crashes), and
-  after freeing everything at most the kept cushion may still be mapped.
-  `--positive-control` builds two broken copies -- the first bins bug (a
-  merge unlinking a block never listed) and a region given back with a
-  live block in it -- and passes only if each is caught. In
+  old first-fit walk quadratic. Every kernel-heap fuzz runs over three
+  sources of memory (`HEAP_RETURNS`): a break that only grows, with other
+  people's pieces in between; the kernel's side, where a region a free
+  empties goes back (`munmap`, so one given back while still in use
+  crashes) and after freeing everything at most the kept cushion may still
+  be mapped; and ring 3's mix of the two. Half the blocks come from
+  `kzalloc()` and must be zero throughout.
+  `--positive-control` builds broken copies -- the first bins bug (a
+  merge unlinking a block never listed), a region given back with a
+  live block in it, and each of the four places that move the mark
+  `kzalloc()` trusts -- and passes only if each is caught. In
   `ondemand_sweep.py` as `heap_host`.
 - **`hash_hostcheck.py`** -- compiles `/lib/libhash.so`'s two algorithms
   (`userland/dynlib/uhash.c` plus `kernel/lib/kcrc.c`) with the host gcc

@@ -4,6 +4,10 @@ Each entry of [bugs.md](bugs.md) longer than a line, in full, under a heading th
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
+### ON SEVERAL CORES A KVM BOOT IS SOMETIMES SLOW AT STARTING PROGRAMS: `ls` IN ~1000 us, NOT ~570
+
+**ON SEVERAL CORES A KVM BOOT IS SOMETIMES SLOW AT STARTING PROGRAMS: `ls` IN ~1000 us, NOT ~570** Found 2027-01-01 while timing something else, with `/tests/syscall_bench 20000` on KVM guests of 2 cores, 8 s after boot: b8e9d961c was slow in 2 boots of 12 (960, 968 us against ~570) and the build after it in 3 of 12 (975 to 1018). Steady within a boot: three runs in a row gave 1118 to 1120 (an earlier build, not settled). One core: 0 of 16 (631 to 820). In a settled slow boot only the program starts are slow (`hello` 149 to 255 us against ~128) -- `getpid`, `lseek` and the pipe row are normal and `ps` shows nothing running -- so it is not another core holding the kernel lock. NOT looked at: where parent and child run, TLB shootdowns, where the kernel and the program landed in memory. Measured with four guests at a time; whether bare metal has it is not known. **For anyone timing a start: many boots, not many runs.**
+
 ### `delay_test`'S DISK CHECK FAILS EVERY RUN ON THE X99
 
 **`delay_test`'S DISK CHECK FAILS EVERY RUN ON THE X99** (2026-11-23, 6 of 6 at 97f76a90 and on per-core run queues): `disk: the writes parked on the disk (+0 ms)` -- 2 MiB written and synced on its NVMe with no disk wait billed. The ASUS passes. Whether the writes never park (a completion found by the reap before the sleep) or park unbilled is NOT established.

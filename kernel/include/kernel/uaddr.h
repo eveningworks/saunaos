@@ -243,6 +243,8 @@ struct uaddr_layout {
     uint64_t stack_vaddr;   // the TOP stack page
     uint64_t mmap_base;
     uint64_t heap_gap;      // bytes between the image's end and the heap
+    // Not drawn: the image's own, from elf_load() (elf.h). Empty until then.
+    uint64_t bss_lo, bss_hi;
 };
 void uaddr_layout_pick(struct uaddr_layout *out);
 

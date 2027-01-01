@@ -1284,7 +1284,8 @@ measurement then WEAKENED, which is worth recording rather than hiding.
 The argument was that the cost is resident rather than reserved:
 `elf_load()` allocates and zeroes a frame for every page up to
 `p_memsz`, so `.bss` is committed at spawn. That is true, and it is only
-true for a STATICALLY linked program. Diffing `ps` on the laptop across
+true for a STATICALLY linked program (and since 2027-01-01 not for one
+either: the loader leaves untouched `.bss` out). Diffing `ps` on the laptop across
 the change:
 
 | process | linkage | 4096 | 16384 |

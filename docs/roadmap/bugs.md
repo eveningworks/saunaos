@@ -58,6 +58,7 @@ it has exonerated one this session and convicted another.
 
 ## Intermittent -- a rate, not a verdict
 
+- [ ] **ON SEVERAL CORES A KVM BOOT IS SOMETIMES SLOW AT STARTING PROGRAMS: `ls` IN ~1000 us, NOT ~570** (2027-01-01: 5 settled boots in 24, two builds alike; 0 in 16 on one core; cause NOT established) -- details in bugs-details.md
 - [ ] **AFTER A REBOOT THE ASUS'S UE300 SOMETIMES CANNOT BE ADDRESSED, AND THE MACHINE COMES UP WITHOUT A NETWORK** (2 episodes in 51 boots, last 2026-12-27; a replug or power-off clears it; cause NOT established) -- details in bugs-details.md
 - [ ] **KEYBOARDS, MICE AND WEBCAMS SOMETIMES DO NOT ANSWER AT BOOT, ON BOTH LAPTOPS** (Lenovo 2 to 5 boots in 10 on 2026-09-06; not measured since three USB fixes) -- details in bugs-details.md
 - [ ] **THE LENOVO'S RTL8156B LOSES ITS SUPERSPEED LINK (SS.INACTIVE) WITH THE ADAPTER PLUGGED IN -- UNDER LINUX TOO** (2026-09-27 to 10-03; a warm reset now brings it back; cause NOT established) -- details in bugs-details.md

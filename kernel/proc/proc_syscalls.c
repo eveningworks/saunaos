@@ -31,6 +31,7 @@
 _Static_assert(COARSE_HZ == USER_HZ, "SYS_TICKS returns coarse_ticks()");
 #include "clocksource.h" // clocksource_now_ns() -- SYS_MONOTONIC_NS
 #include "uaddr.h"
+#include "elf.h"     // struct elf_dyn_info -- syscall_reset_mm()
 #include "string.h"
 #include "strace.h"
 #include "elf_run.h"  // elf_argv_from_string -- the string form is split here
@@ -53,18 +54,20 @@ _Static_assert(COARSE_HZ == USER_HZ, "SYS_TICKS returns coarse_ticks()");
 static uint64_t g_heap_pml4 = 0;
 static struct sched_mm g_legacy_mm;
 
-void syscall_reset_mm(uint64_t pml4_phys, uint64_t image_end, int exec_stack) {
+void syscall_reset_mm(uint64_t pml4_phys, uint64_t image_end, const struct elf_dyn_info *dyn) {
     struct uaddr_layout lay;
     uaddr_layout_from(&lay, 0, 0, 0);   // elf_run.c maps its stack at the fixed top
     uint64_t heap_base = uaddr_heap_base(&lay, image_end);
     g_heap_pml4 = pml4_phys;
     g_legacy_mm.image_end    = image_end;
+    g_legacy_mm.bss_lo       = dyn->bss_lo;
+    g_legacy_mm.bss_hi       = dyn->bss_hi;
     g_legacy_mm.stack_vaddr  = lay.stack_vaddr;
     g_legacy_mm.mmap_base    = lay.mmap_base;
     g_legacy_mm.heap_base    = heap_base;
     g_legacy_mm.brk          = heap_base;
     g_legacy_mm.stack_bottom = uaddr_stack_init_bottom(lay.stack_vaddr);
-    g_legacy_mm.exec_stack   = (uint8_t)exec_stack;
+    g_legacy_mm.exec_stack   = dyn->exec_stack;
     g_legacy_mm.data_cur     = SYS_RLIM_INFINITY;
     g_legacy_mm.data_max     = SYS_RLIM_INFINITY;
 }
@@ -413,6 +416,10 @@ static int uheap_fault(uint64_t pml4_phys, uint64_t vaddr) {
     // --- the mmap arena ------------------------------------------------
     if (uaddr_is_mmap_range(vaddr))
         return mmap_fault_in(hp, pml4_phys, vaddr);
+
+    // --- .bss the loader left out (elf.h) ------------------------------
+    if (page >= hp->bss_lo && page < hp->bss_hi)
+        return map_zeroed_user_page(pml4_phys, page, 0);
 
     // --- the heap, growing UP ------------------------------------------
     //

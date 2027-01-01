@@ -229,6 +229,9 @@ static int build_elf_image_once(const char *path, const char *argvec, size_t arg
         return lrc == -ENOMEM ? exec_nomem(path, "its pages", fsz) : lrc;
     }
 
+    lay->bss_lo = dyn.bss_lo;
+    lay->bss_hi = dyn.bss_hi;
+
     // A DYNAMIC executable: load the interpreter it names as a second
     // image and enter THAT (Linux's split -- the kernel's part in
     // dynamic linking ends here; /lib/ld-toy.so finishes the job in
@@ -364,6 +367,8 @@ static void mm_reset(int slot, uint64_t image_end, uint64_t user_rsp, int exec_s
     uint64_t heap_base = uaddr_heap_base(lay, image_end);
     uint64_t init_bottom = uaddr_stack_init_bottom(lay->stack_vaddr);
     procs[slot].mm.image_end    = image_end;
+    procs[slot].mm.bss_lo       = lay->bss_lo;
+    procs[slot].mm.bss_hi       = lay->bss_hi;
     procs[slot].mm.stack_vaddr  = lay->stack_vaddr;
     procs[slot].mm.mmap_base    = lay->mmap_base;
     procs[slot].mm.heap_base    = heap_base;

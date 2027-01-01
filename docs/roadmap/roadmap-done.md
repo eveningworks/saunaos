@@ -151,6 +151,7 @@ them by title.
 - [x] ~~A frame-size bound for ring 3~~ DONE 2026-08-18
 - [x] ~~A check on the ~1 MiB between a ring-3 image and its heap~~ DONE 2026-08-18
 - [x] ~~Ring-3 ASLR, first step: the user stack, the heap and the mmap base (so every shared library) at random addresses each run~~ DONE 2027-01-01
+- [x] ~~`calloc()` skips the memset on memory fresh from the kernel, so a page nobody touches takes no frame -- glibc's rule~~ DONE 2027-01-01, with `.bss` on first touch, where the frames were
 
 ### More than 4 GiB of RAM
 

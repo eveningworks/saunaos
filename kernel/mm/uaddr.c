@@ -12,6 +12,7 @@ void uaddr_layout_from(struct uaddr_layout *out, uint64_t stack_rnd,
     out->stack_vaddr = UADDR_STACK_HIGHEST - (stack_rnd % UADDR_STACK_SPREAD_PAGES) * 4096;
     out->mmap_base   = UADDR_MMAP_BASE + (mmap_rnd % UADDR_MMAP_SPREAD_PAGES) * 4096;
     out->heap_gap    = (heap_rnd % UADDR_HEAP_SPREAD_PAGES) * 4096;
+    out->bss_lo = out->bss_hi = 0;
 }
 
 void uaddr_layout_pick(struct uaddr_layout *out) {

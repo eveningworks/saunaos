@@ -465,6 +465,10 @@ struct sched_mm {
     // ELF, which is what removed the fixed ceiling on an image's size.
     uint64_t image_end;
 
+    // The part of it that is .bss nobody had touched when it was loaded:
+    // like the heap, a page arrives zeroed on its first touch.
+    uint64_t bss_lo, bss_hi;
+
     // Where its heap starts, a random gap past that (uaddr_heap_base()),
     // and the floor sbrk may never return below.
     uint64_t heap_base;
