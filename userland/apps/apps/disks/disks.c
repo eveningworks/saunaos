@@ -797,7 +797,11 @@ static void check_done(struct uapp *a) {
     uui_dialog_set_body(&g_ask, 0, 0, 0);
     unsigned ms = g_job.ms;
     if (g_job.kind == JOB_APPLY) { apply_done(a); return; }
-    if (g_job.rc < 0 && g_job.err == ECANCELED) {
+    // STOPPED IS WHAT WAS ASKED, also when the pass ended before the stop
+    // reached it: one queued behind another can begin and end between ticks.
+    // But what it FOUND is said, stop or no stop.
+    int clean = !g_job.rc && !fs_check_problems(&g_check);
+    if ((g_job.rc < 0 && g_job.err == ECANCELED) || (!g_job.repair && g_job.stopping && clean)) {
         ulogf("disks: check %s stopped after %u ms\n", g_check_point, ms);
         say("Stopped checking %s%s", g_check_point, "");
         return;
@@ -1177,7 +1181,7 @@ static void answer(struct uapp *a, int code) {
     case ASK_APPLY:  if (!check_running() && g_q.count) start_apply(a); break;
     case ASK_REPAIR: do_check(a, FSCK_REPAIR); break;
     case ASK_STOP:
-        if (!g_job.running || g_job.repair) break;
+        if (!g_job.running || g_job.repair || g_job.finished) break;
         g_job.stopping = 1;
         ulogf("disks: check %s stop asked -> %d\n", g_check_point, sys_fs_check_stop(g_check_point) ? -errno : 0);
         break;

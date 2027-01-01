@@ -12,8 +12,11 @@ Run by nothing: each tool's `RUNNER` header carries a `manual` reason.
   `-fsanitize=thread` with our own runtime, which holds an access open and
   reports whoever touches the same bytes meanwhile), kept in
   `~/.cache/saunaos-race-hunt`, and runs the kernel suite and three guests
-  with the ring-3 tests twelve at a time, all at once; about four minutes,
-  two more for the first build. Prints each pair of source lines once.
+  with the ring-3 tests twelve at a time, and a fourth with the work no test
+  does at once (`MIX`: files, a USB stick, the card, sound, windows opened
+  and killed, `ps` and `strace` looking on), all together; about four
+  minutes, two more for the first build. **Read the mix's `rounds` line
+  first**: a job at 0 was not part of the load. Prints each pair of source lines once.
   **A pair is a CANDIDATE**: make it fail on an ordinary kernel before fixing
   it -- a loop that holds the gap open, or a load aimed at it -- and read the
   machine code, where `x++` is one instruction. **Together is the point**: the

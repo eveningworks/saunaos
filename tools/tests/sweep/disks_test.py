@@ -218,11 +218,6 @@ def run(dbg, qmp, res, blank, shots=None):
     # with. THE HOST SEES IT START: QEMU's read count on the system disk
     # climbs once the pass is reading, where anything asked of the guest
     # (`ps` included) is read from the held volume and answers after it.
-    def throttle(iops):
-        qmp._cmd({"execute": "block_set_io_throttle", "arguments": {
-            "device": "ide0-hd0", "bps": 0, "bps_rd": 0, "bps_wr": 0,
-            "iops": iops, "iops_rd": 0, "iops_wr": 0}})
-
     def disk_reads():
         for b in qmp._cmd({"execute": "query-blockstats"}).get("return", []):
             if b.get("device") == "ide0-hd0":
@@ -230,7 +225,7 @@ def run(dbg, qmp, res, blank, shots=None):
         return 0
 
     def hold_volume():
-        throttle(HOLD_IOPS)
+        qmp.throttle_disk(iops=HOLD_IOPS)
         sh(dbg, "config set kernel.drop_caches drop")
         base = disk_reads()
         dbg.send("tsh (trap '' HUP; fsck -r /) </dev/null >/dev/null 2>&1 &")
@@ -245,7 +240,7 @@ def run(dbg, qmp, res, blank, shots=None):
         dbg.click(*lay.centre(f"toolbar.button {TB_CHECK}"), settle=False)
 
     def release_volume():
-        throttle(0)
+        qmp.throttle_disk()
 
     held = hold_volume()
     try:

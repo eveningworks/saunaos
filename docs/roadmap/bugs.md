@@ -58,7 +58,7 @@ it has exonerated one this session and convicted another.
 
 - [ ] **AFTER A REBOOT THE ASUS'S UE300 SOMETIMES CANNOT BE ADDRESSED, AND THE MACHINE COMES UP WITHOUT A NETWORK** (2 in ~75 restarts, 2027-01-01; the next restart now cuts the power: cured it 1 of 1; cause NOT established) -- details in bugs-details.md
 - [ ] **THE ASUS'S USB 3 PORTS ARE SOMETIMES ALL GONE AFTER A RESTART, AND STAY GONE UNTIL THE POWER IS CUT** (26 of 50 boots to 2027-01-01, in 3 stretches; the next restart now cuts the power: cured it 1 of 1) -- details in bugs-details.md
-- [ ] **KEYBOARDS, MICE AND WEBCAMS SOMETIMES DO NOT ANSWER AT BOOT, ON BOTH LAPTOPS** (Lenovo 2 to 5 boots in 10 on 2026-09-06; not measured since three USB fixes) -- details in bugs-details.md
+- [ ] **KEYBOARDS, MICE AND WEBCAMS SOMETIMES DO NOT ANSWER AT BOOT, ON BOTH LAPTOPS** (Lenovo 2 to 5 boots in 10 on 2026-09-06, not measured since three USB fixes; the ASUS 0 in 40 on 2027-01-01) -- details in bugs-details.md
 - [ ] **THE LENOVO'S RTL8156B LOSES ITS SUPERSPEED LINK (SS.INACTIVE) WITH THE ADAPTER PLUGGED IN -- UNDER LINUX TOO** (2026-09-27 to 10-03; a warm reset now brings it back; cause NOT established) -- details in bugs-details.md
 - [ ] **ON THE ASUS A CONNECT TO THE DEV HOST'S UPDATE SERVER SOMETIMES GETS NO SYN-ACK: `cannot connect ... connection reset by peer`.** -- details in bugs-details.md
 - [ ] **THE ASUS FLASHED A RED PANIC SCREEN WHILE REBOOTING -- NOT SEEN SINCE 2026-10-16, AND ITS TEXT WOULD BE KEPT NOW.** (0 in 46 deliberate restarts on 2026-12-30; cause NOT established) -- details in bugs-details.md

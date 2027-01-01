@@ -152,6 +152,7 @@ def wait_for_reload(dbg, want, present, timeout=30.0):
 
 
 BULK = 200
+RELOAD_IOPS = 500    # two hundred cold files: well over the threshold on any host
 THRESHOLD_MS = 80    # under the watchdog's default 150, so a reload of ~150 ms is clearly over it
 
 
@@ -182,7 +183,21 @@ def entry_count(dbg):
     return None
 
 
-def bulk_check(dbg):
+def slow_reload(dbg, qmp):
+    """One more reload, its files read cold from a disk held to RELOAD_IOPS:
+    a fast host reads two hundred of them in no time, or from its cache."""
+    dbg.send("sh config set kernel.drop_caches drop")
+    qmp.throttle_disk(iops=RELOAD_IOPS)
+    dbg.send(f"sh cp {ENTRY_DIR}/about.desktop {ENTRY_DIR}/zzbulkx.desktop")
+    deadline = time.time() + 60
+    while time.time() < deadline:
+        entry_count(dbg)
+        if any(int(ms) > THRESHOLD_MS for ms in re.findall(r"read (\d+) ms on the worker", "\n".join(_seen))):
+            return
+        time.sleep(0.5)   # sleep-ok: the step of a poll
+
+
+def bulk_check(dbg, qmp):
     dbg.send(f"gui watchdog {THRESHOLD_MS}")
     before = sum(1 for ln in dbg.send("gui apps").splitlines() if "show_in=" in ln)
     dbg.logs(clear=True)
@@ -201,6 +216,10 @@ def bulk_check(dbg):
             break
         time.sleep(2)   # sleep-ok: the copy is a guest job with no completion event
     check(f"{BULK} more entries are loaded", n >= BULK, f"{n}")
+    try:
+        slow_reload(dbg, qmp)
+    finally:
+        qmp.throttle_disk()
     entry_count(dbg)
     lines = list(_seen)
     reads = [int(m.group(1)) for m in (re.search(r"read (\d+) ms on the worker", ln) for ln in lines) if m]
@@ -223,8 +242,8 @@ def main():
     args = ap.parse_args()
     port_guard.resolve_instance(args, "desktop_entries_test")
 
+    qmp = QMPSession(port=args.qmp_port)
     if not args.in_gui:
-        qmp = QMPSession(port=args.qmp_port)
         enter_gui(qmp, args.sock)
 
     dbg = DebugConsole(args.sock)
@@ -389,7 +408,7 @@ def main():
     # leave no slow frame naming the phase. The first half is what makes
     # the second mean anything: a reload too quick to be slow would pass
     # on the old code too.
-    bulk_check(dbg)
+    bulk_check(dbg, qmp)
 
     final = menu_labels(dbg)
     check("the desktop is back exactly as it started", final == baseline,

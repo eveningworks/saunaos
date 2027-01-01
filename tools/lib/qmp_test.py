@@ -555,6 +555,18 @@ class QMPSession:
         self._cmd({"execute": "input-send-event",
                     "arguments": {"events": [{"type": "btn", "data": {"down": False, "button": button}}]}})
 
+    def throttle_disk(self, iops=0, bps=0):
+        """The system disk held to `iops` requests or `bps` bytes a second;
+        nothing given lets it go. A test acting DURING a job sets the job's
+        pace with this: a bigger fixture only moves the race to a faster host.
+        What the guest has cached is not slowed (`config set
+        kernel.drop_caches drop` first). Let go in a `finally`."""
+        r = self._cmd({"execute": "block_set_io_throttle", "arguments": {
+            "device": "ide0-hd0", "bps": bps, "bps_rd": 0, "bps_wr": 0,
+            "iops": iops, "iops_rd": 0, "iops_wr": 0}})
+        if "error" in r:
+            raise RuntimeError(f"throttle_disk: {r['error']}")
+
     def click(self, button="left", settle=0.1):
         self.mouse_down(button)
         time.sleep(settle)

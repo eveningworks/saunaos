@@ -4,14 +4,6 @@ Each entry of [test-flakes.md](test-flakes.md) longer than a line, in full, unde
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
-### `disks_test.py --kvm`: ESCAPE DOES NOT STOP DISKS' OWN CHECK, AND THE TWO CHECKS AFTER IT GO RED WITH IT
-
-The test holds `/` with a throttled `fsck -r` and sends Escape until Disks' own pass, queued behind it, is stopped. `SYS_FS_CHECK_STOP` answers `-EBUSY` while the repair runs, so Disks asks again every tick; a failing run logs `stop asked again -> -16` and then `check / read-only -> 0 problems`, so the pass began and ended between two ticks. The metadata is cached by then and a KVM guest reads it in milliseconds. Not shown by a trace, only by those lines. **Untried**: the stop kept by the kernel for the caller's queued pass, or the hold lifted only once Disks' own pass is seen running.
-
-### UNDER `gui_regress.py --kvm`, `desktop_entries_test` AND `fm_progress_test` FAIL EVERY RUN: THEIR FIXTURES ARE SIZED FOR TCG'S SPEED
-
-**UNDER `gui_regress.py --kvm`, `desktop_entries_test` AND `fm_progress_test` FAIL EVERY RUN: THEIR FIXTURES ARE SIZED FOR TCG'S SPEED** (2026-11-25, 3 runs in 3 at 9640fcea and after, the tree before stage C included; both pass under TCG). `desktop_entries_test` needs its 200-entry reload to read for over its 80 ms threshold, and under KVM no read is logged at all ("reads []"); `fm_progress_test` must pause a copy of 24 videos mid-way and the copy finishes first ("raise COPIES", which the 2026-11-16 fix already doubled). A test acting DURING a job races the host: the fix is a pace the test sets, not a bigger fixture. `--kvm` is the fast way to run the suite, so it reads two reds that are not.
-
 ### `w16probe.exe` DOES NOT FINISH ON THE 3.11 REFERENCE VM
 
 **`w16probe.exe` DOES NOT FINISH ON THE 3.11 REFERENCE VM** (2026-11-02): HEAD's probe leaves Windows busy, the hourglass up, its INI unwritten; a probe stopped right after its memory DC exits cleanly. The probe makes windows without `InitApp`, which real 3.1 needs for a message queue -- with `InitApp` added, Windows itself fell back to DOS. Its expected answers for the WinTutor checks come from the pixel comparisons and 3.1's documentation instead.
@@ -68,6 +60,10 @@ For the last three, input or redraw under load is suspected, NOT established.
 ### `live_wallpaper_test`'S "a killed client leaves the picture showing" PHOTOGRAPHS A MOMENT THE GUEST CAN MISS
 
 The check photographs the desktop between the client's death and its restart, and a slow guest restarts it before the photograph lands. Six failures on the Xeon runner on 2026-12-02, and three on the dev host (2026-10-24, twice 2026-11-14), so it is not the Xeon's alone; 69 runs since passed. The likely fix is the test's: the WM reporting what it drew, as `anim_last` does for ghosts.
+
+### `toshsubshell_test`: A CTRL-Z ON `( sleep 2; echo )` DID NOTHING, ONCE
+
+2027-01-01, run `20270101-231747-usertest_run`, 5b5976820 with the fork fixes on it, TCG, one processor, four shards side by side: the key was typed 500 ms after the line, nothing was reported Stopped, and the sleep ran to its end. The test was the first of its shard, on a machine just booted. **Not reproduced**: 0 of 46 repeats on warm guests and 0 of 24 on a fresh boot each, half of each on the plain commit. **Tried and ruled out as the whole story**: a key typed before the job holds the terminal -- with a pause of 5 ms instead of 500 the test passes, 6 of 6. Next: if it comes again, print `tcgetpgrp()` and the job's state when the wait for `Stopped` gives up.
 
 ### THE `sched` KTEST "RT runs before every fair process: best priority, then FIFO order" FAILED 1 OF 5 RUNS ON QEMU 8.2
 

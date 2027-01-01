@@ -84,6 +84,8 @@ Three entries until 2026-12-31, one signature: `control transfer timed out`, `co
 
 **Fixed since, effect on the rate NOT measured**: a control transfer with a short data stage could complete the NEXT transfer early (2026-09-29, `data_short`); one timed-out transfer poisoned every USB device, not its own (c262cd615); ports are enumerated after the controller's probe (bcba6e6bc). The last recorded sighting is before all three.
 
+**On the ASUS: 0 boots in 40** (2027-01-01, 5b5976820, `boot_rate.py --grep "GAVE UP"`, plain restarts with its mouse receiver, webcam, Bluetooth, a stick and the UE300 on the bus).
+
 Cause NOT established. **Next**: 30 boots on the LENOVO, whose onboard network card keeps its log readable: `tools/bench/boot_rate.py -n 30 --grep "GAVE UP"`. Clean, and this entry goes.
 
 ### THE LENOVO'S RTL8156B LOSES ITS SUPERSPEED LINK (SS.INACTIVE) WITH THE ADAPTER PLUGGED IN -- UNDER LINUX TOO

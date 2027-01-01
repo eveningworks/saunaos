@@ -46,11 +46,10 @@ from harness import Results  # noqa: E402
 
 ROOT = "/pg"
 VIDEO = "/usr/share/videos/first-boot.mpg"
-# ~100 MB: a copy runs ~25 MB/s under TCG on the HP Z1 G8, and Pause lands
-# ~20 MB after the copy is seen moving -- 6 copies finished first there.
-# ~200 MB: at 12 (~100 MB) an idle host copied it all in under two seconds
-# under TCG (2026-11-16, ~54 MB/s), before the Pause click could land.
+# ~200 MB at a pace THE TEST SETS, so about ten seconds on any host: Pause has
+# to land while the copy runs, and a bigger fixture was outrun twice.
 COPIES = 24
+COPY_BPS = 20_000_000
 RUNNING, PAUSED, QUEUED = 0, 4, 5   # enum uui_xfer_state
 EV_PAUSE, EV_RESUME = 4, 5          # UUI_XFER_EV_*
 
@@ -102,6 +101,13 @@ def click(dbg, qmp, lay, r):
 
 
 def run(dbg, qmp, res):
+    try:
+        checks(dbg, qmp, res)
+    finally:
+        qmp.throttle_disk()
+
+
+def checks(dbg, qmp, res):
     setup(dbg)
     one = size_of(dbg, VIDEO)
     res.check("the fixture's video has a size", one is not None, "ls -l said nothing")
@@ -119,6 +125,8 @@ def run(dbg, qmp, res):
 
     # 1.
     res.check("big/ is selected", select(dbg, win, "big") is not None, "type-ahead missed")
+    dbg.send("sh config set kernel.drop_caches drop")   # so the copy READS at the disk's pace too
+    qmp.throttle_disk(bps=COPY_BPS)
     # NOT SETTLED: the copy is work (uapp_thread_start), and settle() would
     # wait for it to END -- this test has to act while it runs.
     dbg.key(fm.K_F5, settle=False)
@@ -171,7 +179,7 @@ def run(dbg, qmp, res):
               and abs(bar["permille"] - want_pm) <= 1, f"bar={bar}, row's {want_pm}")
     if paused is None or paused[1] >= want_total:
         res.check("(the copy was still under way when paused)", False,
-                  "it finished first: raise COPIES")
+                  "it finished first: lower COPY_BPS")
 
     # 4. Two more, behind it; the second taken out again.
     for name in ("small.txt", "other.txt"):
@@ -193,6 +201,7 @@ def run(dbg, qmp, res):
     lay = fm.wait_layout(dbg, win, lambda l: 0 in l.opsact2 and l.ops.get(0, (None,))[0] == PAUSED,
                          timeout=6.0) or lay
     act = lay.opsact2.get(0) if lay else None
+    qmp.throttle_disk()   # paused in time: the rest may go as fast as it can
     if act and act[0] == EV_RESUME:
         click(dbg, qmp, lay, act[1])
     # GONE ON is as good as moving: what is left can finish between two
