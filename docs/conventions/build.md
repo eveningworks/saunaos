@@ -589,7 +589,7 @@ this the obvious way), not from how much history it accumulated.
   the first TARGET in a makefile is what a bare `make` builds and that
   block carries one.
 
-  **THE DEBUG BUILDS ARE OPTIONS TOO** (`ubsan`, `kasan`,
+  **THE DEBUG BUILDS ARE OPTIONS TOO** (`ubsan`, `kasan`, `kcsan`,
   `debug_preempt`, `lockdep`, `debugcon`), written out at their defaults, so the
   file says how this checkout builds. **A BOOL OPTION ARRIVES AS `0`,
   NOT EMPTY**, so a variable it can set is tested with `$(filter

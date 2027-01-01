@@ -41,6 +41,7 @@
 #include "ioapic.h" // ioapic_init() -- the lines, off the 8259
 #include "clockevent.h" // clockevent_init_lapic() -- the tick, per core
 #include "smp.h"    // smp_init() -- the other cores, parked
+#include "kcsan.h"   // kcsan_start()
 #include "acpi.h"   // acpi_init() -- the firmware tables, and what poweroff needs from them
 #include "query.h"   // the fact registry -- query_init() and the core's providers
 #include "mm_audit.h" // mm_audit_query_init() -- QUERY_MMAUDIT
@@ -525,6 +526,7 @@ void kernel_main(uint64_t multiboot_info_addr) {
     vt_start();   // Ctrl+Alt+F1..F4's switch is a kernel thread's work
     initcalls_run(INIT_THREADS); // drivers' own kernel threads (virtio-balloon's worker)
     smp_start_scheduling();   // smp=run: the other cores take processes from here
+    kcsan_start();   // KCSAN=1: nothing to race before this
 
     // Boot is over; stop putting kernel log lines on top of whatever the
     // shell or the GUI draws. `dmesg`, the serial port and the console's

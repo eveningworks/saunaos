@@ -518,7 +518,8 @@ another core may be running a process while this one is in the kernel.
   the byte: a mode change in between left the first key of the next command
   behind, or delivered a line twice (`struct tty`'s `lock`,
   `ttyorder_test`). Ask it of every `x = y + 1`, and of every "look, then
-  store", in a syscall handler.
+  store", in a syscall handler -- or ask `tools/tests/manual/race_hunt.py`
+  (a `make KCSAN=1` kernel), which names both lines of such a pair.
 - **A NEW SLOT'S PID IS READ BEFORE `sched_publish()`**, never after: from
   there it may run, exit and be freed before the next line, and its slot
   names nobody, or somebody else. `pthread_create()` and `spawn` answered

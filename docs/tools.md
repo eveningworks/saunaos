@@ -489,6 +489,7 @@ Full entries: [`docs/tools/tests-manual.md`](tools/tests-manual.md).
 - `dos_sound_ref.py` -- sbdemo.com on the MS-DOS 6.22 reference VM, beside w16
 - `kvm_soak.py` -- run the desktop under KVM, across FRESH BOOTS,
 - `libvnc_check.py` -- /bin/remoted against a FOREIGN VNC client: libvncclient, what Remmina uses
+- `race_hunt.py` -- look for races in the kernel: two calls
 - `strip_pictures.py` -- the taskbar's pictures in every look, taken on one build and compared with another's
 
 ### `tools/hostchecks/` -- our C built with the host gcc, judged by a foreign oracle

@@ -90,13 +90,15 @@ OPTIONS = {
                      "one-shot timer deadlines instead of tick-granular ones"),
     "extras":       ("EXTRAS", "bool",
                      "fetch optional differently-licensed material (NETWORK)"),
-    # The debug builds, Linux's CONFIG_UBSAN / CONFIG_KASAN /
+    # The debug builds, Linux's CONFIG_UBSAN / CONFIG_KASAN / CONFIG_KCSAN /
     # CONFIG_DEBUG_PREEMPT / CONFIG_PROVE_LOCKING. Each changes every object, and the Makefile's
     # .sanitize-flag stamp rebuilds the tree when one moves.
     "ubsan":        ("UBSAN", "bool",
                      "undefined-behaviour sanitizer, kernel and ring 3"),
     "kasan":        ("KASAN", "bool",
                      "kernel address sanitizer (doubles kernel stacks)"),
+    "kcsan":        ("KCSAN", "bool",
+                     "race detector in the kernel (doubles kernel stacks)"),
     "debug_preempt": ("DEBUG_PREEMPT", "bool",
                      "log per-core reads made while preemptible"),
     # CONFIG_PROVE_LOCKING: lock classes, a learned order, irq-safety.
@@ -121,7 +123,7 @@ OPTIONS = {
 GROUPS = [
     ("Media and boot", ["strip", "compress", "cmdline", "grub_timeout"]),
     ("Timer", ["hz", "tick", "highres"]),
-    ("Debugging", ["ubsan", "kasan", "debug_preempt", "lockdep", "debugcon", "kdebug"]),
+    ("Debugging", ["ubsan", "kasan", "kcsan", "debug_preempt", "lockdep", "debugcon", "kdebug"]),
     ("Contents", ["nogpl"]),
     ("Network", ["extras"]),
 ]

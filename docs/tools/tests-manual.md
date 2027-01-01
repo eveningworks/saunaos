@@ -6,6 +6,22 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
 Run by nothing: each tool's `RUNNER` header carries a `manual` reason.
 `tools/t NAME` runs one.
 
+- **`race_hunt.py`** -- races in the kernel: two calls touching the same
+  bytes with nothing held, one of them preempted half-way. Builds a COPY of
+  the tree with `make KCSAN=1` (`kernel/lib/kcsan.c`, Linux's KCSAN: GCC's
+  `-fsanitize=thread` with our own runtime, which holds an access open and
+  reports whoever touches the same bytes meanwhile), kept in
+  `~/.cache/saunaos-race-hunt`, and runs the kernel suite and three guests
+  with the ring-3 tests twelve at a time, all at once; about four minutes,
+  two more for the first build. Prints each pair of source lines once.
+  **A pair is a CANDIDATE**: make it fail on an ordinary kernel before fixing
+  it -- a loop that holds the gap open, or a load aimed at it -- and read the
+  machine code, where `x++` is one instruction. **Together is the point**: the
+  suites one test at a time found none of the worst. `--log FILE --elf ELF`
+  names the lines in a log from a real machine (`KCSAN=1 tools/t testbuild`
+  puts such a build there). The control is a race `kernel/lib/kcsan_test.c`
+  commits; without its report the run exits 2. Found the seven of 5b295bfb1,
+  and named every line of the terminal race 9570eb66b with its fix taken out.
 - **`libvnc_check.py`** -- `/bin/remoted` against a FOREIGN client: a
   probe built on Debian's libvncclient (what Remmina uses) in Docker,
   connected to a guest that is already up (a `vm.py` one with

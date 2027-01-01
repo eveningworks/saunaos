@@ -239,7 +239,7 @@ CFLAGS = -std=gnu11 -ffreestanding -fstack-protector-strong -mstack-protector-gu
          $(TARGET_ARCH) -mno-red-zone -mcmodel=kernel -mno-mmx -mno-sse -mno-sse2 \
          -fno-asynchronous-unwind-tables \
          -Wall -Wextra -Wframe-larger-than=1024 -O2 -g -c $(KERNEL_INCLUDES) -Ikernel/shell -MMD -MP \
-         $(UBSAN_FOR) $(KASAN_FOR) $(DEBUG_PREEMPT_DEFS) $(LOCKDEP_DEFS)
+         $(UBSAN_FOR) $(KASAN_FOR) $(KCSAN_FOR) $(DEBUG_PREEMPT_DEFS) $(LOCKDEP_DEFS)
 
 # kernel/shell/ gets a looser frame budget than kernel/ on purpose. The tight
 # 1024 above bounds what runs on a PER-PROCESS kernel stack -- i.e. what
@@ -659,7 +659,8 @@ MODULE_ALIAS   := $(BUILD)/modules/modules.alias
 # KASAN=1: no global redzones in a module -- nothing runs a module's
 # constructors, so they would never be registered.
 MODULE_CFLAGS = $(subst -mcmodel=kernel,-mcmodel=large,$(CFLAGS)) \
-                $(if $(filter 1,$(KASAN)),--param asan-globals=0)
+                $(if $(filter 1,$(KASAN)),--param asan-globals=0) \
+                $(if $(filter 1,$(KCSAN)),-fno-sanitize=thread)
 
 # uACPI, the vendored AML interpreter (docs/design/aml-design.md, stage 4):
 # upstream/ is the release byte for byte (tools/fetch/uacpi_vendor.py),
@@ -987,6 +988,27 @@ KASAN_EXCLUDE = kernel/lib/kasan.c kernel/mm/kasan_shadow.c kernel/lib/heap_core
                 kernel/mm/pmm.c kernel/arch/x86_64/reloc.c kernel/debug/%
 KASAN_FOR = $(if $(filter 1,$(KASAN)),$(KASAN_DEFS) $(if $(filter $(KASAN_EXCLUDE),$<),,$(KASAN_CFLAGS)))
 
+# --- KCSAN=1: the race detector, OFF by default -------------------------
+#
+# GCC's -fsanitize=thread with kernel/lib/kcsan.c's runtime, Linux's KCSAN:
+# a sampled load or store that could be preempted is held open, and whoever
+# touches the same bytes meanwhile is reported. The kernel only, and no
+# module; stacks double (kstack.h). tools/tests/manual/race_hunt.py runs it.
+#
+# KCSAN_EXCLUDE: the runtime and what it reports through; the locks
+# themselves and the clock's seqlock, which race on purpose; arch/ and the
+# debugger, which run before %gs is set or with the machine stopped; and the
+# two generated tables, whose constructors would outdate the count in them.
+KCSAN ?=
+KCSAN_CFLAGS = -fsanitize=thread --param tsan-distinguish-volatile=1 \
+               --param tsan-instrument-func-entry-exit=0 -Wframe-larger-than=2048
+KCSAN_DEFS = -DSAUNAOS_KCSAN=1 -fno-omit-frame-pointer
+KCSAN_EXCLUDE = kernel/lib/kcsan.c kernel/arch/% kernel/debug/% kernel/proc/spinlock.c \
+                kernel/proc/bkl.c kernel/proc/lockdep.c kernel/proc/lockstat.c \
+                kernel/proc/kmutex.c kernel/core/clocksource.c kernel/core/ksyms.c \
+                kernel/samples/% $(BUILD)/krelocs.c $(BUILD)/ksyms.c
+KCSAN_FOR = $(if $(filter 1,$(KCSAN)),$(KCSAN_DEFS) $(if $(filter $(KCSAN_EXCLUDE),$<),,$(KCSAN_CFLAGS)))
+
 # --- DEBUG_PREEMPT=1: per-core reads checked for preemption, OFF by default
 # Linux's CONFIG_DEBUG_PREEMPT: this_cpu() and spin_cpu_index() log each
 # call site that reads per-core state while it could be preempted and
@@ -1008,8 +1030,8 @@ LOCKDEP_DEFS = $(if $(filter 1,$(LOCKDEP)),-DSAUNAOS_LOCKDEP=1)
 # sanitizers.
 $(BUILD)/.sanitize-flag: FORCE
 	@mkdir -p $(dir $@)
-	@echo 'UBSAN=$(UBSAN) KASAN=$(KASAN) DEBUG_PREEMPT=$(DEBUG_PREEMPT) LOCKDEP=$(LOCKDEP)' | cmp -s - $@ || \
-	    echo 'UBSAN=$(UBSAN) KASAN=$(KASAN) DEBUG_PREEMPT=$(DEBUG_PREEMPT) LOCKDEP=$(LOCKDEP)' > $@
+	@echo 'UBSAN=$(UBSAN) KASAN=$(KASAN) KCSAN=$(KCSAN) DEBUG_PREEMPT=$(DEBUG_PREEMPT) LOCKDEP=$(LOCKDEP)' | cmp -s - $@ || \
+	    echo 'UBSAN=$(UBSAN) KASAN=$(KASAN) KCSAN=$(KCSAN) DEBUG_PREEMPT=$(DEBUG_PREEMPT) LOCKDEP=$(LOCKDEP)' > $@
 
 $(BUILD)/%.o: %.c $(BUILD)/.sanitize-flag
 	@mkdir -p $(dir $@)

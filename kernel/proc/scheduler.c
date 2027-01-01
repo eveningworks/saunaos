@@ -2141,6 +2141,10 @@ void scheduler_trap_exit(uint64_t *regs) {
     if (g_need_resched) scheduler_rotate(regs);
 }
 
+#ifdef SAUNAOS_KCSAN
+void scheduler_kcsan_resched(void) { set_need_resched(1); }
+#endif
+
 void scheduler_preempt_disable(void) { this_cpu_add(preempt_depth, 1); }
 
 int scheduler_preempt_depth(void) { return this_cpu_read(preempt_depth); }
