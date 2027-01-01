@@ -37,6 +37,8 @@
 //     spawn /tests/syscall_bench [CALLS [SIZE...]]   (default 1000000;
 //                                     SIZE in bytes, up to 1 MiB)
 //     spawn /tests/syscall_bench calls [CALLS]    the first four rows only
+//     spawn /tests/syscall_bench starts [RUNS]    only starts of /bin/ls /, a
+//                                     line: their median, least and most
 //     spawn /tests/syscall_bench dir DIR ...      the scratch file in DIR, not /tmp
 //     spawn /tests/syscall_bench [dir DIR] reads ...   no write column: a
 //                                     read-only load for several copies
@@ -230,7 +232,26 @@ static void size_rows(const size_t *sizes, unsigned count) {
     }
 }
 
+// `starts [RUNS]`: one quick reading, to take again and again -- a start's
+// cost moves with the machine's state, which one long run averages away.
+static int starts_only(int runs) {
+    uint64_t ns[1000];
+    if (runs < 1 || runs > 1000) runs = 20;
+    g_buf = malloc(4096);
+    if (!g_buf || spawn_once("/bin/ls", "/") < 0) return 1;
+    for (int i = 0; i < runs; i++) {
+        uint64_t t0 = sys_monotonic_ns();
+        spawn_once("/bin/ls", "/");
+        ns[i] = sys_monotonic_ns() - t0;
+    }
+    qsort(ns, (size_t)runs, sizeof *ns, cmp_u64);
+    say("syscall_bench: starts of ls: median %.0f us, least %.0f, most %.0f (%d runs)\n",
+        (double)ns[runs / 2] / 1000, (double)ns[0] / 1000, (double)ns[runs - 1] / 1000, runs);
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc > 1 && strcmp(argv[1], "starts") == 0) return starts_only(argc > 2 ? atoi(argv[2]) : 20);
     // `calls [N]`: the four call rows alone, for several copies at once --
     // what a lock-free getpid buys shows only when the cores contend.
     int calls_only = argc > 1 && strcmp(argv[1], "calls") == 0;

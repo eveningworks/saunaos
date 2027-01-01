@@ -2302,10 +2302,20 @@ Ring 3's sbrk cannot shrink, so there regions still merge -- folding a
 free tail into the next sbrk is what lets a growing buffer avoid a third
 region.
 
-**Why a cushion, and only for small regions.** A region of the 64 KiB
-growth unit is kept while the heap's free bytes would be under 256 KiB
-without it, so a burst of small kmalloc/kfree does not take and return a
-contiguous run every time (pmm's run search is linear). A region bigger
+**Why a cushion, and only for small regions.** Up to 256 KiB of wholly
+free regions of the 64 KiB growth unit are kept, so a burst of small
+kmalloc/kfree does not take and return a contiguous run every time. **Until
+2027-01-01 the cushion was ANY free memory, scraps included**, and that
+was a trap: a heap with 256 KiB free in pieces too small for a request took
+a region for it, gave it back at the free, and took it again. Whether a
+boot ended up there depended on the order its first allocations happened
+in, so about one KVM boot in four started every program in ~1000 us rather
+than ~580, 25 regions a start, and any change to the heap -- a trace
+started, a lock timer turned on -- cured it. It is SLUB's `min_partial`
+now: empty ones are kept, whatever else is free. (The run search was the
+other half of the cost, a bit at a time over every frame in use with
+interrupts off: 16 us in a small guest, 130 us on the ASUS. It steps over
+used frames 64 at a time.) A region bigger
 than the cushion always goes back: keeping it would make the cushion
 whatever the largest past allocation was. The hot `fd_bounce_alloc()`
 buffers are a few KiB and live in kept regions -- except a transfer of

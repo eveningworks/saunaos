@@ -377,6 +377,23 @@ static void zone_range(int z, uint64_t *lo, uint64_t *hi) {
     }
 }
 
+// The first free frame in [f, hi), or `hi`. WHOLE WORDS OF USED FRAMES ARE
+// STEPPED OVER: memory fills from the bottom, so a search from a zone's
+// start crosses everything in use, and it does so under the lock with
+// interrupts off.
+static uint64_t first_free(uint64_t f, uint64_t hi) {
+    while (f < hi) {
+        if (f % 64 == 0 && hi - f >= 64) {
+            uint64_t w;
+            __builtin_memcpy(&w, bitmap + f / 8, sizeof w);
+            if (w == ~0ull) { f += 64; continue; }
+        }
+        if (!bit_is_used(f)) return f;
+        f++;
+    }
+    return hi;
+}
+
 // `floor` is the free count the zone must still hold AFTER the
 // allocation -- 0 for a caller that named this zone, the reserve for an
 // ANY request falling back into it.
@@ -385,21 +402,19 @@ static uint64_t alloc_one_in(int z, uint64_t floor) {
     zone_range(z, &lo, &hi);
     if (hi <= lo) return 0;
     if (zone_free[z] < floor + 1) return 0;
-    uint64_t span = hi - lo;
     uint64_t start = zone_hint[z] >= lo && zone_hint[z] < hi ? zone_hint[z] : lo;
-    for (uint64_t i = 0; i < span; i++) {
-        uint64_t f = lo + (start - lo + i) % span;
-        if (!bit_is_used(f)) {
-            mark_used_bit(f);
-            unreport(f);
-            refs[f] = 1;
-            zone_free[z]--;
-            zone_hint[z] = f + 1;
-            kasan_unpoison((const void *)(uintptr_t)(f * FRAME_SIZE), FRAME_SIZE);
-            return f * FRAME_SIZE;
-        }
+    uint64_t f = first_free(start, hi);
+    if (f == hi) {
+        f = first_free(lo, start);
+        if (f == start) return 0;
     }
-    return 0;
+    mark_used_bit(f);
+    unreport(f);
+    refs[f] = 1;
+    zone_free[z]--;
+    zone_hint[z] = f + 1;
+    kasan_unpoison((const void *)(uintptr_t)(f * FRAME_SIZE), FRAME_SIZE);
+    return f * FRAME_SIZE;
 }
 
 // **EVERY CHANGE TO THE BITMAP, THE COUNTS AND `refs` RUNS UNDER
@@ -515,24 +530,19 @@ static uint64_t alloc_run_in(int z, uint64_t count, uint64_t floor) {
     uint64_t lo, hi;
     zone_range(z, &lo, &hi);
     if (zone_free[z] < floor + count) return 0;
-    uint64_t run_start = 0, run_len = 0;
-    for (uint64_t f = lo; f < hi; f++) {
-        if (!bit_is_used(f)) {
-            if (run_len == 0) run_start = f;
-            if (++run_len == count) {
-                for (uint64_t i = 0; i < count; i++) {
-                    mark_used_bit(run_start + i);
-                    unreport(run_start + i);
-                    refs[run_start + i] = 1;
-                }
-                zone_free[z] -= count;
-                zone_hint[z] = run_start + count; // keep the single-frame hint sensible too
-                kasan_unpoison((const void *)(uintptr_t)(run_start * FRAME_SIZE), count * FRAME_SIZE);
-                return run_start * FRAME_SIZE;
-            }
-        } else {
-            run_len = 0;
+    for (uint64_t f = first_free(lo, hi); f < hi; f = first_free(f, hi)) {
+        uint64_t run_start = f;
+        while (f < hi && f - run_start < count && !bit_is_used(f)) f++;
+        if (f - run_start < count) continue;
+        for (uint64_t i = 0; i < count; i++) {
+            mark_used_bit(run_start + i);
+            unreport(run_start + i);
+            refs[run_start + i] = 1;
         }
+        zone_free[z] -= count;
+        zone_hint[z] = run_start + count; // keep the single-frame hint sensible too
+        kasan_unpoison((const void *)(uintptr_t)(run_start * FRAME_SIZE), count * FRAME_SIZE);
+        return run_start * FRAME_SIZE;
     }
     return 0; // no run of `count` contiguous free frames in this zone
 }

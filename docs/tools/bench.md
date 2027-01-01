@@ -234,7 +234,10 @@ the median spawn-to-waitpid of `/bin/hello` (needs only the C library)
 and of `/bin/ls /` (the toolkit libraries too) -- the cost of a program's
 `DT_NEEDED` list, its output drained through a pipe -- and read/write of
 64 B .. 1 MiB against a `/tmp` file beside two ring-3 `memcpy`s of the
-same size. `/tests/syscall_bench calls [N]` runs the first four rows
+same size. `/tests/syscall_bench starts [RUNS]` times only starts of `ls`,
+in a fraction of a second, to be asked again and again: **a start's cost can
+differ from boot to boot, so compare builds over many boots, each settled
+for a few seconds, not over many runs of one.** `/tests/syscall_bench calls [N]` runs the first four rows
 alone -- `getpid`, the clock both ways, and `lseek` -- for several copies
 at once: what a lock-free call buys only shows when the cores contend (`docs/design/smp-design.md`, stage 7).
 `dir DIR` (`--dir`) puts the read/write file in DIR instead of `/tmp` --

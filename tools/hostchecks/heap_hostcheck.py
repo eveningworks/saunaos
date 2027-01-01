@@ -14,6 +14,7 @@ every block filled with a pattern its slot owns:
   - heap_validate() -- the size-class free lists against the block list
     -- is 0 every 20 000 steps,
   - a block from kzalloc() is zero throughout, whatever was there before,
+  - a heap with only scraps free does not take a region per request,
   - after freeing everything, nothing is counted as used.
 
 It runs twice: plain, and with `heap debug` on (red-zones and poison,
@@ -46,7 +47,7 @@ of the two.
 --positive-control builds broken copies and passes only if each is
 caught: release() merging a freed block into its left neighbour BEFORE
 listing it (the first bug the bins had), a region given back while a
-block in it is still live, and each of the four places that keep track of
+block in it is still live, scraps counted as the kept cushion, and each of the four places that keep track of
 the memory nobody has touched, which kzalloc() leaves uncleared.
 """
 
@@ -90,7 +91,8 @@ void heap_os_unlock(void) { pthread_mutex_unlock(&mu); }
 void heap_os_charge(int64_t bytes) { (void)bytes; }
 int heap_os_should_fail_alloc(void) { return 0; }
 void heap_os_report(const char *m) { fputs(m, stderr); }
-static uint64_t mapped;
+static uint64_t mapped, regions;
+uint64_t hooks_regions_taken(void) { return regions; }
 uint64_t hooks_mapped_bytes(void) { return mapped; }
 // HEAP_RETURNS: 0 = every region from a break that only grows, 1 = every
 // region its own mapping (the kernel's side), 2 = ring 3's real mix, where
@@ -112,6 +114,7 @@ static void *from_break(uint64_t b) {
     return brk_at <= brk_lo + BRK_BYTES ? p : 0;
 }
 void *heap_os_alloc(uint64_t b) {
+    regions++;
     if (mode() == 0 || (mode() == 2 && b < 128 * 1024)) {
         void *r = from_break(b);
         if (r) mapped += b;
@@ -169,6 +172,27 @@ EXACT_END = r"""
     }
 """
 
+# A heap with plenty free and none of it in one piece: a request that only a
+# new region can hold, made and freed over and over, must not take one from
+# the platform every time. The kernel did, 25 times a program start.
+SCRAPS = r"""
+    {
+        void *a[24], *b[24];
+        for (int k = 0; k < 24; k++) { a[k] = kmalloc(30000); b[k] = kmalloc(30000); }
+        for (int k = 0; k < 24; k++) kfree(a[k]);
+        uint64_t was = hooks_regions_taken();
+        for (int k = 0; k < 1000; k++) {
+            void *p = kmalloc(40000), *q = kmalloc(50000);
+            kfree(p); kfree(q);
+        }
+        if (!heap_set_debug_was && hooks_regions_taken() - was > 4) {
+            printf("FAIL %d regions taken for 1000 rounds of the same two blocks\n", (int)(hooks_regions_taken() - was));
+            return 1;
+        }
+        for (int k = 0; k < 24; k++) kfree(b[k]);
+    }
+"""
+
 FUZZ = r"""
 #include <stdio.h>
 #include <stdlib.h>
@@ -177,7 +201,7 @@ void *kmalloc(size_t); void kfree(void *); void *krealloc(void *, size_t);
 void *kzalloc(size_t);
 uint64_t kmalloc_size(const void *); uint64_t heap_used_bytes(void);
 uint64_t heap_validate(void); uint64_t heap_violations(void); void heap_set_debug(int);
-uint64_t hooks_mapped_bytes(void);
+uint64_t hooks_mapped_bytes(void); uint64_t hooks_regions_taken(void);
 #define N 4096
 static unsigned char *ptr[N]; static size_t len[N]; static unsigned char tag[N];
 static uint64_t rng; static int heap_set_debug_was;
@@ -229,9 +253,9 @@ int main(int argc, char **argv) {
            v || u || kept ? "FAIL" : "ok", steps, v, u, m / 1024, (unsigned long)heap_violations());
     return v || u || kept;
 }
-""".replace("@EXACT_END@", EXACT_END)
+""".replace("@EXACT_END@", EXACT_END + SCRAPS)
 
-SLAB_FUZZ = FUZZ.replace(EXACT_END, "").replace("kmalloc(len[i])", "malloc(len[i])") \
+SLAB_FUZZ = FUZZ.replace(EXACT_END + SCRAPS, "").replace("kmalloc(len[i])", "malloc(len[i])") \
     .replace("kzalloc(len[i])", "calloc(1, len[i])") \
     .replace("krealloc(ptr[i], n)", "realloc(ptr[i], n)") \
     .replace("kfree(", "free(") \
@@ -302,6 +326,9 @@ CONTROLS = {
     bin_insert(b);"""),
     "give-back-live-region": ("""    if (b->next && !starts_region(b->next)) return;
 """, ""),
+    # The old rule: any free memory counted as the cushion, scraps and all.
+    "scraps-as-cushion": ("g_empty_bytes + bytes <= HEAP_KEEP_FREE_BYTES",
+                          "g_total_bytes - g_used_bytes - b->size < HEAP_KEEP_FREE_BYTES"),
     # Each place that must move the mark kzalloc() trusts.
     "fresh-split-header": ("    fresh_used(rem + 1);\n", ""),
     "fresh-whole-block": ("    fresh_used(block_end(b));\n    b->free = HEAP_IN_USE;\n",

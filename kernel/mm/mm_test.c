@@ -68,6 +68,33 @@ KTEST("mm", "pmm frame refcount frees on the last drop") {
     KTEST_ASSERT_EQ(pmm_frame_refs(run), 0u);
 }
 
+// The search steps over used frames 64 at a time, so what must be shown is
+// that it steps over nothing free: a run comes from the LOWEST place that
+// holds it. Another core may free or take a frame meanwhile, so a length is
+// judged over rounds, as above.
+KTEST("mm", "a contiguous run is the lowest free one, whatever its length") {
+    static const uint64_t len[] = { 2, 16, 17, 63, 64, 65, 130, 200 };
+    for (unsigned i = 0; i < sizeof len / sizeof *len; i++) {
+        uint64_t n = len[i];
+        int lowest = 0, whole = 1;
+        for (int round = 0; round < 8 && !lowest; round++) {
+            uint64_t p = pmm_alloc_contiguous(n, PMM_ZONE_DMA32);
+            KTEST_ASSERT(p != 0);
+            for (uint64_t k = 0; k < n; k++)
+                if (pmm_frame_refs(p + k * 4096) != 1) whole = 0;
+            uint64_t run = 0;
+            lowest = 1;
+            for (uint64_t a = 0; a < p; a += 4096) {
+                run = pmm_frame_is_used(a) ? 0 : run + 1;
+                if (run == n) { lowest = 0; break; }
+            }
+            pmm_free_contiguous(p, n);
+        }
+        KTEST_ASSERT(whole);
+        KTEST_ASSERT(lowest);
+    }
+}
+
 // Needs a guest with more than 4 GiB (`ktest_run.py --mem 8192`); on
 // the ordinary 256 MiB boot it skips, and a skip is reported as one.
 // The FAIL branch is what a wrong cap looks like: the firmware map

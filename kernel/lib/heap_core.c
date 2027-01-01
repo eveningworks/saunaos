@@ -120,9 +120,12 @@
 // merge crosses it, so a region whose first block covers it all is
 // wholly free and can go back -- SLUB freeing an empty slab, in shape.
 #define HEAP_HDR_MAGIC_REGION 0x48454152u // 'HEAR'
-// Small regions (the 64 KiB growth unit) are kept while the heap's free
-// cushion is under this, so a burst of kmalloc/kfree does not take and
-// return a region every time. A region bigger than this always goes back.
+// This much of WHOLLY FREE small regions (the 64 KiB growth unit) is kept,
+// so a burst of kmalloc/kfree does not take and return a region every time
+// -- SLUB's min_partial. Not free memory in general: a heap full of scraps
+// too small for the request still needs the region it is about to give
+// away, and a program's start did that 25 times over. A region bigger than
+// this always goes back.
 #define HEAP_KEEP_FREE_BYTES (256u * 1024)
 
 struct heap_block {
@@ -156,6 +159,7 @@ static struct heap_block *g_bin[HEAP_BINS];
 static uint64_t g_binmap[HEAP_BINS / 64];
 static uint64_t g_total_bytes = 0; // sum of every block's payload size ever claimed from pmm, used + free
 static uint64_t g_used_bytes = 0;
+static uint64_t g_empty_bytes = 0; // in regions whole_small_region() says yes to
 
 static int g_debug = 0;
 static uint64_t g_rz_checks = 0;
@@ -225,6 +229,16 @@ static int starts_region(const struct heap_block *b) { return b->magic == HEAP_H
 static int may_absorb(const struct heap_block *b, const struct heap_block *n) {
     if ((uint8_t *)(b + 1) + b->size != (uint8_t *)n) return 0;
     return !(starts_region(n) && heap_os_region_returnable(n));
+}
+
+// Is `b` a whole region, free, and small enough to keep? Blocks tile a
+// region in list order, so the next one starting another says `b` is all
+// of its own. Every one of these is counted in g_empty_bytes, from
+// append_region() or give_back_region() until a block is cut from it.
+static int whole_small_region(const struct heap_block *b) {
+    return b->free == HEAP_FREE && starts_region(b) && heap_os_region_returnable(b) &&
+           (!b->next || starts_region(b->next)) &&
+           sizeof *b + b->size <= HEAP_KEEP_FREE_BYTES;
 }
 
 static void *block_end(struct heap_block *b) { return (uint8_t *)(b + 1) + b->size; }
@@ -302,6 +316,7 @@ static struct heap_block *append_region(uint64_t pages) {
         }
         b = p;
     }
+    if (whole_small_region(b)) g_empty_bytes += sizeof *b + b->size;
     if (stays) {
         g_fresh_lo = (uint64_t)(uintptr_t)region + sizeof(struct heap_block);
         g_fresh_hi = region_end;
@@ -321,6 +336,7 @@ void heap_init(void) {
     g_tail = 0;
     g_total_bytes = 0;
     g_used_bytes = 0;
+    g_empty_bytes = 0;
     g_fresh_lo = g_fresh_hi = 0;
     for (unsigned i = 0; i < HEAP_BINS; i++) g_bin[i] = 0;
     for (unsigned i = 0; i < HEAP_BINS / 64; i++) g_binmap[i] = 0;
@@ -562,6 +578,7 @@ static void *kmalloc_locked(size_t size, uint64_t *dirty) {
         break;
     }
     bin_remove(b);
+    if (whole_small_region(b)) g_empty_bytes -= sizeof *b + b->size;
     *dirty = rz ? size : dirty_bytes(b, grown);   // before the split moves the mark
     split_block(b, need);
     fresh_used(block_end(b));
@@ -718,8 +735,10 @@ static void give_back_region(struct heap_block *b) {
     if (b->free != HEAP_FREE || !starts_region(b) || !heap_os_region_returnable(b)) return;
     if (b->next && !starts_region(b->next)) return;
     uint64_t bytes = sizeof *b + b->size;
-    uint64_t free_after = g_total_bytes - g_used_bytes - b->size;
-    if (bytes <= HEAP_KEEP_FREE_BYTES && free_after < HEAP_KEEP_FREE_BYTES) return;
+    if (whole_small_region(b) && g_empty_bytes + bytes <= HEAP_KEEP_FREE_BYTES) {
+        g_empty_bytes += bytes;
+        return;
+    }
     bin_remove(b);
     if (b->prev) b->prev->next = b->next;
     else g_head = b->next;
@@ -864,7 +883,7 @@ uint64_t heap_check(void) {
 // A walk over everything, under the lock: for tests, never a hot path.
 uint64_t heap_validate(void) {
     heap_os_lock();
-    uint64_t bad = 0, in_bins = 0, free_blocks = 0, used = 0;
+    uint64_t bad = 0, in_bins = 0, free_blocks = 0, used = 0, empty = 0;
     for (unsigned i = 0; i < HEAP_BINS; i++) {
         int set = (g_binmap[i / 64] >> (i % 64)) & 1;
         if (set != (g_bin[i] != 0)) bad++;
@@ -875,6 +894,7 @@ uint64_t heap_validate(void) {
         }
     }
     for (struct heap_block *b = g_head; b; b = b->next) {
+        if (whole_small_region(b)) empty += sizeof *b + b->size;
         if (is_free(b)) {
             free_blocks++;
             struct heap_block *n = b->next;
@@ -885,6 +905,7 @@ uint64_t heap_validate(void) {
         }
     }
     if (free_blocks != in_bins) bad++;
+    if (empty != g_empty_bytes || empty > HEAP_KEEP_FREE_BYTES) bad++;
     // A block quarantined while free is IN_USE without ever having been
     // counted as used, so the walk may exceed the count by up to that.
     if (used < g_used_bytes || used > g_used_bytes + g_quarantined_bytes) bad++;

@@ -982,10 +982,12 @@ the rest in the sweep. Each stays a standalone script with its own
   empties goes back (`munmap`, so one given back while still in use
   crashes) and after freeing everything at most the kept cushion may still
   be mapped; and ring 3's mix of the two. Half the blocks come from
-  `kzalloc()` and must be zero throughout.
+  `kzalloc()` and must be zero throughout, and a heap with only scraps free
+  must not take a region for every request.
   `--positive-control` builds broken copies -- the first bins bug (a
   merge unlinking a block never listed), a region given back with a
-  live block in it, and each of the four places that move the mark
+  live block in it, scraps counted as the cushion of kept regions, and
+  each of the four places that move the mark
   `kzalloc()` trusts -- and passes only if each is caught. In
   `ondemand_sweep.py` as `heap_host`.
 - **`hash_hostcheck.py`** -- compiles `/lib/libhash.so`'s two algorithms
