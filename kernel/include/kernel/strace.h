@@ -71,5 +71,6 @@ struct klimit;
 extern struct klimit strace_ring_limit;
 int strace_test_start(int ring_idx, int owner, uint64_t pml4);
 int strace_test_traced(uint64_t pml4);
+void strace_test_put(int trace, int pid);   // one record into it, as a traced call of `pid`'s writes one
 
 #endif

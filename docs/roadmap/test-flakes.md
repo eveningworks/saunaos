@@ -59,4 +59,3 @@ before writing a rate here, and before believing an old one.
 ## Seen once, cause never established
 
 - [ ] **THE `sched` KTEST "RT runs before every fair process: best priority, then FIFO order" FAILED 1 OF 5 RUNS ON QEMU 8.2** (2026-12-28, the matrix; 6.2 and 7.2 passed; cause NOT established) -- details in test-flakes-details.md
-- [ ] **`tracefollow_test`'s `FOLLOWED: the spawned grandchild's open() is in the ring` FAILED ON THE DEVELOPMENT LAPTOP, 1 PREFLIGHT IN 3 (2026-12-21)** -- details in test-flakes-details.md

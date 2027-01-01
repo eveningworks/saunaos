@@ -42,6 +42,7 @@
 #include "klimit.h"
 #include "klog.h"
 #include "kfmt.h"        // klog_printf
+#include "spinlock.h"
 
 // THE TABLES GROW, in kslots: the per-syscall path (strace_active(),
 // ring_put()) walks them with no lock, and kslots never frees what a
@@ -56,6 +57,11 @@ struct trace {
 struct tspace { uint64_t pml4; int t; };      // pml4 0 = being freed
 struct tarm { int pid; int ring; int follow; }; // a spawn that asked for a trace
 
+//
+// CHANGED UNDER THE KERNEL LOCK WITH THE PREEMPTION GUARD UP, both: a change
+// is several steps (a count, an entry, the header's `live`), and a holder of
+// the kernel lock that is preempted has let it go. Each of strace.h's calls
+// that changes one raises the guard.
 static struct kslots g_traces = KSLOTS_INIT(sizeof(struct trace));
 static struct kslots g_spaces = KSLOTS_INIT(sizeof(struct tspace));
 static struct kslots g_arms = KSLOTS_INIT(sizeof(struct tarm));
@@ -198,7 +204,7 @@ int strace_ring_check(const char *name, int pid) {
     return idx;
 }
 
-int strace_arm_for_current(int ring_idx, int follow) {
+static int arm_guarded(int ring_idx, int follow) {
     int pid = scheduler_current_pid(), slot = -1;
     for (int i = 0; i < kslots_cap(&g_arms); i++) {
         struct tarm *a = kslots_at(&g_arms, i);
@@ -220,7 +226,14 @@ int strace_arm_for_current(int ring_idx, int follow) {
     return 0;
 }
 
-void strace_disarm(void) {
+int strace_arm_for_current(int ring_idx, int follow) {
+    scheduler_preempt_disable();
+    int rc = arm_guarded(ring_idx, follow);
+    scheduler_preempt_enable();
+    return rc;
+}
+
+static void disarm_guarded(void) {
     int pid = scheduler_current_pid();
     for (int i = 0; i < kslots_cap(&g_arms); i++) {
         struct tarm *a = kslots_at(&g_arms, i);
@@ -232,7 +245,13 @@ void strace_disarm(void) {
     }
 }
 
-void strace_claim(uint64_t pml4_phys) {
+void strace_disarm(void) {
+    scheduler_preempt_disable();
+    disarm_guarded();
+    scheduler_preempt_enable();
+}
+
+static void claim_guarded(uint64_t pml4_phys) {
     if (!pml4_phys) return;
     int pid = scheduler_current_pid();
     for (int i = 0; pid && i < kslots_cap(&g_arms); i++) {
@@ -251,9 +270,21 @@ void strace_claim(uint64_t pml4_phys) {
     if (t >= 0 && T(t) && T(t)->follow) add_space(pml4_phys, t);
 }
 
-void strace_fork(uint64_t parent_pml4, uint64_t child_pml4) {
+void strace_claim(uint64_t pml4_phys) {
+    scheduler_preempt_disable();
+    claim_guarded(pml4_phys);
+    scheduler_preempt_enable();
+}
+
+static void fork_guarded(uint64_t parent_pml4, uint64_t child_pml4) {
     int t = trace_of_space(space_of(parent_pml4));
     if (t >= 0 && T(t) && T(t)->follow) add_space(child_pml4, t);
+}
+
+void strace_fork(uint64_t parent_pml4, uint64_t child_pml4) {
+    scheduler_preempt_disable();
+    fork_guarded(parent_pml4, child_pml4);
+    scheduler_preempt_enable();
 }
 
 int strace_any(void) { return __atomic_load_n(&g_nspaces, __ATOMIC_RELAXED) != 0; }
@@ -262,7 +293,7 @@ int strace_active(void) {
     return g_nspaces && space_of(vmm_current_pml4()) >= 0;
 }
 
-void strace_rekey(uint64_t old_pml4, uint64_t new_pml4) {
+static void rekey_guarded(uint64_t old_pml4, uint64_t new_pml4) {
     int s = space_of(old_pml4);
     if (s < 0) return;
     // Already claimed through the follow path: one entry, not two.
@@ -271,9 +302,21 @@ void strace_rekey(uint64_t old_pml4, uint64_t new_pml4) {
                           __ATOMIC_RELEASE);
 }
 
-void strace_release(uint64_t pml4_phys) {
+void strace_rekey(uint64_t old_pml4, uint64_t new_pml4) {
+    scheduler_preempt_disable();
+    rekey_guarded(old_pml4, new_pml4);
+    scheduler_preempt_enable();
+}
+
+static void release_guarded(uint64_t pml4_phys) {
     int s = space_of(pml4_phys);
     if (s >= 0) remove_space(s);
+}
+
+void strace_release(uint64_t pml4_phys) {
+    scheduler_preempt_disable();
+    release_guarded(pml4_phys);
+    scheduler_preempt_enable();
 }
 
 // For a KTEST: a trace into `ring_idx` for `owner`, writing from the
@@ -306,8 +349,17 @@ static uint32_t ring_room(int t) {
     return used > tr->nrec ? 0 : tr->nrec - used;
 }
 
+// ONE WRITER, FROM READING THE HEAD TO MOVING IT. The kernel lock is no such
+// promise: a call preempted here lets it go (scheduler_ap_event()), another
+// core's tracee writes its records, and the first one back then set the head
+// to where IT had been -- calls lost, or a head behind the tail, which a
+// tracer drains as four billion records.
+static struct spinlock g_put_lock;
+
 static void ring_put(int t, struct trace_rec *r) {
-    if (t < 0 || !ring_room(t)) return;
+    if (t < 0) return;
+    spin_lock(&g_put_lock);
+    if (!ring_room(t)) { spin_unlock(&g_put_lock); return; }
     struct trace *tr = T(t);
     struct trace_ring_hdr *h = ring_hdr(tr->ring);
     uint32_t seq = h->head;
@@ -319,7 +371,16 @@ static void ring_put(int t, struct trace_rec *r) {
     k_memcpy(slot, r, sizeof *r);
     __asm__ volatile ("" ::: "memory");   // the record before the head that publishes it
     h->head = seq + 1;
-    futex_note_ready(tr->owner);
+    int owner = tr->owner;
+    spin_unlock(&g_put_lock);
+    futex_note_ready(owner);
+}
+
+void strace_test_put(int trace, int pid) {
+    struct trace_rec r;
+    k_memset(&r, 0, sizeof r);
+    r.pid = pid;
+    ring_put(trace, &r);
 }
 
 static void rec_blob(struct trace_rec *r, uint64_t nr, uint64_t pml4) {
@@ -378,7 +439,9 @@ int strace_wait_for_room(uint64_t *regs) {
     // A tracer that is gone will never drain: its trace is abandoned and
     // its tracees run on untraced. Waiting would hang them for good.
     if (!scheduler_pid_alive(T(t)->owner)) {
+        scheduler_preempt_disable();
         drop_trace(t);
+        scheduler_preempt_enable();
         return 0;
     }
     ring_hdr(T(t)->ring)->stalls++;

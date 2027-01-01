@@ -128,6 +128,16 @@ static int nth_ret(const struct ring *r, int pid, int nr, int nth) {
     return 0;
 }
 
+// The whole ring, for a failure: a call that is not there, one that failed and one without its path are
+// different faults.
+static void say_ring(const struct ring *r) {
+    for (int i = 0; i < r->n; i++) {
+        const struct trace_rec *x = &r->recs[i];
+        printf("tracefollow_test: record %d: pid %d call %u kind %u a0 %lx ret %ld \"%.*s\"\n", i, (int)x->pid,
+               (unsigned)x->nr, (unsigned)x->kind, (unsigned long)x->a[0], (long)x->ret, (int)x->blob_len, x->blob);
+    }
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "parent")) return parent();
     if (argc > 1 && !strcmp(argv[1], "leaf")) return leaf(LEAF_PATH, 0);
@@ -179,6 +189,7 @@ int main(int argc, char **argv) {
                 "each ring holds its own program and never the other's");
 
     int leaf_a = nth_ret(&g_a, pa, SYS_SPAWN, 0);
+    if (!(leaf_a > 0 && opener(&g_a, LEAF_PATH) == leaf_a)) say_ring(&g_a);
     utest_checkf(leaf_a > 0 && opener(&g_a, LEAF_PATH) == leaf_a,
                  "FOLLOWED: the spawned grandchild's open() is in the ring, as pid %d", leaf_a);
     int fork_a = nth_ret(&g_a, pa, SYS_FORK, 0);
