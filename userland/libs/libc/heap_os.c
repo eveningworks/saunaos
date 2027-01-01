@@ -51,6 +51,10 @@ int heap_os_region_returnable(const void *region) {
 
 void heap_os_free(void *region, uint64_t bytes) { sys_munmap(region, bytes); }
 
+// Both sources: a page past the old break, or of a new mapping, arrives
+// zeroed, and the break never moves down to meet an old one.
+int heap_os_zeroed(void) { return 1; }
+
 // stderr, not stdout: a GUI client's stdout goes nowhere useful and a
 // spawned process's goes into its parent's pipe, while stderr reaches
 // the kernel log and `dmesg` where a test can read it. Same reasoning

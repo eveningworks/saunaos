@@ -13,6 +13,7 @@ every block filled with a pattern its slot owns:
   - every pointer is 16-aligned and kmalloc_size() covers the request,
   - heap_validate() -- the size-class free lists against the block list
     -- is 0 every 20 000 steps,
+  - a block from kzalloc() is zero throughout, whatever was there before,
   - after freeing everything, nothing is counted as used.
 
 It runs twice: plain, and with `heap debug` on (red-zones and poison,
@@ -36,14 +37,17 @@ first-fit walk quadratic (a Wikipedia article: 0.1 s against minutes).
   python3 tools/hostchecks/heap_hostcheck.py --positive-control
   python3 tools/hostchecks/heap_hostcheck.py --netsurf data/tests/web/net.html
 
-Every fuzz runs twice more with HEAP_RETURNS=1, the kernel's side: a
-region left wholly free goes back (munmap), and after freeing everything
-at most the kept cushion may still be mapped.
+Every fuzz runs over three sources of memory (HEAP_RETURNS): 0, a break
+that only grows, with somebody else's pieces in between; 1, the kernel's
+side, where a region left wholly free goes back (munmap) and after freeing
+everything at most the kept cushion may still be mapped; 2, ring 3's mix
+of the two.
 
---positive-control builds two broken copies and passes only if each is
+--positive-control builds broken copies and passes only if each is
 caught: release() merging a freed block into its left neighbour BEFORE
-listing it (the first bug the bins had), and a region given back while
-a block in it is still live.
+listing it (the first bug the bins had), a region given back while a
+block in it is still live, and each of the four places that keep track of
+the memory nobody has touched, which kzalloc() leaves uncleared.
 """
 
 # heap_core.c (malloc for both rings) fuzzed natively with its free
@@ -61,6 +65,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
@@ -87,18 +92,42 @@ int heap_os_should_fail_alloc(void) { return 0; }
 void heap_os_report(const char *m) { fputs(m, stderr); }
 static uint64_t mapped;
 uint64_t hooks_mapped_bytes(void) { return mapped; }
+// HEAP_RETURNS: 0 = every region from a break that only grows, 1 = every
+// region its own mapping (the kernel's side), 2 = ring 3's real mix, where
+// 128 KiB and up is a mapping and the rest the break.
+static int mode(void) { const char *e = getenv("HEAP_RETURNS"); return e ? *e - '0' : 0; }
+int heap_os_zeroed(void) { return 1; }
+#define BRK_BYTES (64ull << 30)
+static uint8_t *brk_lo, *brk_at;
+// Regions run on from each other, as sbrk's do -- except that now and then
+// somebody else took some first, and wrote in it.
+static void *from_break(uint64_t b) {
+    static unsigned calls;
+    if (!brk_lo) brk_lo = brk_at = mmap(0, BRK_BYTES, PROT_READ | PROT_WRITE,
+                                        MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (brk_lo == MAP_FAILED) return 0;
+    if (++calls % 16 == 0) { memset(brk_at, 0xEE, 4096); brk_at += 4096; }
+    void *p = brk_at;
+    brk_at += b;
+    return brk_at <= brk_lo + BRK_BYTES ? p : 0;
+}
 void *heap_os_alloc(uint64_t b) {
+    if (mode() == 0 || (mode() == 2 && b < 128 * 1024)) {
+        void *r = from_break(b);
+        if (r) mapped += b;
+        return r;
+    }
     void *p = mmap(0, b, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (p == MAP_FAILED) return 0;
     mapped += b;
     return p;
 }
-// HEAP_RETURNS=1 is the kernel's side: regions go back, and munmap makes
-// one given back while still in use a crash rather than a quiet pass.
-int heap_os_returns_memory(void) { const char *e = getenv("HEAP_RETURNS"); return e && *e == '1'; }
-// Asked per region since 858fffe3: here every region is mmap'd, so all
-// of them or none, as HEAP_RETURNS says.
-int heap_os_region_returnable(const void *r) { (void)r; return heap_os_returns_memory(); }
+// A mapping goes back, and munmap makes one given back while still in use
+// a crash rather than a quiet pass.
+int heap_os_region_returnable(const void *r) {
+    const uint8_t *p = r;
+    return !(brk_lo && p >= brk_lo && p < brk_lo + BRK_BYTES);
+}
 void heap_os_free(void *r, uint64_t b) { munmap(r, b); mapped -= b; }
 void k_memset(void *d, uint8_t c, size_t n) { memset(d, c, n); }
 void k_memcpy(void *d, const void *s, size_t n) { memcpy(d, s, n); }
@@ -124,11 +153,28 @@ int posix_memalign(void **r, size_t a, size_t n) { *r = memalign(a, n); return *
 size_t malloc_usable_size(void *p) { return kmalloc_size(p); }
 """
 
+# Random sizes never end a block on the last byte of the untouched top, the
+# one case where no split header moves kzalloc()'s mark: so, by hand. A
+# first 64 KiB region holds a 48-byte header and 65488 bytes.
+EXACT_END = r"""
+    {
+        enum { ALL = 65536 - 48 };
+        unsigned char *p = kmalloc(16), *q = krealloc(p, ALL);
+        if (!q || (q != p && !heap_set_debug_was)) { printf("FAIL the first region was not grown into\n"); return 1; }
+        for (int k = 0; k < ALL; k++) q[k] = 0xAA;
+        kfree(q);
+        p = kzalloc(ALL);
+        for (int k = 0; k < ALL; k++) if (p[k]) { printf("FAIL a zeroed block was not, grown to the end\n"); return 1; }
+        kfree(p);
+    }
+"""
+
 FUZZ = r"""
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
 void *kmalloc(size_t); void kfree(void *); void *krealloc(void *, size_t);
+void *kzalloc(size_t);
 uint64_t kmalloc_size(const void *); uint64_t heap_used_bytes(void);
 uint64_t heap_validate(void); uint64_t heap_violations(void); void heap_set_debug(int);
 uint64_t hooks_mapped_bytes(void);
@@ -148,14 +194,18 @@ static void fill(int i) { for (size_t k = 0; k < len[i]; k++) ptr[i][k] = (unsig
 int main(int argc, char **argv) {
     long steps = atol(argv[1]); rng = strtoull(argv[2], 0, 0) | 1; heap_set_debug(atoi(argv[3]));
     heap_set_debug_was = atoi(argv[3]);   // poisoned blocks never merge, so debug keeps regions
-    for (long it = 0; it < steps; it++) {
+@EXACT_END@    for (long it = 0; it < steps; it++) {
         if (it % 20000 == 0 && heap_validate()) { printf("FAIL validate at step %ld\n", it); return 1; }
         int i = rnd() % N, op = rnd() % 3;
         if (ptr[i] && !intact(i)) { printf("FAIL block %d overwritten at step %ld\n", i, it); return 1; }
         if (!ptr[i] || op == 0) {
             if (ptr[i]) kfree(ptr[i]);
-            len[i] = rsize(); tag[i] = (unsigned char)rnd(); ptr[i] = kmalloc(len[i]);
+            len[i] = rsize(); tag[i] = (unsigned char)rnd();
+            int zero = (int)(rnd() & 1);
+            ptr[i] = zero ? kzalloc(len[i]) : kmalloc(len[i]);
             if (!ptr[i]) { printf("FAIL out of memory at step %ld\n", it); return 1; }
+            for (size_t k = 0; zero && k < len[i]; k++)
+                if (ptr[i][k]) { printf("FAIL a zeroed block was not, byte %zu of %zu at step %ld\n", k, len[i], it); return 1; }
             if (((uintptr_t)ptr[i] & 15) || kmalloc_size(ptr[i]) < len[i]) {
                 printf("FAIL alignment or size at step %ld\n", it); return 1;
             }
@@ -179,9 +229,10 @@ int main(int argc, char **argv) {
            v || u || kept ? "FAIL" : "ok", steps, v, u, m / 1024, (unsigned long)heap_violations());
     return v || u || kept;
 }
-"""
+""".replace("@EXACT_END@", EXACT_END)
 
-SLAB_FUZZ = FUZZ.replace("kmalloc(len[i])", "malloc(len[i])") \
+SLAB_FUZZ = FUZZ.replace(EXACT_END, "").replace("kmalloc(len[i])", "malloc(len[i])") \
+    .replace("kzalloc(len[i])", "calloc(1, len[i])") \
     .replace("krealloc(ptr[i], n)", "realloc(ptr[i], n)") \
     .replace("kfree(", "free(") \
     .replace("|| kmalloc_size(ptr[i]) < len[i]", "") \
@@ -251,6 +302,12 @@ CONTROLS = {
     bin_insert(b);"""),
     "give-back-live-region": ("""    if (b->next && !starts_region(b->next)) return;
 """, ""),
+    # Each place that must move the mark kzalloc() trusts.
+    "fresh-split-header": ("    fresh_used(rem + 1);\n", ""),
+    "fresh-whole-block": ("    fresh_used(block_end(b));\n    b->free = HEAP_IN_USE;\n",
+                          "    b->free = HEAP_IN_USE;\n"),
+    "fresh-grown-in-place": ("            fresh_used(block_end(b));\n", ""),
+    "fresh-region-header": ("            k_memset(b, 0, sizeof *b);\n", ""),
 }
 
 
@@ -304,17 +361,17 @@ def build(tmp, broken=None):
 
 
 def fuzz_runs(fuzz, steps, seed):
-    ok = True
-    for returns in ("0", "1"):
-        for debug, n in ((0, steps), (1, max(steps // 5, 20000))):
-            env = dict(os.environ, HEAP_RETURNS=returns)
-            r = subprocess.run([fuzz, str(n), str(seed), str(debug)], capture_output=True,
-                               text=True, env=env)
-            line = (r.stdout.strip().splitlines() or [f"(no output, exit {r.returncode})"])[-1]
-            mode = ("debug" if debug else "plain") + (", giving back" if returns == "1" else "")
-            print(f"  {mode}: {line}")
-            ok &= r.returncode == 0
-    return ok
+    names = {"0": ", one break", "1": ", giving back", "2": ", ring 3's mix"}
+    legs = [(r, d) for r in names for d in (0, 1)]
+    procs = [subprocess.Popen([fuzz, str(max(steps // 5, 20000) if d else steps), str(seed), str(d)],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                              env=dict(os.environ, HEAP_RETURNS=r)) for r, d in legs]
+    ok, lines = True, []
+    for (r, d), p in zip(legs, procs):
+        line = (p.communicate()[0].strip().splitlines() or [f"(no output, exit {p.returncode})"])[-1]
+        lines.append(f"  {'debug' if d else 'plain'}{names[r]}: {line}")
+        ok &= p.returncode == 0
+    return ok, lines
 
 
 def netsurf(lib, page):
@@ -362,17 +419,21 @@ def main():
         sys.exit("heap_hostcheck: needs gcc")
     with tempfile.TemporaryDirectory(prefix="heap_hostcheck.") as tmp:
         if a.positive_control:
+            def control(name):
+                sub = os.path.join(tmp, name)
+                os.makedirs(sub)
+                return name, fuzz_runs(build(sub, broken=name)[0], a.steps, a.seed)
             all_caught = True
-            for name in CONTROLS:
-                fuzz, _ = build(os.path.join(tmp, name) if os.makedirs(os.path.join(tmp, name)) is None else tmp,
-                                broken=name)
-                caught = not fuzz_runs(fuzz, a.steps, a.seed)
-                print(f"positive control {name}:", "CAUGHT (good)" if caught else "MISSED -- the check is blind")
-                all_caught &= caught
+            with ThreadPoolExecutor(3) as pool:   # six fuzzers each, most dead at once
+                for name, (ok, lines) in pool.map(control, CONTROLS):
+                    print("\n".join(lines))
+                    print(f"positive control {name}:", "MISSED -- the check is blind" if ok else "CAUGHT (good)")
+                    all_caught &= not ok
             return 0 if all_caught else 1
         fuzz, lib = build(tmp)
         print(f"heap_core.c, {a.steps} steps, seed {a.seed:#x}")
-        ok = fuzz_runs(fuzz, a.steps, a.seed)
+        ok, lines = fuzz_runs(fuzz, a.steps, a.seed)
+        print("\n".join(lines))
         print("userland/libs/libc/malloc.c (the slab) over it")
         for name, argv in (("slab_fuzz", [str(a.steps), str(a.seed), "0"]), ("threads", [])):
             r = subprocess.run([os.path.join(tmp, name)] + argv, capture_output=True, text=True)

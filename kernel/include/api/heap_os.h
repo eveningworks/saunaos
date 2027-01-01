@@ -41,6 +41,12 @@ void *heap_os_alloc(uint64_t bytes);
 int heap_os_region_returnable(const void *region);
 void heap_os_free(void *region, uint64_t bytes);
 
+// 1 when what heap_os_alloc() returns reads as zero: ring 3, whose pages
+// the kernel zeroes as they are touched. The kernel's own frames hold
+// whatever their last owner left. kzalloc() skips what it may (see
+// heap_core.c, "MEMORY NOBODY HAS TOUCHED").
+int heap_os_zeroed(void);
+
 // Where a corruption report goes: the kernel log, or stderr. Takes
 // finished text -- the allocator formats with k_snprintf so it needs no
 // opinion about the sink.

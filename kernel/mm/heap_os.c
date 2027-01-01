@@ -30,6 +30,8 @@ void *heap_os_alloc(uint64_t bytes) {
 
 int heap_os_region_returnable(const void *region) { (void)region; return 1; }
 
+int heap_os_zeroed(void) { return 0; }   // pmm hands a frame back as it was freed
+
 void heap_os_free(void *region, uint64_t bytes) {
     pmm_free_contiguous((uint64_t)(uintptr_t)region, bytes / HEAP_PAGE_SIZE);
 }

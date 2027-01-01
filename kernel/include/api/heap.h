@@ -30,7 +30,8 @@ void heap_init(void);
 void *kmalloc(size_t size);
 
 // kmalloc() + zero-fills the returned block -- the usual choice for a
-// fresh state struct.
+// fresh state struct. In ring 3 (calloc()) memory nobody has touched is
+// left alone, so a large block costs frames only where it is used.
 void *kzalloc(size_t size);
 
 // Frees a pointer previously returned by kmalloc()/kzalloc(). Safe

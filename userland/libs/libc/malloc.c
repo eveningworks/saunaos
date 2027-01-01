@@ -154,8 +154,11 @@ void free(void *p) {
 
 void *calloc(size_t n, size_t size) {
     if (n && size && n > (size_t)-1 / size) return 0;   // n * size would wrap
-    void *p = alloc(n * size);
-    if (p) memset(p, 0, n * size);   // a slot is reused, never fresh
+    size_t want = n * size;
+    // The heap knows which of its memory nobody has touched, and leaves it.
+    if (want > SLAB_MAX || heap_debug()) return kzalloc(want ? want : 1);
+    void *p = alloc(want);
+    if (p) memset(p, 0, want);       // a slot shares its page with a tag: clearing is free
     return p;
 }
 

@@ -186,6 +186,41 @@ int main(void) {
         check("and freeing it gives the memory back to the kernel",
               mem_full >= mem_before + 1024 * 1024 && mem_after + 1024 * 1024 <= mem_full, detail);
     }
+    // --- calloc leaves memory nobody has touched alone ---------------
+    // 2 MiB is a mapping of its own; 100 KiB blocks come from the break.
+    // Each must read as zero and cost no more than the pages looked at
+    // here -- and a block that WAS used must still be cleared.
+    enum { PIECES = 10, PIECE = 100 * 1024, BIG = 2 * 1024 * 1024 };
+    unsigned char *pc[PIECES];
+    mem_before = my_mem();
+    unsigned char *cz = calloc(2, BIG / 2);
+    int all = cz != 0;
+    for (int i = 0; i < PIECES; i++) { pc[i] = calloc(1, PIECE); all = all && pc[i]; }
+    uint64_t mem_calloc = my_mem();
+    snprintf(detail, sizeof detail, "%lu -> %lu KiB for 3 MiB", (unsigned long)(mem_before >> 10),
+             (unsigned long)(mem_calloc >> 10));
+    check("calloc of fresh memory takes no pages until they are used",
+          all && mem_calloc < mem_before + 256 * 1024, detail);
+    int zero = all;
+    for (int i = 0; zero && i < BIG; i++) if (cz[i]) zero = 0;
+    for (int k = 0; k < PIECES; k++)
+        for (int i = 0; zero && i < PIECE; i++) if (pc[k][i]) zero = 0;
+    check("and all of it reads as zero", zero, 0);
+    unsigned char *lo = pc[0], *hi = pc[0];
+    for (int k = 0; all && k < PIECES; k++) {
+        memset(pc[k], 0x5A, PIECE);
+        if (pc[k] < lo) lo = pc[k];
+        if (pc[k] > hi) hi = pc[k];
+    }
+    for (int k = 0; k < PIECES; k++) free(pc[k]);
+    free(cz);
+    unsigned char *again = calloc(1, PIECE);
+    zero = again != 0;
+    for (int i = 0; zero && i < PIECE; i++) if (again[i]) zero = 0;
+    check("a block that was used before is cleared", zero && again + PIECE > lo && again < hi + PIECE,
+          zero ? "it is not one that was used" : "what was written is still there");
+    free(again);
+
     void *small = malloc(1000);
     check("a small block still comes from the heap", small != 0, 0);
     free(small);

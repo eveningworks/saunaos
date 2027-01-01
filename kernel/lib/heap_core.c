@@ -162,6 +162,27 @@ static uint64_t g_rz_checks = 0;
 static uint64_t g_rz_violations = 0;
 static uint64_t g_quarantined_bytes = 0;
 
+// MEMORY NOBODY HAS TOUCHED, which kzalloc() need not clear where the
+// platform's memory arrives zeroed (heap_os_zeroed(): ring 3). Clearing it
+// would fault in every page of a table its program uses a corner of.
+//
+// [g_fresh_lo, g_fresh_hi) is the top of the newest region that stays
+// (ring 3's sbrk'd heap): no byte of it was ever handed out or held a
+// header. It is glibc's top chunk reduced to its one useful fact. Two
+// numbers serve the whole heap because blocks are handed out from the
+// front of a free block, so what is untouched is always at the top; a
+// hole lower down, or a region left behind, is merely cleared as before.
+//
+// THE INVARIANT, and a missed case is a calloc() that returns somebody
+// else's data: whatever writes a header or hands out a block calls
+// fresh_used() with where it ends.
+static uint64_t g_fresh_lo, g_fresh_hi;
+
+static void fresh_used(const void *end) {
+    uint64_t e = (uint64_t)(uintptr_t)end;
+    if (e > g_fresh_lo && e <= g_fresh_hi) g_fresh_lo = e;
+}
+
 static uint64_t align_up(uint64_t n, uint64_t a) {
     return (n + (a - 1)) & ~(a - 1);
 }
@@ -204,6 +225,19 @@ static int starts_region(const struct heap_block *b) { return b->magic == HEAP_H
 static int may_absorb(const struct heap_block *b, const struct heap_block *n) {
     if ((uint8_t *)(b + 1) + b->size != (uint8_t *)n) return 0;
     return !(starts_region(n) && heap_os_region_returnable(n));
+}
+
+static void *block_end(struct heap_block *b) { return (uint8_t *)(b + 1) + b->size; }
+
+// How much of free block `b`'s payload, from its start, may be anything
+// but zero. `grown`: append_region() just returned it -- and a region of
+// its own, not merged into the heap, is then untouched throughout.
+static uint64_t dirty_bytes(struct heap_block *b, int grown) {
+    uint64_t lo = (uint64_t)(uintptr_t)(b + 1), end = lo + b->size;
+    if (!heap_os_zeroed()) return b->size;
+    if (grown && starts_region(b) && heap_os_region_returnable(b)) return 0;
+    if (end <= g_fresh_lo || end > g_fresh_hi) return b->size;
+    return g_fresh_lo > lo ? g_fresh_lo - lo : 0;
 }
 
 static void try_merge_next(struct heap_block *b);
@@ -251,12 +285,26 @@ static struct heap_block *append_region(uint64_t pages) {
     // right before this one: folding a free tail in lets a request
     // bigger than either be met without a third region.
     bin_insert(b);   // first: try_merge_next() takes `b` out of its list
+    int stays = heap_os_zeroed() && !heap_os_region_returnable(region);
+    int continues = (uint64_t)(uintptr_t)region == g_fresh_hi;
+    uint64_t region_end = (uint64_t)(uintptr_t)region + pages * HEAP_PAGE_SIZE;
     struct heap_block *p = b->prev;
     if (p && p->free == HEAP_FREE && may_absorb(p, b)) {
         bin_remove(p);
         try_merge_next(p);
         bin_insert(p);
+        if (stays && continues) {
+            // The header just absorbed is the one thing written above the
+            // mark; gone, the untouched top runs on through it.
+            k_memset(b, 0, sizeof *b);
+            g_fresh_hi = region_end;
+            return p;
+        }
         b = p;
+    }
+    if (stays) {
+        g_fresh_lo = (uint64_t)(uintptr_t)region + sizeof(struct heap_block);
+        g_fresh_hi = region_end;
     }
     return b;
 }
@@ -273,6 +321,7 @@ void heap_init(void) {
     g_tail = 0;
     g_total_bytes = 0;
     g_used_bytes = 0;
+    g_fresh_lo = g_fresh_hi = 0;
     for (unsigned i = 0; i < HEAP_BINS; i++) g_bin[i] = 0;
     for (unsigned i = 0; i < HEAP_BINS / 64; i++) g_binmap[i] = 0;
     // Grows lazily on the first kmalloc() that needs it, rather than
@@ -301,6 +350,7 @@ static struct heap_block *split_block(struct heap_block *b, uint64_t size) {
     else g_tail = rem;
     b->next = rem;
     b->size = size;
+    fresh_used(rem + 1);
     // A poisoned `b` was kept apart from a free right neighbour
     // (try_merge_next()); its remainder is plain and may now join it.
     try_merge_next(rem);
@@ -480,7 +530,10 @@ static void *kasan_open(struct heap_block *b, void *p, uint64_t open) {
 // are thin wrappers so that every one of these `return`s does not have
 // to remember to release it -- the shape a `goto out` would otherwise
 // force on a function with six of them.
-static void *kmalloc_locked(size_t size) {
+//
+// `*dirty` is how much of the payload, from its start, a caller wanting
+// zeroes has to clear.
+static void *kmalloc_locked(size_t size, uint64_t *dirty) {
     // Inert unless a test armed it (the kernel wires this to
     // fault_inject.h; ring 3 answers 0 always). Returning NULL here is
     // exactly what a genuinely exhausted heap does, which is the whole
@@ -492,8 +545,10 @@ static void *kmalloc_locked(size_t size) {
     uint64_t need = span + 2 * rz + HEAP_KASAN_TAIL; // a red-zone on each side of the payload
 
     struct heap_block *b;
+    int grown;
     for (;;) {
         b = bin_find(need);
+        grown = !b;
         if (!b) {
             b = grow_heap(need);
             if (!b) return 0; // out of physical memory
@@ -507,7 +562,9 @@ static void *kmalloc_locked(size_t size) {
         break;
     }
     bin_remove(b);
+    *dirty = rz ? size : dirty_bytes(b, grown);   // before the split moves the mark
     split_block(b, need);
+    fresh_used(block_end(b));
     b->free = HEAP_IN_USE;
     g_used_bytes += b->size;
     heap_os_charge((int64_t)b->size);
@@ -515,8 +572,9 @@ static void *kmalloc_locked(size_t size) {
 }
 
 void *kmalloc(size_t size) {
+    uint64_t dirty;
     heap_os_lock();
-    void *p = kmalloc_locked(size);
+    void *p = kmalloc_locked(size, &dirty);
     heap_os_unlock();
     return p;
 }
@@ -525,8 +583,11 @@ void *kzalloc(size_t size) {
     // The memset is OUTSIDE the lock deliberately: the block is this
     // caller's the moment kmalloc() returns it, so zeroing it holds up
     // nobody else.
-    void *p = kmalloc(size);
-    if (p) k_memset(p, 0, size);
+    uint64_t dirty;
+    heap_os_lock();
+    void *p = kmalloc_locked(size, &dirty);
+    heap_os_unlock();
+    if (p) k_memset(p, 0, dirty < size ? dirty : size);
     return p;
 }
 
@@ -665,6 +726,14 @@ static void give_back_region(struct heap_block *b) {
     if (b->next) b->next->prev = b->prev;
     else g_tail = b->prev;
     g_total_bytes -= b->size;
+    // Its neighbours may now meet: two stretches of the sbrk'd heap with
+    // this region's mapping between them in the list, not in memory.
+    struct heap_block *p = b->prev;
+    if (p && p->free == HEAP_FREE && p->next && p->next->free == HEAP_FREE && may_absorb(p, p->next)) {
+        bin_remove(p);
+        try_merge_next(p);
+        bin_insert(p);
+    }
     heap_os_free(b, bytes);
 }
 
@@ -738,13 +807,15 @@ static void *krealloc_locked(void *p, size_t n) {
                 bin_remove(rem);
                 release(rem);
             }
+            fresh_used(block_end(b));
             g_used_bytes = g_used_bytes - old + b->size;
             heap_os_charge((int64_t)b->size - (int64_t)old);
             return p;
         }
     }
 #endif
-    void *q = kmalloc_locked(n);
+    uint64_t dirty;
+    void *q = kmalloc_locked(n, &dirty);
     if (!q) return 0; // C: the ORIGINAL block is still valid on failure
     uint64_t have = kmalloc_size(p);
     k_memcpy(q, p, have < n ? have : n);
