@@ -54,6 +54,8 @@ Five entries until 2026-12-31, one fault: a TP-Link UE300 (`2357:0601`, r8153) t
 
 **What clears it**: a replug (2026-12-27), a power-off (every time tried); a warm reboot only sometimes.
 
+**A USB STICK DOES IT TOO, so it is not the adapter's** (2027-01-01, 8f114bb03): a Kingston DT 3.0 that had come up at SuperSpeed on port 13 in every boot of the day came up on its USB 2 companion, port 2, as high-speed (`0xe03`), and every `Address Device` failed with the same transaction error, two boots in a row; the warm reset of port 13 left it empty (`0x2a0`). The boot before ended in an update's restart with the stick mounted.
+
 **Tried on a real episode, none helped**: a port reset, a warm reset of the companion port, the Intel port mux cycle (`kernel.usb.replug`), the automatic controller re-init, `usb_shutdown()`'s halt and reset on the way out. No software power cycle exists there: the controller has no port power control (PPC=0). A SuperSpeed port that arrives enabled is reset with a warm reset since 639b0ef5, which fixed a USB 3 hub's version of this and not the UE300's.
 
 **Likely the same, not shown**: 2026-09-17, no answer to ping or ARP ten minutes after a `remote.py flash`.
