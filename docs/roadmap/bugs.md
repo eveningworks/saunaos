@@ -54,7 +54,6 @@ it has exonerated one this session and convicted another.
 - [ ] **A `stat` ON `/` WAITS 1-3 ms ON AVERAGE BESIDE A STREAM OF CREATES -- THE CREATE'S OWN HOLD. UNDER A `diskbench` WRITE LOAD THE 120-240 ms COMMIT STALL (fslock 5c-2) AND THE ~5 ms TAILS (by 2026-11-11) ARE GONE.** -- details in bugs-details.md
 - [ ] **DELETING A LARGE FILE STILL STOPS THE MACHINE ~0.008 ms PER MiB.** -- details in bugs-details.md
 - [ ] **ON THE ASUS A DRAGGED WINDOW'S BOTTOM PART MOVES "LIKE JELLY", NOT AT THE SAME PACE AS THE TOP.** -- details in bugs-details.md
-- [ ] **A KVM GUEST SLOWS DOWN OVER HOURS OF COMPILING: THE SAME LIBSTDC++ TESTS BUILD AT 1.8 s EACH ON A FRESH GUEST AND ~14 s LATE IN A LONG RUN.** -- details in bugs-details.md
 
 ## Intermittent -- a rate, not a verdict
 

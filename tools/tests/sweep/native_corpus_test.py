@@ -35,7 +35,12 @@ WHAT A BROKEN VERSION WOULD STILL PASS, and what is asserted instead:
     whether a failure is SaunaOS's or the test's;
   - a run that never reached the guest: the guest's results come back
     off the image after a clean shutdown, and a case with no result is a
-    failure, not a pass.
+    failure, not a pass;
+  - "every case built" passes a run that got slower all the way through, and
+    a slow build alone does not say whose fault that is: the SAME small
+    compile runs all through the job list and must take as long at the end
+    as at the start (check_pace()), and the test's own clean-up is a job of
+    its own, timed apart from the builds and held to the same.
 
   python3 tools/tests/sweep/native_corpus_test.py [--instance N] [--kvm] [--full]
   python3 tools/tests/sweep/native_corpus_test.py --kvm --full --report out.tsv
@@ -44,6 +49,8 @@ WHAT A BROKEN VERSION WOULD STILL PASS, and what is asserted instead:
       # the guest compiles with -fno-ident (no .comment): the object check must FAIL
   python3 tools/tests/sweep/native_corpus_test.py --positive-control known
       # known.txt is ignored: the verdict check must FAIL (it names failures)
+  python3 tools/tests/sweep/native_corpus_test.py --kvm --suites torture --every torture=4 --positive-control slowdown
+      # the clean-up rereads every program so far: both pace checks must FAIL
 
 Without --full it runs a fixed sample (every Nth test by name, `--every`),
 sized for TCG. A SKIP (exit 77) unless this checkout built the native
@@ -64,6 +71,7 @@ import os
 import re
 import shlex
 import shutil
+import statistics
 import subprocess
 import sys
 import time
@@ -83,6 +91,13 @@ SUITE_DIR = {"own": "own", "torture": "torture", "libstdc++": "libstdcxx"}
 LIBTEST = "l___libtestc++"                   # the pseudo-case that builds libtestc++.a
 RUN_LIMIT_S = 120                            # a test run on the machine, before its timeout_factor
 SHARD = 400                                  # entries per directory on the machine
+PROBES = 24                                  # times the same compile is timed over a run, at most
+PROBE_CASES = 20                             # ... and no more often than every this many cases
+PACE_MIN = 8                                 # fewer timings than this say nothing about a trend
+PACE_LIMIT = 2.0                             # the last quarter's median against the first's ...
+PACE_GRAIN_US = 20000                        # ... beyond what corpus_run's polling and a fork vary by
+PROBE_SRC = b"#include <string>\n#include <vector>\n" \
+            b"std::string f(std::vector<std::string> &v) { v.push_back(\"x\"); return v[0] + v.back(); }\n"
 
 
 # The cross compiler names a system header by its path under toolchain/local;
@@ -294,6 +309,21 @@ class Image:
         return [self.tw.host_path(n) for n, _ in self.img.dirents(ino) if n not in (".", "..")]
 
 
+def included_sources(path):
+    """The .cc and .c files `path` includes by a quoted name, and theirs: a
+    neighbour's whole test, which a run of a few cases would leave behind."""
+    found, todo = set(), [path]
+    while todo:
+        here = todo.pop()
+        with open(here, encoding="utf-8", errors="replace") as f:
+            for name in re.findall(r'^\s*#\s*include\s+"([^"]+[.]c[cp]*)"', f.read(), re.M):
+                p = os.path.normpath(os.path.join(os.path.dirname(here), name))
+                if p not in found and os.path.isfile(p):
+                    found.add(p)
+                    todo.append(p)
+    return found
+
+
 def stage_sources(img, cases, cache):
     """Every file a selected case reads, at the same path RELATIVE to the
     directory it compiles in as on the host."""
@@ -301,6 +331,8 @@ def stage_sources(img, cases, cache):
     for c in cases:
         for s_ in c.srcs:
             wanted[f"{c.srcdir}/{s_}"] = os.path.join(c.root, s_)
+            for p in included_sources(os.path.join(c.root, s_)):
+                wanted[f"{c.srcdir}/{os.path.relpath(p, c.root)}"] = p
             d = os.path.dirname(os.path.join(c.root, s_))
             for fn in os.listdir(d):
                 if fn.endswith((".h", ".hpp", ".tcc", ".inc", ".def")):
@@ -346,9 +378,17 @@ def q(args):
     return " ".join(shlex.quote(a) for a in args)
 
 
-def guest_jobs(cases, extra, scale, libtest_needed):
-    """`id TAB seconds TAB command` lines for corpus_run."""
+def guest_jobs(cases, extra, scale, libtest_needed, hoard=False):
+    """`id TAB seconds TAB command` lines for corpus_run: `b.` builds a case,
+    `r.` runs it, `k.` cleans up after it, `p.` is the pace probe.
+
+    A `b.` JOB HOLDS THE BUILD AND NOTHING ELSE. Its time is reported as the
+    compiler's, and the clean-up that once stood in front of it cost up to
+    35 s a build, which read as the machine slowing down. `hoard` is that
+    clean-up again, for the positive control."""
     lines = []
+    every_program = f"for f in $(ls {G}/exe); do sum -a sha256 {G}/exe/$f; done > {G}/null 2>&1; "
+    step = max(PROBE_CASES, -(-len(cases) // PROBES))
     if libtest_needed:
         cmds = []
         for i, s in enumerate(gts.libtest_sources()):
@@ -360,14 +400,24 @@ def guest_jobs(cases, extra, scale, libtest_needed):
         cmds.append(f"ar rcD {G}/obj/libtestc++.a {members}")
         lines.append((f"b.{LIBTEST}", int(900 * scale),
                       f"cd {G}/src/libstdcxx && " + "; ".join(cmds)))
-    for c in cases:
+    before = None
+    for k, c in enumerate(cases):
         src_dir = c.srcdir
+        if k % step == 0:
+            lines.append((f"p.{k}", int(600 * scale), (every_program * 25 if hoard else "") +
+                          f"c++ -O2 -c {G}/src/probe.cc -o {G}/obj/probe.o"))
         # The last case's program goes unless it differs from the cross
         # build's (its want file is the cross build's hash): a differing
-        # one stays for the host to read back.
+        # one stays for the host to read back. Only the LAST case's is
+        # looked at: those that stay add up, and the cost must not.
         # No /dev/null on SaunaOS: the check's chatter goes to a file.
-        objs, steps = [], [f"for f in $(ls {G}/exe); do sum -a sha256 -c {G}/want/${{f%%_*}}/$f > {G}/null 2>&1 "
-                           f"&& rm -f {G}/exe/$f; done; true"]
+        if before:
+            exe = exe_path(before)
+            lines.append((f"{before.shard}/k.{before.gid}", int(600 * scale), every_program if hoard else
+                          f"sum -a sha256 -c {G}/want/{before.shard}/{os.path.basename(exe)} > {G}/null 2>&1 "
+                          f"&& rm -f {exe}; true"))
+        objs, steps = [], []
+        before = c
         for i, s in enumerate(c.srcs):
             o = f"{G}/obj/{c.shard}/{c.gid}.{i}.o"
             drv = "c++" if s.endswith((".cc", ".cpp")) else "cc"
@@ -388,7 +438,6 @@ def guest_jobs(cases, extra, scale, libtest_needed):
 
 
 def exe_path(c):
-    # Named <shard>_<id>: the clean-up loop finds its want file by the prefix.
     return f"{G}/exe/{c.shard}_{c.gid}"
 
 
@@ -691,8 +740,9 @@ def main():
                          "the host builds are redone, nothing runs on the machine")
     ap.add_argument("--skip-done", metavar="TSV",
                     help="leave out the cases this --report already has a guest build for (finish a stopped run)")
-    ap.add_argument("--positive-control", choices=("objects", "known"),
-                    help="objects: the guest compiles with -fno-ident; known: known.txt is ignored -- must FAIL")
+    ap.add_argument("--positive-control", choices=("objects", "known", "slowdown"),
+                    help="objects: the guest compiles with -fno-ident; known: known.txt is ignored; "
+                         "slowdown: the clean-up rereads every program so far -- must FAIL")
     args = ap.parse_args()
 
     if args.host:
@@ -841,11 +891,16 @@ def drive(args, cases, run, cache):
     for c in run:
         if host[c.cid]["ok"]:
             st.write(f"{G}/want/{c.shard}/{c.shard}_{c.gid}", f"{host[c.cid]['exe']}  {exe_path(c)}\n".encode())
+    st.write(f"{G}/src/probe.cc", PROBE_SRC)
     extra = ["-fno-ident"] if args.positive_control == "objects" else []
     if extra:
         print("native_corpus_test: POSITIVE CONTROL -- the guest compiles with -fno-ident; the object check must FAIL")
     scale = 1 if (args.kvm or args.host) else 4
-    jobs = guest_jobs(run, extra, scale, need_lib)
+    hoard = args.positive_control == "slowdown"
+    if hoard:
+        print("native_corpus_test: POSITIVE CONTROL -- the clean-up rereads every program so far; "
+              "both pace checks must FAIL")
+    jobs = guest_jobs(run, extra, scale, need_lib, hoard)
     shards = sorted({c.shard for c in run}, key=lambda x: int(x[1:]))
     njobs = write_jobs(st, "pass1", jobs, runner, shards)
     t2 = time.time()
@@ -858,6 +913,37 @@ def drive(args, cases, run, cache):
         return res.finish("native_corpus_test")
 
     return read_back(args, res, cases, run, host, native, need_lib, lib_shas, target, runner, scale, work)
+
+
+def check_pace(res, results, run):
+    """Did identical work take longer as the run went on? The probe says it of
+    the machine, the clean-up of this test. Quarters' medians, as a ratio: no
+    speed is assumed, and one slow job does not decide it."""
+    def pace(what, times, blame):
+        if not times:
+            return
+        if len(times) < PACE_MIN:
+            print(f"native_corpus_test: {what}: timed {len(times)} time(s), too few to show a slowdown")
+            return
+        n = len(times) // 4
+        first, last = statistics.median(times[:n]), statistics.median(times[-n:])
+        ok = last <= PACE_LIMIT * first + PACE_GRAIN_US
+        res.check(f"{what} took as long at the end as at the start ({first / 1000:.0f} ms, then "
+                  f"{last / 1000:.0f} ms; {len(times)} timed)", ok, "" if ok else blame)
+
+    if not any(j.startswith("p.") for j in results):
+        print("native_corpus_test: no pace probe in these results -- whether the machine slowed down is not checked")
+    probes = sorted((int(j[2:]), st, us) for j, (st, us) in results.items() if j.startswith("p."))
+    bad = [f"p.{k}: {st}" for k, st, _ in probes if st != "0"]
+    if bad:
+        res.check("the pace probe compiles", False, ", ".join(bad[:10]))
+    pace("the same compile", [us for _, st, us in probes if st == "0"],
+         "the machine slowed down, or something this test leaves behind slows every job")
+    # By suite: a libstdc++ program is many times a torture one's size.
+    for suite in SUITE_DIR:
+        pace(f"this test's own clean-up after a {suite} case",
+             [results[j][1] for j in (f"{c.shard}/k.{c.gid}" for c in run if c.suite == suite) if j in results],
+             "the clean-up's cost grows with the run: it looks at more than the last case")
 
 
 def read_back(args, res, cases, run, host, native, need_lib, lib_shas, target, runner, scale, work):
@@ -880,6 +966,7 @@ def read_back(args, res, cases, run, host, native, need_lib, lib_shas, target, r
         return hashlib.sha256(data).hexdigest(), save
 
     results = rd.results()
+    check_pace(res, results, run)
     guest = {}
     fetch_bad = []
     for c in run:

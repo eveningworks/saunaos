@@ -217,18 +217,16 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
   machine's files are named by short ids, which keeps every path there
   short, and its hashes are hints the host confirms from the bytes.
   Without `--full` it runs a sample (`--every torture=10,libstdc++=40`);
-  `--full` is a night: 10.3 hours on the ASUS, nearly all of it
-  libstdc++ (the 1,681 torture tests take minutes). A KVM guest slows
-  over hours of compiling (`docs/roadmap/bugs.md`) and had done only about 80% of
-  it in 9 hours, twice, so run it in two parts: stop it (Ctrl-C) once
-  the rate falls, `--collect` the same `--work` into a report, then
-  `--skip-done` that report with a new `--work`, a fresh guest, which
-  finished the last fifth in 1.5 hours (2026-11-12). Each part judges
-  only its own cases, so a known.txt entry is checked in whichever part
-  ran it. The last part may be shared over several guests, a `--skip-done`
-  list, `--work` and `--instance` each, but only a part's own sources reach
-  its guest: a test that includes a neighbour's file (`fill_nonunicode.cc`)
-  does not build apart from it. `--host IP` runs it on a
+  `--full` is about an hour and a quarter in one KVM guest (76 minutes
+  on 2027-01-01), nearly all of it libstdc++; on the ASUS it took 10.3
+  hours with a clean-up that has gone since, not timed again. **The run
+  says itself whether it slowed down** (`check_pace()`): the same small
+  compile is timed all through the job list, and the test's own clean-up
+  is a job of its own, never part of a build's time; the last quarter of
+  either against its first quarter is a check. The probe red means the
+  machine, or what the test leaves behind; only the clean-up red means
+  the test. It can be split: `--skip-done` a report with a new `--work`
+  and `--instance` each, and each part judges only its own cases. `--host IP` runs it on a
   real machine through `tools/dev/remote.py` instead of a guest.
   `--collect` judges what a run left in its `--work` directory without
   running anything there -- after a reader fix, or a run stopped with
@@ -237,7 +235,9 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
   that report has no guest build for. A program fetched back is judged
   only once it matches the machine's own sum or a second fetch.
   `--positive-control objects` (the machine compiles with `-fno-ident`)
-  and `--positive-control known` (the list ignored) must fail. A guest
+  `--positive-control known` (the list ignored) and `--positive-control
+  slowdown` (the clean-up rereads every program so far; with `--suites
+  torture --every torture=4`) must fail. A guest
   powers itself off (`reboot --poweroff`) before the host reads its
   image: `vm.py stop`'s ACPI request is not heard (`docs/roadmap/bugs.md`). A
   SKIP (77) without the native toolchain on the image (`needs:

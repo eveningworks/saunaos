@@ -699,10 +699,11 @@ own, 1,681 torture, 3,464 libstdc++) and 513 skipped by their own
   because `F_GETFL` never reported a write mode (a3777c34), a TFTP
   resend that skipped a window and damaged 63 of 1,671 fetched programs
   (155d355b), and a page read that failed cached as zeros (a7d276b7).
-- **What a full run costs**: 10.7 hours on the ASUS. A KVM guest slows
-  over hours of compiling (`docs/roadmap/bugs.md`), so one is better run in
-  parts -- `--skip-done` finishes a stopped run, `--collect` judges one
-  that already ran.
+- **What a full run costs**: 76 minutes in one KVM guest (2027-01-01). The
+  10.7 hours on the ASUS were timed while the test's own clean-up reread
+  every program it had kept before each build; not timed there since.
+  `--skip-done` finishes a stopped run, `--collect` judges one that
+  already ran.
 
 ### Dynamic by default -- BUILT 2026-11-17
 

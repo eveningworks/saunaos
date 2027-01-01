@@ -1605,6 +1605,14 @@ step and `ktest_run.py` its slowest suites and tests, both kept in
 `test_history.py`, whose `--times TOOL` marks what grew against the median
 of the runs before -- a check that got slower says so the day it does.
 
+**A long test times its own housekeeping apart from what it measures, and
+repeats one fixed piece of work to show whether the machine slowed down.**
+`native_corpus_test.py` cleaned up inside each build's job, at a cost that
+grew with every program it kept: 1.2 s a build became 35 s, and it stood in
+the bug list for weeks as SaunaOS slowing down. Work per step must not grow with
+the steps already done, and before the OS is blamed for a slowdown the same
+job is run alone on the slow machine. The model: `check_pace()` there.
+
 **And precise**: a speed change is shown with the times before and after,
 gives the SAME results as before (compare the `ok` lines), and a control
 run reports N of M red and names every one that is not, with why -- the
