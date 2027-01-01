@@ -135,6 +135,12 @@ theory** (ten software replugs at 0 ms, ten high-speed results), which
 is what a diagnostic is for; it is kept because the same question comes
 back whenever the retry timing changes.
 
+`kernel.reboot_mode` is which reset a restart uses, Linux's
+`/sys/kernel/reboot/mode`: `auto`, the default, cuts the power for a moment
+when this boot had a USB fault an ordinary restart keeps, `normal` never
+does and `cold` always does ([`reboot`](../commands/reboot.md)). For this
+boot only.
+
 `kernel.lockless_syscalls` (on by default) lets the syscall rows marked
 MPSAFE skip the kernel lock (`syscall_try_lockless()`,
 `docs/design/smp-design.md` stage 7); `off` sends them through it like any other

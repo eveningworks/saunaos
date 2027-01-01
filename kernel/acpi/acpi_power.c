@@ -671,3 +671,23 @@ int acpi_reset(void) {
     klog_write("acpi: the reset write did not restart the machine\n");
     return 0;
 }
+
+#define CF9_SYS_RST  0x02   // a hard reset, not INIT# alone
+#define CF9_RST_CPU  0x04   // the rising edge performs it
+#define CF9_FULL_RST 0x08   // and the power goes off and on with it
+
+int acpi_reset_power_cycle(void) {
+    struct acpi_state *s = acpi_state_mut();
+    if (!(s->flags & ACPI_F_RESET) || s->reset_reg.space_id != ACPI_GAS_IO ||
+        s->reset_reg.address != 0xCF9)
+        return 0;
+    uint8_t v = (uint8_t)(inb(0xCF9) & ~(CF9_SYS_RST | CF9_RST_CPU | CF9_FULL_RST));
+    klog_write("acpi: full reset via port 0xcf9 -- the power goes off and on\n");
+    // Two writes: the kind of reset is latched before the edge.
+    outb(0xCF9, v | CF9_SYS_RST);
+    for (int i = 0; i < 50; i++) io_wait();
+    outb(0xCF9, v | CF9_SYS_RST | CF9_RST_CPU | CF9_FULL_RST);
+    for (int i = 0; i < 100000; i++) io_wait();
+    klog_write("acpi: the full reset did not restart the machine\n");
+    return 0;
+}

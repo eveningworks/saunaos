@@ -181,3 +181,21 @@ KTEST("usb", "system.usb_recover defaults to off") {
         KTEST_SKIP("this machine has usb_recover ON deliberately");
     KTEST_ASSERT_EQ(usb_recover_enabled(), 0);
 }
+
+// The BOS of a USB 3 stick read at high speed: USB 2.0 extension, then
+// SuperSpeed. usb_power_cycle_reason() rests on telling it from a USB 2.1
+// device that has the first alone.
+static const uint8_t USB3_BOS[] = {
+    5, 15, 22, 0, 2,
+    7, 16, 2, 0x06, 0, 0, 0,
+    10, 16, 3, 0, 0x0E, 0, 1, 10, 0xFF, 0x07,
+};
+
+KTEST("usb-enum", "a BOS says whether the device has a SuperSpeed side") {
+    KTEST_ASSERT_EQ(usb_bos_superspeed(USB3_BOS, sizeof USB3_BOS), 1);
+    KTEST_ASSERT_EQ(usb_bos_superspeed(USB3_BOS, 12), 0);   // USB 2.1: the extension alone
+    KTEST_ASSERT_EQ(usb_bos_superspeed(USB3_BOS, 14), 0);   // cut inside the next header
+    KTEST_ASSERT_EQ(usb_bos_superspeed(UNIFYING_CFG, sizeof UNIFYING_CFG), 0);
+    static const uint8_t zero_len[] = { 5, 15, 8, 0, 1, 0, 16, 3 };
+    KTEST_ASSERT_EQ(usb_bos_superspeed(zero_len, sizeof zero_len), 0);   // and it ends
+}

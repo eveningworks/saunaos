@@ -88,6 +88,7 @@ struct usb_device_info {
     uint32_t route;         // xHCI route string (4 bits per tier)
     usb_dev_t parent_slot;  // the hub's usb_dev_t; 0 for a root-port device
     uint8_t  depth;         // hubs above this device
+    uint8_t  ss_capable;    // its BOS lists a SuperSpeed side, whatever it runs at
     // The high-speed hub doing this device's split transactions, as the
     // SLOT CONTEXT names it -- a bare slot id on this device's own
     // controller, not a usb_dev_t; 0 when none.
@@ -301,6 +302,16 @@ unsigned usb_attach_delay_ms(void);
 // A no-op on a machine with no xHC. See xhci.c for why this is the one
 // lever docs/roadmap/bugs.md's enumeration failure had never been given.
 void usb_shutdown(void);
+
+// 1 when a BOS descriptor lists the SuperSpeed capability: a USB 3 device,
+// also when it is running at a USB 2 speed.
+int usb_bos_superspeed(const uint8_t *bos, uint32_t len);
+
+// Why the next restart has to cut the power, or 0: a connected device that
+// gave up enumerating, or USB 3 devices at USB 2 speed on a controller with
+// no SuperSpeed port up. An ordinary restart keeps both. Reads the ports, so
+// ask BEFORE usb_shutdown().
+const char *usb_power_cycle_reason(void);
 
 // Re-initialise every controller (kernel.usb.hcreset). See xhci_port.c.
 int usb_controller_reinit(void);

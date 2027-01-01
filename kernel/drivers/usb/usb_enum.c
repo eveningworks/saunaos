@@ -35,6 +35,9 @@
 #define DESC_STRING     3
 #define DESC_INTERFACE  4
 #define DESC_ENDPOINT   5
+#define DESC_BOS        15
+#define DESC_DEVICE_CAP 16
+#define DEVCAP_SUPERSPEED 3
 
 
 // bmRequestType
@@ -271,6 +274,25 @@ static uint8_t pick_configuration(usb_dev_t slot, uint8_t configs,
     return 0;
 }
 
+int usb_bos_superspeed(const uint8_t *bos, uint32_t len) {
+    if (len < 5 || bos[1] != DESC_BOS) return 0;
+    for (uint32_t o = bos[0]; o + 3 <= len && bos[o] >= 3; o += bos[o])
+        if (bos[o + 1] == DESC_DEVICE_CAP && bos[o + 2] == DEVCAP_SUPERSPEED) return 1;
+    return 0;
+}
+
+// Asked of a USB 2.1 device at high speed alone: an older one has no BOS, and
+// one at SuperSpeed has answered already. Uses g_desc_buf.
+static int read_ss_capable(usb_dev_t slot, uint8_t speed, uint16_t bcd_usb) {
+    if (speed >= XHCI_SPEED_SUPER) return 1;
+    if (speed != XHCI_SPEED_HIGH || bcd_usb < 0x0210) return 0;
+    if (get_descriptor(slot, DESC_BOS, 0, 0, g_desc_buf, 5) < 5) return 0;
+    uint32_t total = (uint32_t)(g_desc_buf[2] | ((uint32_t)g_desc_buf[3] << 8));
+    if (total < 5 || total > sizeof g_desc_buf) return 0;
+    int got = get_descriptor(slot, DESC_BOS, 0, 0, g_desc_buf, (uint16_t)total);
+    return got > 0 && usb_bos_superspeed(g_desc_buf, (uint32_t)got);
+}
+
 // Brings one device -- root-port or hub-child -- all the way to
 // "configured and described". Returns its slot id, or -1 WITH ITS SLOT
 // DISABLED: the failure path frees what it allocated, which is what
@@ -347,6 +369,8 @@ int usb_enumerate_device(unsigned hc, uint8_t root_port, uint8_t parent_port,
     // claiming more than 4 KiB of descriptors is refused rather than
     // allowed to overrun.
     uint8_t configs = g_desc_buf[17];      // bNumConfigurations
+    uint16_t bcd_usb = (uint16_t)(g_desc_buf[2] | ((uint16_t)g_desc_buf[3] << 8));
+    d->ss_capable = (uint8_t)read_ss_capable(slot, speed, bcd_usb);
     uint8_t pick = pick_configuration(slot, configs, parent_port,
                                       d->vendor_id, d->product_id, patient);
 

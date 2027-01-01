@@ -206,6 +206,11 @@ int acpi_poweroff(void);
 // which leaves system_reboot()'s 8042 pulse as the fallback.
 int acpi_reset(void);
 
+// The same through the chipset's FULL reset, which takes the power away for
+// a few seconds (0xCF9 = 0x0E, Linux's reboot=cold). Only where the FADT
+// names port 0xCF9 as the reset register; returns 0 elsewhere.
+int acpi_reset_power_cycle(void);
+
 // ACPI MODE AND THE SCI, for the fixed power button: enters ACPI mode,
 // masks every GPE (no AML here to service one), arms PM1's PWRBTN_EN
 // and routes the SCI. A press sends SIGPWR to init, which shuts down.

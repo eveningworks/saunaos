@@ -115,7 +115,9 @@ it -- a program's files are on the stick by the time it ends, and about a
 second after they were written at the latest -- and the desktop says
 plainly when that happened.
 `/bin/lsusb` names what is attached, from the ID database and the
-device's own string descriptors under `-v`.
+device's own string descriptors under `-v`. When a device stopped answering, or a
+controller lost its USB 3 ports, the next restart cuts the power for a
+moment, because an ordinary one keeps both faults.
 Every xHCI controller is driven, each its own bus -- a desktop board
 commonly has one in the CPU and one in the chipset, and their ports all
 work. xHCI only, deliberately: UHCI and OHCI are a quarter of the code and run

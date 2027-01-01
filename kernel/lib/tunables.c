@@ -39,6 +39,7 @@
 #include "ktrace_fmt.h"    // ...and its group names
 #include "knum.h"          // k_parse_u64() -- kernel.trace_size
 #include "sound.h"        // hda_diag_tone() -- kernel.hda_tone
+#include "power.h"   // power_set_restart_mode()
 #include "usb.h"          // usb_diag_reset_port() -- kernel.usb.reset
 #include "intel_display.h" // intel_display_pipe_cycle()/_link_retrain() -- kernel.intel_cycle
 #include "nvidia_readout.h" // kernel.nvidia_read
@@ -923,6 +924,37 @@ static const struct setting g_usb_hcreset_setting = {
     .get = usb_hcreset_get, .apply = usb_hcreset_apply,
 };
 
+// ---- kernel.reboot_mode -----------------------------------------------
+// Runtime only, as Linux's: a boot starts at `auto` (api/power.h).
+static const char *const REBOOT_MODES[RESTART_MODES] = { "auto", "normal", "cold" };
+
+static void reboot_mode_get(char *out, uint32_t cap) {
+    k_strlcpy(out, REBOOT_MODES[power_restart_mode()], cap);
+}
+
+static int reboot_mode_choice(int index, char *out, uint32_t cap) {
+    if (index < 0 || index >= RESTART_MODES) return 0;
+    k_strlcpy(out, REBOOT_MODES[index], cap);
+    return 1;
+}
+
+static int reboot_mode_apply(const char *value) {
+    for (int m = 0; m < RESTART_MODES; m++) {
+        if (k_strcmp(value, REBOOT_MODES[m]) != 0) continue;
+        power_set_restart_mode((enum power_restart_mode)m);
+        return SETTING_SAVED;
+    }
+    return SETTING_INVALID;
+}
+
+static const struct setting reboot_mode_setting = {
+    .name = "reboot_mode", .label = "How a restart resets the machine",
+    .type = SETTING_TYPE_ENUM, .file = CONFIG_PATH_RUNTIME,
+    .category = TUNABLE_CATEGORY, .group = "Diagnostics",
+    .choice = reboot_mode_choice,
+    .get = reboot_mode_get, .apply = reboot_mode_apply,
+};
+
 // ---- kernel.intel_cycle -----------------------------------------------
 //
 // Write-only, like hda_tone: `pipe` turns the laptop panel's transcoder
@@ -1181,6 +1213,7 @@ void tunables_register(void) {
     setting_register(&rt_runtime_setting);
     setting_register(&rt_watchdog_setting);
     setting_register(&g_usb_hcreset_setting);
+    setting_register(&reboot_mode_setting);
     setting_register(&g_usb_recover_setting);
     setting_register(&ata_nodma_setting);
     setting_register(&kstack_track_setting);

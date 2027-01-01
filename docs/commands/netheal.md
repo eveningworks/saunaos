@@ -19,23 +19,21 @@ the same arrangement `ntpd` has beside it.
 ## What it is for
 
 **Not a network fault.** The USB NIC on the bare-metal test laptop
-sometimes enumerates at FULL speed instead of high speed, wedged, and
-`address device` then fails for the rest of the boot -- see
-`docs/roadmap/bugs.md`, "A SUPERSPEED DEVICE CAN LAND ON THE USB2 COMPANION
-PORT". A second signature, seen 2026-11-03, has the adapter link at
-SuperSpeed and fail `address device` there (the UE300 entries beside
-it). The machine boots perfectly and is simply unreachable, which is
+sometimes links, at SuperSpeed or at FULL speed on the socket's USB 2 half,
+and then fails `address device` for the rest of the boot -- see
+`docs/roadmap/bugs.md`, "AFTER A REBOOT THE ASUS'S UE300 SOMETIMES CANNOT BE
+ADDRESSED". The machine boots perfectly and is simply unreachable, which is
 expensive precisely because it is headless: nobody can look at it at
 the moment something is wrong.
 
 Every software lever on that controller has been tried and measured --
 a port reset, a warm reset of the SuperSpeed companion, and the Intel
 port-mux cycle all leave the device wedged, and `PPC=0` means there is
-no VBUS to switch. What has cleared it, measured, is a reboot --
-usually the first. **Not always**: on 2026-11-03 it survived both of
-netheal's reboots and one more restart, with the firmware slow to POST
-while it lasted, and only the restart after that cleared it -- so two attempts is a ceiling worth keeping rather than
-raising.
+no VBUS to switch. An ordinary reboot clears it only sometimes: on
+2026-11-03 and on 2027-01-01 it survived both of netheal's. So the kernel
+makes this restart one that **cuts the power**
+([`reboot`](reboot.md), "A restart that cuts the power"), which cleared
+the one episode it has met. Two attempts stay the ceiling.
 
 So this makes the machine rescue itself. **It is not a fix and does not
 pretend to be**: the bug entry stays open, and if the next occurrence

@@ -549,6 +549,37 @@ void usb_shutdown(void) {
     }
 }
 
+// TWO FAULTS AN ORDINARY RESTART KEEPS and one that cuts the power cleared,
+// on the ASUS (docs/roadmap/bugs-details.md has the counts): a device that
+// does not answer, and the controller's whole SuperSpeed side gone, so USB 3
+// devices run at USB 2 speed. One SuperSpeed port up clears the controller:
+// a stick at high speed beside it has its own reason (a poor contact), and
+// would otherwise make every restart a slow one.
+static const char *hc_power_cycle_reason(struct xhci_hc *hc) {
+    int ss_up = 0;
+    for (uint32_t p = 0; p < hc->max_ports && p < XHCI_MAX_PORTS; p++) {
+        if (!(mr32(hc->op, XHCI_PORTSC(p)) & XHCI_PORTSC_CCS)) continue;
+        if (hc->ports[p].giveups) return "a USB device does not answer";
+        if (is_usb3_port(hc, p)) ss_up = 1;
+    }
+    if (ss_up) return 0;
+    const struct usb_device_info *d;
+    for (int i = 0; (d = usb_device_at(i)) != 0; i++)
+        if (d->hc == hc->index && d->depth == 0 && d->ss_capable &&
+            companion_port(hc, d->root_port - 1u) >= 0)
+            return "the USB 3 ports are not working";
+    return 0;
+}
+
+const char *usb_power_cycle_reason(void) {
+    for (unsigned i = 0; i < g_nxhci; i++) {
+        struct xhci_hc *hc = g_xhcis[i];
+        const char *why = hc->present && hc->running ? hc_power_cycle_reason(hc) : 0;
+        if (why) return why;
+    }
+    return 0;
+}
+
 // ARMS the re-init; xhci_deferred_work() performs it. Returns 1 for
 // "accepted", which is all a caller can be told -- the work happens
 // later, off the interrupt-disabled path that asked for it.

@@ -72,6 +72,25 @@ This is why shutdown works on VirtualBox and real hardware rather than
 only under QEMU: the old implementation wrote the fixed port
 unconditionally, and QEMU's own tables happen to agree with it.
 
+## A restart that cuts the power
+
+An ordinary restart leaves the chipset and every USB device powered, and two
+USB faults survive it: a device that stopped answering, and a controller whose
+USB 3 ports have all gone. When this boot had one of them, the restart uses the
+chipset's full reset instead (port 0xCF9, Linux's `reboot=cold`): the power
+goes off and on, the screen says so and stays dark for a few seconds longer.
+The kernel log names the reason as soon as it is seen:
+
+    usb: a USB device does not answer -- the next restart cuts the power
+    usb: the USB 3 ports are not working -- the next restart cuts the power
+
+Every way to restart takes it -- the desktop's Restart, an update's,
+`netheal`'s -- but not `--soft`, which resets nothing. `kernel.reboot_mode`
+chooses for this boot: `auto` (the default), `normal` (never) or `cold`
+(always). A machine whose firmware names another reset register restarts the
+ordinary way. A device that is still missing afterwards is worth unplugging and
+pushing firmly back in: a poor contact looks the same from here.
+
 ## Restarting into one entry, once
 
 `reboot --entry "SaunaOS (no kernel debugger)"` is `grub-reboot` and a

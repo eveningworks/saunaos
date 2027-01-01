@@ -3,6 +3,7 @@
 #include "io.h"
 #include "vga.h"
 #include "klog.h"
+#include "kfmt.h"     // klog_printf()
 #include "ata_cache.h"
 #include "fs.h"
 #include "acpi.h"
@@ -46,9 +47,15 @@ static void flush_before_stopping(const char *what) {
     }
 }
 
+static enum power_restart_mode g_restart_mode = RESTART_AUTO;
+void power_set_restart_mode(enum power_restart_mode mode) { g_restart_mode = mode; }
+enum power_restart_mode power_restart_mode(void) { return g_restart_mode; }
+
 void system_reboot(void) {
     watchdog_shutdown();   // before the flush, which may be slow
     flush_before_stopping("reboot");
+    const char *why = usb_power_cycle_reason();   // reads the ports: before the halt
+    int cold = g_restart_mode == RESTART_COLD || (g_restart_mode == RESTART_AUTO && why);
     // AFTER the flush, because a device may still be carrying the write
     // out, and BEFORE the reset, because the point is that the links go
     // down while something is still able to take them down. See
@@ -60,8 +67,14 @@ void system_reboot(void) {
     // persistent log cannot. Do not go looking for it in
     // /var/log/boot/NNNN.log and conclude the call did not run.
     usb_shutdown();
-    splash_shutdown_set(0, "Restarting...", "");
+    splash_shutdown_set(0, "Restarting...",
+                        cold ? "The screen stays dark for a few seconds" : "");
     crash_restart_point();
+    if (cold) {
+        klog_printf("power: cutting the power for this restart: %s\n",
+                    why ? why : "kernel.reboot_mode is cold");
+        acpi_reset_power_cycle();
+    }
     power_reset_hardware();
 }
 

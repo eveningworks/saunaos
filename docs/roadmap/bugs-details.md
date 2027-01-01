@@ -54,13 +54,27 @@ Five entries until 2026-12-31, one fault: a TP-Link UE300 (`2357:0601`, r8153) t
 
 **What clears it**: a replug (2026-12-27), a power-off (every time tried); a warm reboot only sometimes.
 
-**A USB STICK DOES IT TOO, so it is not the adapter's** (2027-01-01, 8f114bb03): a Kingston DT 3.0 that had come up at SuperSpeed on port 13 in every boot of the day came up on its USB 2 companion, port 2, as high-speed (`0xe03`), and every `Address Device` failed with the same transaction error, two boots in a row; the warm reset of port 13 left it empty (`0x2a0`). The boot before ended in an update's restart with the stick mounted.
+**An ordinary restart does not clear it, one that cuts the power did** (2027-01-01, each restart taken with a TFTP put cut off; adapter at SuperSpeed on port 14 both times): boot 1696 failed, and so did the two boots after `netheal`'s ordinary restarts, until a replug; boot 1730 failed and its one restart through the chipset's full reset (`acpi_reset_power_cycle()`, 0xCF9 = 0x0E) came up clean. Since then a restart after such a boot cuts the power by itself (`usb_power_cycle_reason()`, `docs/commands/reboot.md`). **1 of 1 against 0 of 2 is not a rate**: the next episodes' logs say `a USB device does not answer -- the next restart cuts the power`, and the boot after each is the result.
+
+**The USB stick that seemed to do it too was a poor contact** (2027-01-01, Kingston DT 3.0, port 2): it came up at high, then full speed and failed every `Address Device`, through both kinds of restart, ~115 retries over 14 minutes and a full power-off that put its light out. Pushed firmly back into the same socket it came up at SuperSpeed, and did in all of the ~40 restarts after. So a device two steps below its speed is first a plug to reseat -- the UE300's FULL-speed look above may have been one.
 
 **Tried on a real episode, none helped**: a port reset, a warm reset of the companion port, the Intel port mux cycle (`kernel.usb.replug`), the automatic controller re-init, `usb_shutdown()`'s halt and reset on the way out. No software power cycle exists there: the controller has no port power control (PPC=0). A SuperSpeed port that arrives enabled is reset with a warm reset since 639b0ef5, which fixed a USB 3 hub's version of this and not the UE300's.
 
 **Likely the same, not shown**: 2026-09-17, no answer to ping or ARP ten minutes after a `remote.py flash`.
 
-Cause NOT established. **Untried**: seconds of patience between attempts instead of ~100 ms, as Linux gives a failing port. `netheal` reboots twice and gives up. Rate: `tools/bench/boot_rate.py --transfer --grep "GAVE UP"`.
+Cause NOT established. **Patience is not it** for a device in this state: a port reset and a mux cycle a minute after boot failed as at boot (the stick above). `netheal` reboots twice and gives up. Rate: `tools/bench/boot_rate.py --transfer --grep "GAVE UP"`.
+
+### THE ASUS'S USB 3 PORTS ARE SOMETIMES ALL GONE AFTER A RESTART, AND STAY GONE UNTIL THE POWER IS CUT
+
+Every USB 3 port of the ASUS (8086:9cb1) reads empty, `usb3 ports: 12=0x2a0 13=0x2a0 14=0x2a0 15=0x2a0`, with USB 3 devices plugged in, and they run on the USB 2 half of their sockets (the UE300 on port 3 at high speed, not port 14). Everything works, at a tenth of the speed, which is why nobody saw it.
+
+**Rate**: 26 of the 50 boots kept on 2027-01-01, in three stretches -- 1606-1627, 1631-1633 and 1655 on. The first two ended with the night's power-off. It STARTS rarely: 0 in 33 ordinary restarts and 0 in 40 more that afternoon, all with a transfer cut off.
+
+**It is the controller's, not the device's**: a stick plugged in while it lasted came up at high speed too.
+
+**Tried while it lasted, none helped**: a controller reset, all ports un-routed and routed again around one (USB3_PSSEN and XUSB2PR to 0), the same with the controller put in D3hot and back, and Linux's shutdown for this chip (ports off, reset, D3hot -- `xhci_shutdown()` under XHCI_SPURIOUS_REBOOT and XHCI_SPURIOUS_WAKEUP) followed by an ordinary restart. **What cleared it**: a restart through the chipset's full reset, 0xCF9 = 0x0E, which cuts the power for a few seconds (1 of 1; the restart before it, ordinary, had not).
+
+**Since then** the next restart does that by itself: `usb_power_cycle_reason()` sees a USB 3 device (its BOS descriptor says so) at high speed with no USB 3 port up, and logs `the USB 3 ports are not working -- the next restart cuts the power`. That detection has not met a real episode yet. What starts one is NOT established.
 
 ### KEYBOARDS, MICE AND WEBCAMS SOMETIMES DO NOT ANSWER AT BOOT, ON BOTH LAPTOPS
 

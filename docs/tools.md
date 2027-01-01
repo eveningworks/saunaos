@@ -438,6 +438,7 @@ Full entries: [`docs/tools/tests-sweep.md`](tools/tests-sweep.md).
 - `ping_rtt.py` -- the compositor <-> client round trip, in microseconds
 - `power_test.py` -- A battery, an AC adapter and a lid, on a guest that has none of its own
 - `poweroff_test.py` -- Prove the machine stops through ITS OWN ACPI tables, not a hardcoded port
+- `reboot_mode_test.py` -- which reset `kernel.reboot_mode` picks
 - `remote_test.py` -- telnetd, tftpd and tools/dev/remote.py, end to end against a QEMU guest
 - `rename_migrate_test.py` -- A machine installed as toy-os keeps its settings and log when it boots
 - `replay_test.py` -- A recorded session replays instruction for instruction: `vm.py --record`

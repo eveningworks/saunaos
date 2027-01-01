@@ -831,6 +831,9 @@ void xhci_first_scans(void) {
         xhci_scan_ports(hc);
         log_usb3_ports(hc);
     }
+    // Said here: a restart's own lines never reach the boot log.
+    const char *why = usb_power_cycle_reason();
+    if (why) klog_printf(KLOG_WARN "usb: %s -- the next restart cuts the power\n", why);
 }
 
 // INTERRUPTS ON, PREEMPTION NOT GUARDED: enumeration waits on command
