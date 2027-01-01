@@ -784,9 +784,12 @@ KTEST("blk-gone", "deleting a file elsewhere lands what this program wrote to a 
     int refused = ok && !fs_delete(other) && fs_exists(other);
     int after = ok && fs_delete(other);        // told once: a later delete is not held to it
     // A settle that fails inside a writer's own call fails that call, and
-    // the next one does not hear of it again.
+    // the next one does not hear of it again. Under the mount's lock, or
+    // [settled], which only tries for it, may settle a change this old first.
+    if (m) mount_lock(m);
     if (m) ((struct mount *)m)->settle_owed = coarse_ticks() - COARSE_HZ;
     int told = ok && !fs_touch_deferred(file_on());
+    if (m) mount_unlock(m);
     g_refuse_writes = 0;
     told = told && fs_touch_deferred(file_on());
     if (up) yank_down();
