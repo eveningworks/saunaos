@@ -23,7 +23,7 @@ Searching every area at once: `grep -rn WORD docs/conventions/`.
 
 | Area | File | Conventions |
 |---|---|---|
-| The kernel: memory | [`kernel-memory.md`](kernel-memory.md) | 42 |
+| The kernel: memory | [`kernel-memory.md`](kernel-memory.md) | 48 |
 | The kernel: processes, init, signals and sandboxes | [`kernel-processes.md`](kernel-processes.md) | 65 |
 | The kernel: scheduling, waiting and locks | [`kernel-scheduling.md`](kernel-scheduling.md) | 68 |
 | The kernel: system calls, files and queries | [`kernel-interfaces.md`](kernel-interfaces.md) | 32 |
@@ -39,4 +39,4 @@ Searching every area at once: `grep -rn WORD docs/conventions/`.
 | The shell, the console, and line editing | [`shell.md`](shell.md) | 54 |
 | The build, the userland layout, and releases | [`build.md`](build.md) | 85 |
 
-<!-- 1293 conventions. -->
+<!-- 1299 conventions. -->

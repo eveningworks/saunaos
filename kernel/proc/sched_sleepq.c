@@ -74,6 +74,7 @@ void sq_unlink(int s) {
     else c->head = p->sq_next;
     if (p->sq_next >= 0) procs[p->sq_next].sq_prev = p->sq_prev;
     else c->tail = p->sq_prev;
+    p->sq_futex = 0;
     __atomic_store_n(&p->sq_on, 0, __ATOMIC_RELEASE);
 }
 

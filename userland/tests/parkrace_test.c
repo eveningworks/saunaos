@@ -10,6 +10,9 @@
 // that child's watchdog and does not hide the next:
 //   futex   two threads passing a turn back and forth with FUTEX_WAIT/WAKE
 //   join    threads that exit at once, joined one by one
+//   fork    a thread that parks while another is forking: a futex is named by
+//           its FRAME, and the fork makes the word's page copy-on-write, so
+//           the next store moves the word away from who waits on it
 //
 // **WHAT A BROKEN VERSION WOULD STILL PASS: every run with interrupts
 // off in syscalls** (`syscall_irq=off`), and nearly every one with them
@@ -22,6 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
+#include <unistd.h>
 #include "rt/sys.h"
 #include "base/utest.h"
 
@@ -87,11 +91,59 @@ static int phase_join(void) {
     return g_loops ? 0 : 1;
 }
 
+// --- fork ------------------------------------------------------------
+// ONE sleeper, woken just before each fork, so nobody is parked on the word
+// when the fork begins: two threads passing a turn always have one parked,
+// whose page a fork leaves alone. It parks while the fork runs or, every other
+// time, once it is done. The word has a page of its own, so the store after
+// the fork is what copies it.
+static struct { _Alignas(4096) volatile uint32_t word; char rest[4092]; } g_page;
+static volatile uint32_t g_seen;
+
+static void *sleeper(void *arg) {
+    (void)arg;
+    for (unsigned n = 0; !g_done; n++) {
+        uint32_t t = g_page.word;
+        g_seen = t;
+        if (t & 1) sys_sleep_ms(2);                                 // after the fork
+        else for (volatile unsigned i = 0; i < n % 64 * 200; i++) { }   // or during it
+        sys_futex_wait(&g_page.word, t, 0);
+    }
+    return 0;
+}
+
+static int phase_fork(void) {
+    pthread_t t;
+    int kids[8] = { 0 };
+    if (pthread_create(&t, NULL, sleeper, NULL) != 0) return 1;
+    for (unsigned n = 0; sys_monotonic_ns() < g_end; n++) {
+        int *k = &kids[n % 8];
+        if (*k > 0) sys_waitpid(*k, NULL);
+        *k = fork();
+        // It outlives the store below: gone already, the page is not shared.
+        if (*k == 0) { sys_sleep_ms(12); _exit(0); }
+        if (*k < 0) return 1;
+        // The word is odd: the sleeper parks on a page ALREADY shared. Let it.
+        if (g_page.word & 1) sys_sleep_ms(6);
+        uint32_t now = ++g_page.word;
+        sys_futex_wake(&g_page.word, 1);
+        while (g_seen != now) sys_yield();
+        g_loops++;
+    }
+    for (int i = 0; i < 8; i++) if (kids[i] > 0) sys_waitpid(kids[i], NULL);
+    g_done = 1;
+    ++g_page.word;
+    sys_futex_wake(&g_page.word, 1);
+    pthread_join(t, NULL);
+    return g_loops ? 0 : 1;
+}
+
 static int run_phase(const char *name, int secs) {
     g_end = sys_monotonic_ns() + (unsigned long long)secs * 1000000000ull;
     pthread_t dog;
     if (pthread_create(&dog, NULL, watchdog, NULL) != 0) return 1;
-    int rc = !strcmp(name, "futex") ? phase_futex() : !strcmp(name, "join") ? phase_join() : 2;
+    int rc = !strcmp(name, "futex") ? phase_futex() : !strcmp(name, "join") ? phase_join()
+           : !strcmp(name, "fork") ? phase_fork() : 2;
     g_done = 1;
     pthread_join(dog, NULL);
     return rc;
@@ -108,7 +160,7 @@ int main(int argc, char **argv) {
 
     utest_begin("parkrace_test", "a wake between a wait's test and its park is kept",
                 UTEST_VERDICT_FILE);
-    static const char *const phases[] = { "futex", "join" };
+    static const char *const phases[] = { "futex", "join", "fork" };
     for (unsigned i = 0; i < sizeof phases / sizeof *phases; i++) {
         char args[48];
         snprintf(args, sizeof args, "--phase %s --secs %d", phases[i], secs);

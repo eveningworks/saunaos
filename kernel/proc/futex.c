@@ -56,15 +56,32 @@ static int futex_key(uint64_t pml4, uint64_t uaddr, const void **out) {
     return 0;
 }
 
-int sys_futex_wait(struct syscall_ctx *c) {
-    const void *key;
-    int64_t ret = futex_key(c->pml4, c->a0, &key);
-    if (ret < 0) { c->regs[14] = (uint64_t)ret; return 0; }
+// The key to WAIT on. A page still shared with a forked child is copied
+// first, as a store would: left shared, the next store would move the word to
+// a new frame and its wake with it, past a waiter on the old one for good
+// (tests/parkrace_test, fork). A page nobody here may write has no such store.
+static int futex_wait_key(uint64_t pml4, uint64_t uaddr, const void **out) {
+    uint64_t phys = (uaddr & 3) ? 0 : vmm_user_phys_for_write(pml4, uaddr);
+    if (!phys) return futex_key(pml4, uaddr, out);
+    *out = (const void *)(uintptr_t)phys;
+    return 0;
+}
 
+int sys_futex_wait(struct syscall_ctx *c) {
     // ARMED BEFORE THE WORD IS READ: with interrupts on inside a call, a
     // waker can run between the read and the park, and its wake must
     // find us (tests/parkrace_test). The dispatcher drops an arm we leave.
-    scheduler_wait_arm(key);
+    // Asked AGAIN once armed: a fork before the arm shared the page anew, and
+    // one after it finds us (scheduler_fork()'s turn_back_waiters()).
+    const void *key, *now;
+    int64_t ret = futex_wait_key(c->pml4, c->a0, &key);
+    while (ret >= 0) {
+        scheduler_wait_arm_futex(key);
+        ret = futex_wait_key(c->pml4, c->a0, &now);
+        if (ret >= 0 && now == key) break;
+        key = now;
+    }
+    if (ret < 0) { c->regs[14] = (uint64_t)ret; return 0; }
     uint32_t cur;
     if (!vmm_copy_from_user(c->pml4, &cur, c->a0, sizeof cur)) {
         c->regs[14] = (uint64_t)(int64_t)-EFAULT;

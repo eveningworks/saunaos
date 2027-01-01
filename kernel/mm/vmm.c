@@ -586,16 +586,24 @@ static int fork_leaf(uint64_t parent, uint64_t child, uint64_t *ppte, uint64_t v
         return 1;
     }
 
+    // READ AGAIN, and referenced in the same step: since the caller's read a
+    // sibling may have un-shared the page, and the frame that read named may
+    // be somebody else's by now.
+    uint64_t irq = irq_save();
+    pte = *ppte;
+    if (!(pte & PAGE_PRESENT)) { irq_restore(irq); return 0; }   // swapped out meanwhile
+    frame = pte & ADDR_MASK;
     uint64_t npte = pte;
     if (pte & PAGE_WRITABLE) npte = (pte & ~PAGE_WRITABLE) | PAGE_COW;
     pmm_frame_ref(frame);
-    if (!child_set_leaf(child, va, npte)) {
-        pmm_free_frame(frame);
-        return 0;
-    }
     if (npte != pte) {
         *ppte = npte;
         if (live) flush_if_live(parent, va);
+    }
+    irq_restore(irq);
+    if (!child_set_leaf(child, va, npte)) {
+        pmm_free_frame(frame);   // the parent's leaf stays COW with one owner
+        return 0;
     }
     return 1;
 }
@@ -667,13 +675,18 @@ int vmm_cow_break(uint64_t pml4_phys, uint64_t vaddr) {
     uint64_t *pt = pt_for(pml4_phys, vaddr);
     if (!pt) return 0;
     int i = (int)((vaddr >> 12) & 0x1FF);
+    uint64_t irq = irq_save();
     uint64_t pte = pt[i];
-    if (!(pte & PAGE_PRESENT) || !(pte & PAGE_COW)) return 0;
+    if (!(pte & PAGE_PRESENT) || !(pte & PAGE_COW)) {
+        irq_restore(irq);
+        return (pte & PAGE_PRESENT) && (pte & PAGE_WRITABLE);   // another thread was first
+    }
     uint64_t frame = pte & ADDR_MASK;
-
-    if (pmm_frame_refs(frame) <= 1) {
-        // The other owner has gone: this page is private again.
-        pt[i] = (pte & ~PAGE_COW) | PAGE_WRITABLE;
+    int last = pmm_frame_refs(frame) <= 1;
+    // The other owner has gone: this page is private again.
+    if (last) pt[i] = (pte & ~PAGE_COW) | PAGE_WRITABLE;
+    irq_restore(irq);
+    if (last) {
         tlb_flush_user_page(pml4_phys, vaddr & ~0xFFFULL);
         return 1;
     }
@@ -682,8 +695,20 @@ int vmm_cow_break(uint64_t pml4_phys, uint64_t vaddr) {
         oom_note();
         return 0;
     }
+    // **NO CORE MAY STILL WRITE WHAT IS COPIED.** A fork makes its pages
+    // read-only one by one and tells the other cores at its end; until then a
+    // thread there stores on through the entry it holds, behind this copy.
+    tlb_flush_user_page(pml4_phys, vaddr & ~0xFFFULL);
     k_memcpy(table_at(nf), table_at(frame), 4096);
-    pt[i] = (pte & ~(PAGE_COW | ADDR_MASK)) | nf | PAGE_WRITABLE;
+    // **INSTALLED ONLY OVER THE ENTRY THAT WAS COPIED.** A syscall's copy can
+    // be preempted here, and another thread un-share the page and store into
+    // it: this copy over that one lost the store, and gave the shared frame
+    // back twice (tests/pagerace_test). The access is retried either way.
+    irq = irq_save();
+    int mine = pt[i] == pte;
+    if (mine) pt[i] = (pte & ~(PAGE_COW | ADDR_MASK)) | nf | PAGE_WRITABLE;
+    irq_restore(irq);
+    if (!mine) { pmm_free_frame(nf); return 1; }
     tlb_flush_user_page(pml4_phys, vaddr & ~0xFFFULL);
     pmm_free_frame(frame); // one owner fewer
     return 1;
@@ -983,13 +1008,17 @@ static uint64_t user_phys_of(uint64_t pml4_phys, uint64_t vaddr) {
 // a read-only page -- and a read-only page of /bin or /lib is ONE frame
 // mapped into every process (kernel/mm/imgcache.c), so one process could
 // rewrite every other's code. A COW page is un-shared first
-// (docs/design/fork-design.md); the frame may change, so the walk comes after.
+// (docs/design/fork-design.md); the frame may change, so the walk comes after
+// -- and AGAIN when another thread's fork has shared the page anew by then,
+// which is no bad address (a read() into it failed with EFAULT).
 uint64_t vmm_user_phys_for_write(uint64_t pml4_phys, uint64_t vaddr) {
-    if (!user_phys_of(pml4_phys, vaddr)) return 0;
-    if (!unshare_for_write(pml4_phys, vaddr)) return 0;
-    uint64_t e = user_leaf_of_walk(pml4_phys, vaddr);
-    if (!e || !(e & PAGE_WRITABLE)) return 0;
-    return (e & ADDR_MASK) | (vaddr & 0xFFF);
+    for (;;) {
+        if (!user_phys_of(pml4_phys, vaddr)) return 0;
+        if (!unshare_for_write(pml4_phys, vaddr)) return 0;
+        uint64_t e = user_leaf_of_walk(pml4_phys, vaddr);
+        if (e & PAGE_WRITABLE) return (e & ADDR_MASK) | (vaddr & 0xFFF);
+        if (e && !(e & PAGE_COW)) return 0;
+    }
 }
 
 // Copies between a kernel buffer and user memory THROUGH THE KERNEL'S
@@ -1020,6 +1049,9 @@ uint64_t vmm_user_phys_for_write(uint64_t pml4_phys, uint64_t vaddr) {
 // to salvage a prefix.
 enum copy_dir { COPY_FROM_USER, COPY_TO_USER };
 
+static int copy_nofault(uint64_t pml4_phys, uint64_t uaddr, void *kbuf, uint64_t len,
+                        enum copy_dir dir);
+
 static int copy_user(uint64_t pml4_phys, uint64_t uaddr, void *kbuf,
                       uint64_t len, enum copy_dir dir) {
     if (len == 0) return 1;
@@ -1027,18 +1059,23 @@ static int copy_user(uint64_t pml4_phys, uint64_t uaddr, void *kbuf,
 
     uint8_t *k = (uint8_t *)kbuf;
     while (len) {
-        uint64_t phys = dir == COPY_TO_USER ? vmm_user_phys_for_write(pml4_phys, uaddr)
-                                            : user_phys_of(pml4_phys, uaddr);
-        if (!phys) return 0;
-
         // Never copy past the end of the page just walked -- the next
         // one is a separate mapping and may not exist at all.
         uint64_t in_page = 4096 - (uaddr & 0xFFF);
         uint64_t n = len < in_page ? len : in_page;
 
-        uint8_t *u = (uint8_t *)(uintptr_t)phys;
-        if (dir == COPY_FROM_USER) k_memcpy(k, u, (size_t)n);
-        else                        k_memcpy(u, k, (size_t)n);
+        // **THE WALK AND THE COPY WITH INTERRUPTS OFF**, a page at a time: a
+        // fork and a store by another thread in between move the page, and a
+        // read()'s bytes went to the frame it had left (tests/pagerace_test).
+        // What needs a page faulted in or un-shared does that and walks again.
+        uint64_t irq = irq_save();
+        int done = copy_nofault(pml4_phys, uaddr, k, n, dir);
+        irq_restore(irq);
+        if (!done) {
+            if (!(dir == COPY_TO_USER ? vmm_user_phys_for_write(pml4_phys, uaddr)
+                                      : user_phys_of(pml4_phys, uaddr))) return 0;
+            continue;
+        }
 
         uaddr += n;
         k += n;
@@ -1180,14 +1217,16 @@ void vmm_set_fault_handler(vmm_fault_fn fn) { g_fault_fn = fn; }
 int vmm_fault_in(uint64_t pml4_phys, uint64_t vaddr, uint64_t err) {
     uint64_t *pt = pt_for(pml4_phys, vaddr);
     if (pt && (pt[(vaddr >> 12) & 0x1FF] & PAGE_PRESENT)) {
-        // PRESENT NOW, MISSING WHEN THE CPU LOOKED: another thread faulted
-        // the same page in on another core while this one waited for the
-        // kernel lock (two threads of telnetd both in exit()'s fflush).
-        // Linux's spurious fault: retry, if the entry now allows the
-        // access. Anything it does not allow -- a write to COW or
-        // read-only, a fetch from NX -- is judged below.
+        // ALLOWED NOW, NOT WHEN THE CPU LOOKED: another thread faulted the
+        // same page in, or un-shared it after a fork, on another core while
+        // this one waited for the kernel lock (two threads of telnetd both in
+        // exit()'s fflush; tests/pagerace_test). Linux's spurious fault:
+        // retry, if the entry now allows the access. Anything it does not
+        // allow -- a write to COW or read-only, a fetch from NX -- is judged
+        // below, and so is a READ of a page that was present: nothing a
+        // retry would change.
         uint64_t e = pt[(vaddr >> 12) & 0x1FF];
-        if (!(err & PF_PRESENT) && (e & PAGE_USER) &&
+        if ((!(err & PF_PRESENT) || (err & (PF_WRITE | PF_INSTR))) && (e & PAGE_USER) &&
             (!(err & PF_WRITE) || (e & PAGE_WRITABLE)) &&
             (!(err & PF_INSTR) || !(e & PAGE_NX)))
             return 1;

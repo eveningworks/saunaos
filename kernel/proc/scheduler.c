@@ -2990,13 +2990,14 @@ int scheduler_pid_valid(int pid) {
 // "woken" with that wake's value. Interrupts off first, so the slot read
 // is this core's. An arm on another channel is over: off that chain
 // first, never two chain locks at once.
-void scheduler_wait_arm(const void *chan) {
+static void wait_arm(const void *chan, int futex) {
     uint64_t f = irq_save();
     int cur = current_index;
     if (cur >= 0) {
         struct sched_process *p = &procs[cur];
         if (p->sq_on && p->sq_chan != chan) sq_unlink_any(cur);
         uint64_t q = sq_lock(chan);
+        p->sq_futex = (uint8_t)futex;   // before the link, by which a fork finds it
         if (!p->sq_on) sq_link(cur, chan);
         p->arm_chan   = chan;
         p->armed_woken = 0;
@@ -3005,6 +3006,9 @@ void scheduler_wait_arm(const void *chan) {
     }
     irq_restore(f);
 }
+
+void scheduler_wait_arm(const void *chan) { wait_arm(chan, 0); }
+void scheduler_wait_arm_futex(const void *word) { wait_arm(word, 1); }
 
 // Withdraws the announcement -- for a caller that decided not to wait
 // after all, so a later unrelated wake does not make its NEXT park a

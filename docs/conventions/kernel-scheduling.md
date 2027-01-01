@@ -673,6 +673,15 @@ matters because a stale arm counts as woken and would take a
 needs no arm: `block_common()` answers it under the same interrupts-off
 test. Linux sets the task state before the last test for the same reason.
 
+**A futex is named by its FRAME, and a fork can move the word to another.**
+A wait on a page shared with a forked child was lost for good: the next store
+copied the page, and the wake went to the copy. `futex_wait_key()` un-shares
+the page before it waits and looks again once armed; `scheduler_fork()` leaves
+alone the pages threads already wait on, and sends back with -EAGAIN one that
+armed while the tables were copied (`tests/parkrace_test`, `fork`: every run
+hung). A test of it needs a moment when NOBODY waits: two threads passing a
+turn always have one parked, and passed on the broken kernel.
+
 ## A WAIT CAN CARRY A DEADLINE, AND READINESS IS NOT DELIVERY.
 
 `SYS_WAIT_READY(ms)` parks the caller until its event queue is

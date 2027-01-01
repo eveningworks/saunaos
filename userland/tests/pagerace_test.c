@@ -16,6 +16,12 @@
 // on. Evidence at the default boot, red there with the gap widened by
 // hand (docs/roadmap/roadmap-details.md, "Interruptible syscalls").
 //
+// AND ONE PAGE UN-SHARED AT ONCE IS COPIED ONCE. After a fork the first
+// store into a page copies it; threads storing into one page together, by an
+// instruction or through a read(), must neither lose a store to a second copy
+// nor be killed for a fault the first one has already answered. A child of
+// this test does that (--fork), so a death is a check and not the test's end.
+//
 // It must be SPAWNED, not `run` -- it runs a thread.
 #include <stdint.h>
 #include <stdio.h>
@@ -58,8 +64,63 @@ static void *work(void *arg) {
     return 0;
 }
 
+// --- one page, un-shared by several threads at once -------------------
+
+#define WRITERS 4
+// --fork's exit codes: whose store was gone
+#define LOST_STORE 4
+#define LOST_READ  5
+#define READ_FAILED 6   // EFAULT for a page that was there all along
+static struct { _Alignas(4096) volatile uint64_t slot[512]; } g_shared;
+static volatile int g_over;
+static volatile unsigned g_lost;
+
+static void *count_up(void *arg) {
+    volatile uint64_t *slot = &g_shared.slot[8 * (intptr_t)arg];
+    for (uint64_t mine = 0; !g_over; ) {
+        *slot = ++mine;
+        for (int i = 0; i < 50; i++) if (*slot != mine) { g_lost = LOST_STORE; return 0; }
+    }
+    return 0;
+}
+
+// The kernel's own store into the page: read() of this program's first bytes.
+static void *read_into(void *arg) {
+    volatile uint64_t *slot = &g_shared.slot[8 * (intptr_t)arg];
+    int fd = open("/tests/pagerace_test", O_RDONLY);
+    uint64_t magic = 0;
+    if (fd < 0 || read(fd, &magic, sizeof magic) != sizeof magic) { g_lost = 1; return 0; }
+    while (!g_over) {
+        *slot = 0;
+        lseek(fd, 0, SEEK_SET);
+        if (read(fd, (void *)slot, sizeof magic) != sizeof magic) { g_lost = READ_FAILED; break; }
+        if (*slot != magic) { g_lost = LOST_READ; break; }
+    }
+    close(fd);
+    return 0;
+}
+
+static int fork_under_writers(void) {
+    pthread_t t[WRITERS];
+    for (intptr_t i = 0; i < WRITERS; i++)
+        if (pthread_create(&t[i], NULL, i % 2 ? read_into : count_up, (void *)i) != 0) return 1;
+    uint64_t end = sys_monotonic_ns() + 2000000000ull;
+    int kids[8] = { 0 }, ok = 1;
+    for (unsigned n = 0; ok && !g_lost && sys_monotonic_ns() < end; n++) {
+        int *k = &kids[n % 8];
+        if (*k > 0) sys_waitpid(*k, NULL);
+        *k = fork();
+        if (*k == 0) { sys_sleep_ms(3); _exit(0); }   // the page stays shared meanwhile
+        ok = *k > 0;
+    }
+    g_over = 1;
+    for (int i = 0; i < WRITERS; i++) pthread_join(t[i], NULL);
+    for (int i = 0; i < 8; i++) if (kids[i] > 0) sys_waitpid(kids[i], NULL);
+    return g_lost ? (int)g_lost : !ok;
+}
+
 int main(int argc, char **argv) {
-    (void)argc; (void)argv;
+    if (argc == 2 && strcmp(argv[1], "--fork") == 0) return fork_under_writers();
     utest_begin("pagerace_test", "two pages faulted in at once are two frames",
                 UTEST_VERDICT_FILE);
 
@@ -93,5 +154,12 @@ int main(int argc, char **argv) {
     utest_checkf(g_w[0].foreign == 0 && g_w[1].foreign == 0,
                  "every page holds its own thread's bytes: %u and %u foreign",
                  g_w[0].foreign, g_w[1].foreign);
+
+    int pid = sys_spawn("/tests/pagerace_test", "--fork", -1), code = -1;
+    if (pid <= 0 || sys_waitpid(pid, &code) != pid) code = -1;
+    utest_checkf(code == 0, "threads storing into one page while it is forked lose nothing (exit %d%s)",
+                 code, code == LOST_STORE ? ", a store was lost" :
+                 code == LOST_READ ? ", a read()'s bytes were lost" :
+                 code == READ_FAILED ? ", a read() failed" : code == 139 ? ", killed" : "");
     return utest_end();
 }

@@ -255,6 +255,7 @@ struct sched_process {
     // arm_chan/armed_woken/arm_value below, are written under that
     // chain's lock.
     uint8_t sq_on;
+    uint8_t sq_futex;   // `sq_chan` is a user word (scheduler_wait_arm_futex())
     int sq_next, sq_prev;
     const void *sq_chan;
 

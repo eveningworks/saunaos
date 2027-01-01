@@ -1281,6 +1281,9 @@ int scheduler_pgid_live(int pgid);
 // Disarm on every path that decides NOT to wait, or an unrelated wake
 // can make the NEXT park a no-op.
 void scheduler_wait_arm(const void *chan);
+// ...on a user word, named by its physical address, which a fork can move
+// the word away from: scheduler_fork() turns such a wait back.
+void scheduler_wait_arm_futex(const void *word);
 void scheduler_wait_disarm(void);
 
 int scheduler_sid(int pid);

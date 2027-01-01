@@ -340,8 +340,9 @@ struct vmm_fork_opts {
 uint64_t vmm_fork_address_space(uint64_t parent, const struct vmm_fork_opts *o);
 
 // Makes the COW page at `vaddr` private and writable again: the last
-// owner just gets W back, anyone else gets a copy. 1 if it did, 0 if
-// the page is not COW or no frame could be had.
+// owner just gets W back, anyone else gets a copy. 1 if it did, or if
+// another thread already had; 0 if the page is not one to write or no
+// frame could be had.
 int vmm_cow_break(uint64_t pml4_phys, uint64_t vaddr);
 
 // SYS_MPROTECT's leaf: a PRESENT or HIDDEN, OWNED page's W and NX bits

@@ -785,6 +785,24 @@ static int fork_inherits_borrowed(void *ctx, uint64_t va) {
     return mmap_inherits_at(ctx, va);
 }
 
+// A thread of the group that began a futex wait while its tables were being
+// copied, too late for `pinned`: its word is on a page the copy has shared,
+// and a store moves the word away from it -- or has, in a third thread. Told
+// -EAGAIN, as if the word had changed; waiting again gets it a page of its
+// own. By the sleep queue, so one that has armed and not parked yet is found
+// too. EVERY one not in `pinned`: a page already moved looks unshared.
+static void turn_back_waiters(int leader, const uint64_t *pinned, int npin) {
+    for (int i = 0; i < MAX_PROCS; i++) {
+        if (procs[i].tgid != procs[leader].pid) continue;
+        if (!__atomic_load_n(&procs[i].sq_on, __ATOMIC_ACQUIRE) || !procs[i].sq_futex) continue;
+        const void *chan = procs[i].sq_chan;
+        uint64_t frame = (uint64_t)(uintptr_t)chan & ~0xFFFULL;
+        int held = 0;
+        for (int k = 0; k < npin && !held; k++) held = (pinned[k] & ~0xFFFULL) == frame;
+        if (!held) scheduler_wake(chan, -EAGAIN);
+    }
+}
+
 int scheduler_fork(const uint64_t *regs) {
     if (current_index < 0) return -EPERM; // the kernel context, or the legacy loader
     int caller = current_index;
@@ -814,6 +832,7 @@ int scheduler_fork(const uint64_t *regs) {
     mm_lock(pmm);
     struct vmm_fork_opts o = { pinned, npin, fork_inherits_borrowed, pmm };
     uint64_t as = vmm_fork_address_space(procs[leader].pml4_phys, &o);
+    turn_back_waiters(leader, pinned, npin);
     kfree(pinned);
     if (!as) { mm_unlock(pmm); slot_unclaim(slot); return -ENOMEM; }
     if (mmap_inherit_shm(as, pmm) < 0) {
