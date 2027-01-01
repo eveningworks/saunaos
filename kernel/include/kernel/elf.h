@@ -117,10 +117,10 @@ int elf_load_from(const struct elf_reader *r, uint64_t pml4_phys,
                   uint64_t *out_entry, uint64_t *out_image_end,
                   struct elf_dyn_info *out_dyn, const struct elf_source *src);
 
-// The window a ring-3 image may occupy. The END is uaddr.h's guard
-// base, so the image can never grow into the stack's reservation.
+// The window a ring-3 image may occupy. The END is the lowest guard base
+// uaddr.h can draw, so no image can grow into any stack's reservation.
 #define ELF_IMAGE_BASE 0x8000000000ULL
-#define ELF_IMAGE_END  UADDR_GUARD_BASE
+#define ELF_IMAGE_END  uaddr_guard_base(UADDR_STACK_LOWEST)
 
 // Where /lib/ld-toy.so is linked (userland/libs/ldso/link.ld must agree) --
 // inside the image window, 256 MiB above ELF_IMAGE_BASE, so the SAME

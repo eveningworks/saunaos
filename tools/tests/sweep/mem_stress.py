@@ -2,7 +2,7 @@
 """Several memory hogs at once: does the machine survive, and is the memory right?
 
 `/tests/memtest` takes its cap (DEFAULT_CAP_MIB in memtest.c; `--cap 0`
-means as much as SYS_SBRK gives -- UADDR_HEAP_LIMIT in uaddr.h), writes a
+means as much as SYS_SBRK gives -- uaddr_heap_limit() in uaddr.h), writes a
 pattern derived from the ADDRESS and its own random salt, and reads it
 back.
 This runs several copies at once, which is what turns that into a real

@@ -105,7 +105,7 @@ int main(int argc, char **argv) {
     say(line);
 
     // THE BOUND, asked directly. With a default cap the loop above
-    // stops before reaching UADDR_HEAP_LIMIT, so the refusal has to be
+    // stops before reaching uaddr_heap_limit(), so the refusal has to be
     // provoked -- an increment no heap could hold. Without this the
     // test would silently stop covering the limit the moment the cap
     // was introduced, which is the fixture-too-small trap one line up

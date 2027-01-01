@@ -377,7 +377,7 @@ int scheduler_exec_path(int pid, char *out, unsigned cap);
 // as a hole is wrong rather than merely incomplete. `stack_bottom` below is NOT a return of that
 // mistake, and the difference is worth being precise about: it is the
 // LIMIT the fault handler grows from, not a claim about what is mapped.
-// Pages between it and UADDR_STACK_VADDR are all mapped, because the
+// Pages between it and `stack_vaddr` are all mapped, because the
 // only thing that moves it is the code that maps them.
 //
 // Still a struct handed out by pointer rather than a get/set pair,
@@ -461,18 +461,25 @@ struct mmap_region {
 #define MMAP_MAX_REGIONS 1024
 
 struct sched_mm {
-    // The page after this process's loaded image ends -- where its heap
-    // starts, and the floor sbrk may never return below. Per process
-    // because it is derived from the ELF, which is what removed the
-    // fixed ceiling on how big an image was allowed to be.
+    // The page after this process's loaded image ends. Derived from the
+    // ELF, which is what removed the fixed ceiling on an image's size.
+    uint64_t image_end;
+
+    // Where its heap starts, a random gap past that (uaddr_heap_base()),
+    // and the floor sbrk may never return below.
     uint64_t heap_base;
 
     // First address past the heap the process has claimed.
     uint64_t brk;
 
     // Lowest MAPPED stack page. Moves DOWN as the stack grows, never
-    // past UADDR_STACK_FLOOR.
+    // past uaddr_stack_floor().
     uint64_t stack_bottom;
+
+    // The stack's TOP page, and where SYS_MMAP starts looking: drawn per
+    // image, kept by fork (kernel/uaddr.h, struct uaddr_layout).
+    uint64_t stack_vaddr;
+    uint64_t mmap_base;
 
     // The executable's PT_GNU_STACK said PF_X: the main stack's pages and
     // every MAP_STACK mapping are mapped writable AND executable, the

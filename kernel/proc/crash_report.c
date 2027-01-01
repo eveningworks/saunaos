@@ -178,9 +178,10 @@ uint32_t crash_report_write(const char *what, const uint64_t *regs, uint64_t cr2
     // The stack range: from RSP's page down to the top page. On a stack
     // overflow RSP is on the guard page and nothing there is readable,
     // so the copy starts at the first mapped page above it.
-    uint64_t stack_top = UADDR_STACK_VADDR + 4096;
+    uint64_t ustack = mm ? mm->stack_vaddr : UADDR_STACK_HIGHEST;
+    uint64_t stack_top = uaddr_stack_end(ustack);
     uint64_t from = rsp & ~0xFFFULL;
-    if (from < UADDR_STACK_FLOOR || from >= stack_top) from = stack_top;   // a wild RSP: no stack
+    if (from < uaddr_stack_floor(ustack) || from >= stack_top) from = stack_top;   // a wild RSP: no stack
     if (stack_top - from > STACK_MAX_BYTES) stack_top = from + STACK_MAX_BYTES;
     uint32_t stack_len = (uint32_t)(stack_top - from);
 
@@ -196,9 +197,9 @@ uint32_t crash_report_write(const char *what, const uint64_t *regs, uint64_t cr2
     for (int r = 0; r < 15; r++) at = hdr_put(at, "%s: 0x%lx\n", reg_names[r], regs[r]);
     if (mm) at = put_abort_msg(at, pml4, mm);
     if (mm) {
-        at = hdr_put(at, "map: image 0x%lx-0x%lx\n", (uint64_t)0x8000000000ULL /* the image base, uaddr.h */, mm->heap_base);
+        at = hdr_put(at, "map: image 0x%lx-0x%lx\n", (uint64_t)UADDR_IMAGE_BASE, mm->image_end);
         at = hdr_put(at, "map: heap 0x%lx-0x%lx\n", mm->heap_base, mm->brk);
-        at = hdr_put(at, "map: stack 0x%lx-0x%lx\n", mm->stack_bottom, UADDR_STACK_VADDR + 4096);
+        at = hdr_put(at, "map: stack 0x%lx-0x%lx\n", mm->stack_bottom, uaddr_stack_end(ustack));
         for (int r = 0; mm->regions && r < mm->region_cap; r++) {
             const struct mmap_region *g = &mm->regions[r];
             if (!g->base) continue;

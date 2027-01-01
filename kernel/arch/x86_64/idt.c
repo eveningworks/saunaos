@@ -696,8 +696,12 @@ static void isr_dispatch_body(uint64_t *regs) {
         // supervisor fault at this address is a wild pointer, not an
         // overflow, and mislabelling it would be worse than not
         // labelling it.
+        // Asked for a ring-3 fault only: an early ring-0 one may come before
+        // there is a scheduler to ask.
+        const struct sched_mm *ump = (cs & 3) == 3 ? scheduler_current_mm() : 0;
+        uint64_t ustack = ump ? ump->stack_vaddr : UADDR_STACK_HIGHEST;  // none: elf_run.c's
         int stack_overflow = vector == 14 && (cs & 3) == 3 &&
-                              uaddr_is_stack_guard(cr2);
+                              uaddr_is_stack_guard(ustack, cr2);
         // A pthread's stack has its guard right below the range it was
         // created with: whatever PROT_NONE region ends there.
         uint64_t tlo = 0, thi = 0;
@@ -754,12 +758,11 @@ static void isr_dispatch_body(uint64_t *regs) {
         } else if (stack_overflow) {
             vga_printf("The user stack hit its limit: it may grow down to "
                        "0x%lx (top 0x%lx) and went past it.\n",
-                       (uint64_t)UADDR_STACK_FLOOR,
-                       (uint64_t)UADDR_STACK_VADDR + 4096);
+                       uaddr_stack_floor(ustack), uaddr_stack_end(ustack));
             vga_printf("That is %lu KiB of stack -- shorten the call chain, "
                        "or move a big local off it.\n",
-                       (unsigned long)((UADDR_STACK_VADDR + 4096
-                                        - UADDR_STACK_FLOOR) / 1024));
+                       (unsigned long)((uaddr_stack_end(ustack)
+                                        - uaddr_stack_floor(ustack)) / 1024));
         }
         if (kstack_overflow && kstack_legacy) {
             vga_printf("The LEGACY loader's kernel stack overflowed into its "

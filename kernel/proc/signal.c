@@ -193,8 +193,10 @@ static int frame_fits(int pid, uint64_t sp) {
     uint64_t lo, hi;
     if (scheduler_thread_stack(pid, &lo, &hi))
         return sp >= lo && sp + sizeof(struct sigframe) <= hi;
-    return sp >= UADDR_STACK_FLOOR &&
-           sp + sizeof(struct sigframe) <= UADDR_STACK_VADDR + 4096;
+    const struct sched_mm *mm = scheduler_current_mm();   // `pid` is who is running, here
+    if (!mm) return 0;
+    return sp >= uaddr_stack_floor(mm->stack_vaddr) &&
+           sp + sizeof(struct sigframe) <= uaddr_stack_end(mm->stack_vaddr);
 }
 
 // Build the frame and point `regs` at the handler. Returns 1 if the

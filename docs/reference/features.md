@@ -242,7 +242,9 @@ Guard pages below user stacks, thread stacks and kernel stacks, stack
 canaries random per boot in the kernel and per exec in each program, W^X
 everywhere bar a stack a program's ELF asks to run, heap red-zones behind a runtime switch, and **kernel ASLR** —
 the kernel relocates itself to a random base at boot and patches ~7,400
-of its own absolute references. A mapping records whether it OWNS its
+of its own absolute references. **Programs move too**: each run gets its own
+random stack, heap and mapping addresses, shared libraries included
+(`norandmaps` turns it off). A mapping records whether it OWNS its
 frame, so teardown cannot hand back memory somebody else is still using,
 and `meminfo audit` checks every live address space against the
 allocator. **Running out of memory ends the biggest process**, never

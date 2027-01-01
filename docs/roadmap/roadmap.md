@@ -27,7 +27,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | Area | Open | Done |
 |---|---:|---:|
 | [Phase 1 -- the system runs itself](#phase-1----the-system-runs-itself) | 3 | 102 |
-| [Phase 2 -- memory](#phase-2----memory) | 10 | 29 |
+| [Phase 2 -- memory](#phase-2----memory) | 11 | 30 |
 | [Phase 3 -- the process model](#phase-3----the-process-model) | 22 | 56 |
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 47 | 89 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 11 |
@@ -39,7 +39,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **716** | **1222** |
+| **Total** | **717** | **1223** |
 <!-- END at-a-glance -->
 
 
@@ -95,10 +95,11 @@ is the bookkeeping that makes any other kind of mapping possible.
 
 ### Demand paging & shared memory
 
-- [ ] Lazy zero-filling: one shared zero page mapped read-only until first write -- MEASURED: moot while calloc memsets
-- [ ] Ring-3 ASLR: randomise the user stack, the mmap base and `ld-toy.so`'s base -- KASLR exists; ring 3 is laid out alike every run
+- [ ] `calloc()` skips the memset on memory fresh from the kernel, so a page nobody touches takes no frame -- glibc's rule
+- [ ] Ring-3 ASLR for `/lib/ld-toy.so`: the kernel applies its relocations, so the loader moves without relocating itself
+- [ ] Position-independent programs (PIE), so a program's own code moves each run -- the build, `elf.c` and the SDK's compiler
 
-*15 done -- [roadmap-done.md](roadmap-done.md#demand-paging--shared-memory)*
+*16 done -- [roadmap-done.md](roadmap-done.md#demand-paging--shared-memory)*
 
 ### More than 4 GiB of RAM
 **Needs:** nothing -- planned 2026-09-02, five stages below in build order.

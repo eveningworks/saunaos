@@ -44,16 +44,27 @@ int arch_rdrand64(uint64_t *out) {
 // check, see cpuid_test.c). The bit numbers match cpu_features.h's
 // "rdrand"/"rdseed" rows; if those ever disagree, that table is the one
 // a human reads, so fix this to match it.
+//
+// ASKED ONCE: cpu_info_get() runs every CPUID leaf, and under a hypervisor
+// each of those is an exit to the host: ~10 us a draw under KVM, and a
+// program's start makes three (uaddr_layout_pick()).
+static int cpu_has(int *known, int word, int bit) {
+    if (*known < 0) {
+        struct cpu_info ci;
+        cpu_info_get(&ci);
+        *known = cpu_has_feature(&ci, word, bit) != 0;
+    }
+    return *known;
+}
+
 int arch_has_rdrand(void) {
-    struct cpu_info ci;
-    cpu_info_get(&ci);
-    return cpu_has_feature(&ci, CPU_WORD_1_ECX, 30);
+    static int known = -1;
+    return cpu_has(&known, CPU_WORD_1_ECX, 30);
 }
 
 int arch_has_rdseed(void) {
-    struct cpu_info ci;
-    cpu_info_get(&ci);
-    return cpu_has_feature(&ci, CPU_WORD_7_0_EBX, 18);
+    static int known = -1;
+    return cpu_has(&known, CPU_WORD_7_0_EBX, 18);
 }
 
 uint64_t arch_rdtsc(void) {

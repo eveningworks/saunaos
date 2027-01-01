@@ -61,7 +61,9 @@ it is saved.
   `guard_test`, `malloc_test`, `imgshare_test` --
   two instances of a program share its code through the image cache,
   judged per file and by the second instance's SHARED vs private
-  bytes -- and more) as one
+  bytes -- `aslr_test` -- each run's stack, heap, mappings and libraries
+  are elsewhere, or all the same when the kernel was booted with
+  `norandmaps`, which is its control -- and more) as one
   pass/fail table, asserting BOTH an
   exit code and required output. In `preflight.sh`, as three shards
   (`--shard I/3 --plan FILE`, slots 2 to 4) on guests of their own,

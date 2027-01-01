@@ -347,7 +347,7 @@ int elf_run_from_fs(const char *path, const char *args) {
             vga_write("run: out of physical memory for the stack\n");
             return -1;
         }
-        if (!vmm_map_user_page_flags(as, UADDR_STACK_VADDR - (uint64_t)pg * 4096, frame, 1,
+        if (!vmm_map_user_page_flags(as, UADDR_STACK_HIGHEST - (uint64_t)pg * 4096, frame, 1,
                                      dyn.exec_stack)) {
             vga_write("run: failed to map a stack page\n");
             return -1;
@@ -371,7 +371,7 @@ int elf_run_from_fs(const char *path, const char *args) {
     char *vec = kmalloc(vec_cap);
     size_t vec_len = 0;
     int built = vec && elf_argv_from_string(path, args, vec, vec_cap, &vec_len) &&
-                elf_build_argv_on_stack(stack_frames, UADDR_STACK_INIT_PAGES, UADDR_STACK_VADDR,
+                elf_build_argv_on_stack(stack_frames, UADDR_STACK_INIT_PAGES, UADDR_STACK_HIGHEST,
                                         path, vec, vec_len, 0, 0, 0, &argc, &argv, &user_rsp);
     if (vec) kfree(vec);
     if (!built) {

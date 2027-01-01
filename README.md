@@ -68,7 +68,7 @@ reasoning behind each design decision written down — including the ones
 that turned out wrong. It boots on real hardware and under QEMU.
 
 - **The machine, by hand** — Multiboot2 and the long-mode switch, per-process
-  page tables, NX/W^X, SMEP/SMAP, kernel ASLR, ACPI, and a **tickless**
+  page tables, NX/W^X, SMEP/SMAP, ASLR for the kernel and for programs, ACPI, and a **tickless**
   one-shot timer.
 - **Real processes, on every core** — an ELF64 loader, a preemptive
   scheduler with a run queue per processor core, `init` as pid 1

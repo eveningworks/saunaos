@@ -46,7 +46,7 @@ static void fill_one(struct query_procmap *q, int pid, struct sched_mm *mm,
     if (which == 0) {
         q->kind  = QUERY_PROCMAP_IMAGE;
         q->base  = IMAGE_BASE;
-        q->bytes = mm->heap_base - IMAGE_BASE;
+        q->bytes = mm->image_end - IMAGE_BASE;
     } else if (which == 1) {
         q->kind  = QUERY_PROCMAP_HEAP;
         q->base  = mm->heap_base;
@@ -54,7 +54,7 @@ static void fill_one(struct query_procmap *q, int pid, struct sched_mm *mm,
     } else if (which == 2) {
         q->kind  = QUERY_PROCMAP_STACK;
         q->base  = mm->stack_bottom;
-        q->bytes = UADDR_STACK_VADDR + 4096 - mm->stack_bottom;
+        q->bytes = uaddr_stack_end(mm->stack_vaddr) - mm->stack_bottom;
     } else {
         int seen = 3;
         for (int i = 0; mm->regions && i < mm->region_cap; i++) {

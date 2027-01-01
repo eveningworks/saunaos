@@ -2238,6 +2238,11 @@ $(BUILD)/userland/tests/hash_test.elf: $(BUILD)/userland/tests/hash_test.o $(USE
 $(BUILD)/userland/tests/imgshare_test.elf: $(BUILD)/userland/tests/imgshare_test.o $(USERLAND_RT) userland/libs/rt/link-dyn.ld $(TOOLKIT_A) $(LIBC_NONSHARED) $(LIBC_SO) $(LDSO)
 	$(DYN_LINK) -o $@ $(BUILD)/userland/libs/rt/crt0.o $< $(BUILD)/userland/libs/rt/sys.o $(BUILD)/userland/libs/rt/stack_chk.o $(BUILD)/userland/libs/rt/sigtramp.o $(BUILD)/userland/libs/rt/tls.o $(TOOLKIT_A) $(LIBC_NONSHARED) $(LIBC_SO)
 
+# /tests/aslr_test is DYNAMIC so a library's address is one of the things
+# it can see move.
+$(BUILD)/userland/tests/aslr_test.elf: $(BUILD)/userland/tests/aslr_test.o $(USERLAND_RT) userland/libs/rt/link-dyn.ld $(TOOLKIT_A) $(LIBC_NONSHARED) $(LIBC_SO) $(LDSO)
+	$(DYN_LINK) -o $@ $(BUILD)/userland/libs/rt/crt0.o $< $(BUILD)/userland/libs/rt/sys.o $(BUILD)/userland/libs/rt/stack_chk.o $(BUILD)/userland/libs/rt/sigtramp.o $(BUILD)/userland/libs/rt/tls.o $(TOOLKIT_A) $(LIBC_NONSHARED) $(LIBC_SO)
+
 # /tests/nsmonkey is DYNAMIC for hash_test's reason the other way round:
 # its http/https fetcher speaks through /lib/libhttp.so, which a static
 # link cannot reach.

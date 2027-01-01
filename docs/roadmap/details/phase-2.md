@@ -24,16 +24,24 @@ Ordering note: this and `fork()`/`exec()`-style process model's COW are the same
 does either should look at the other first -- doing `fork()`/`exec()`-style process model's COW as
 a `fork()`-specific special case would mean writing it twice.
 
-### Ring-3 ASLR: randomise the user stack, the mmap base and `ld-toy.so`'s base -- KASLR exists; ring 3 is laid out alike every run
+### Ring-3 ASLR for `/lib/ld-toy.so`: the kernel applies its relocations, so the loader moves without relocating itself
 
-Put on the roadmap 2026-10-06 (not scheduled). Nothing in `kernel/proc`, `kernel/mm` or
-`userland/libs/ldso` draws on `krandom`, so a program's stack, its mappings
-and the loader sit at the same addresses on every run. Linux randomises
-all three by default (`randomize_va_space=2`) and the executable too
-when it is PIE. The cheap half is the stack top and the mmap base, at
-page granularity, with a `norandmaps`-style switch for debugging; a PIE
-main program is a later step, since `cc-design.md` emits `ET_EXEC` at a
-fixed base.
+The loader is a fixed-base `ET_EXEC` on purpose: one that relocates itself
+runs with wrong globals until it is done. So link it `-pie` and let the
+KERNEL add the bias to its `R_X86_64_RELATIVE` entries before entering it,
+as `reloc.c` does for the kernel's own image. Two things it touches: the
+image cache keys a shared page by (path, segment, ADDRESS), so the key
+becomes the offset or every process gets a private copy of the loader's
+text; and `tools/gdb/saunaos.py` adds its symbols at a fixed address.
+
+### Position-independent programs (PIE), so a program's own code moves each run -- the build, `elf.c` and the SDK's compiler
+
+What closes the last fixed code. `elf.c` takes `ET_EXEC` at
+`ELF_IMAGE_BASE`; `link.ld`/`link-dyn.ld` fix it there, and
+`cc-design.md`'s compiler emits the same. Objects are built `-fpie`
+already. A program then carries relative relocations, applied by the
+loader for a dynamic one and by the kernel or crt0 for a static one, and
+the image cache has the question above.
 
 ### Swap / paging to disk
 
@@ -114,7 +122,7 @@ measuring it.** Either can be done at any point, including first.
 
 - [ ] Accounting: resident vs. mapped, visible in Task Manager. Falls out of the same structure -- "mapped" is the region list, "resident" is the page tables, and having both is what makes the difference observable at all
 
-- [ ] Lazy zero-filling: one shared zero page mapped read-only until first write. A small optimisation ON the anonymous path, so it wants the anonymous path to exist first. **Measured 2026-11-30, and the finding decides the shape**: ring-3 `calloc()` always `memset`s (`userland/libs/libc/malloc.c`), so every page a zeroed allocation covers is WRITTEN and takes a frame -- a zero page alone saves next to nothing; it pays only beside a `calloc()` that skips the memset on never-touched memory (glibc's mmapped-chunk rule), and that needs `heap_core.c` to know which blocks are fresh. The upper bound, from a throwaway count of private frames that are entirely zero (KVM, 2 GiB, `meminfo --audit` walk, threads counted once): an idle desktop held ~820 of ~3,490 (23%, ~3.2 MiB); with Notepad, Files, Task Manager, Terminal, Settings, Paint and the Web Browser open, ~2,860 of ~9,430 (30%, ~11 MiB). **Two processes are 76% of it**: Task Manager (1,778 of its 1,975 pages, 6.9 MiB -- `g_proc`/`g_prev`/`g_info` and `tm_procs.c`'s rows were `calloc`'d to `sys_proc_max()`, which grows with RAM, and the memset touched all of it) and `remoted` with no session (395 of 433, not traced). Read-only zero mappings: 0. So the cheaper win is in those two programs; the kernel half is worth it only for programs whose sparse zeroed memory is READ. Task Manager's tables now grow to what is running (2026-11-30): its own memory 16,448 K -> 9,380 K
+- [ ] `calloc()` skips the memset on memory fresh from the kernel, so a page nobody touches takes no frame -- glibc's rule. **It replaces "one shared zero page mapped read-only until first write"** (2027-01-01), which the measurement of 2026-11-30 had made moot: ring-3 `calloc()` always `memset`s (`userland/libs/libc/malloc.c`), so every page a zeroed allocation covers is WRITTEN and takes a frame. Skipping the memset needs `heap_core.c` to know which blocks are fresh -- a region just mmapped, or the break just moved -- and no kernel change, since a fresh page arrives zeroed. A zero page would then only help a program that READS memory it never wrote. The upper bound, from a throwaway count of private frames that are entirely zero (KVM, 2 GiB, `meminfo --audit` walk, threads counted once): an idle desktop held ~820 of ~3,490 (23%, ~3.2 MiB); with Notepad, Files, Task Manager, Terminal, Settings, Paint and the Web Browser open, ~2,860 of ~9,430 (30%, ~11 MiB). **Two processes are 76% of it**: Task Manager (1,778 of its 1,975 pages, 6.9 MiB -- `g_proc`/`g_prev`/`g_info` and `tm_procs.c`'s rows were `calloc`'d to `sys_proc_max()`, which grows with RAM, and the memset touched all of it) and `remoted` with no session (395 of 433, not traced). Read-only zero mappings: 0. Task Manager's tables now grow to what is running (2026-11-30): its own memory 16,448 K -> 9,380 K
 
 - [ ] **Note the hazard before starting:** a fault can happen inside a syscall, and this filesystem is NOT re-entrant (`vfs.c` holds a preemption guard, and `fs_read()` refuses a nested whole-file read). Reading a page from disk on the fault path is therefore a re-entrancy question, not just an I/O one
 

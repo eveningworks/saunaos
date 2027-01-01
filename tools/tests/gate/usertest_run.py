@@ -707,6 +707,9 @@ TESTS = [
     # and its rodata counts as SHARED. Spawned: dynamic, and it reads
     # its children's pipes.
     ("imgshare_test", None, None, None),
+    # ...each run has its own stack, heap, mapping and library addresses.
+    # SPAWNED: it starts itself eight times and compares.
+    ("aslr_test", None, None, None),
     ("fsgen_test", 0, None, None),
     # lseek/fstat/O_APPEND. Its pattern is POSITION-DERIVED, so a seek
     # landing at the wrong offset reads the wrong letter -- a file of

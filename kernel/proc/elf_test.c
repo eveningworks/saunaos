@@ -263,11 +263,11 @@ KTEST("elf", "a segment claiming the stack or its guard is refused") {
     // there is no fixed heap address for a segment to collide with. The
     // guard below the stack is the first fixed thing above an image.
     make_valid();
-    ph(0)->p_vaddr = UADDR_GUARD_BASE;
+    ph(0)->p_vaddr = uaddr_guard_base(UADDR_STACK_LOWEST);   // the lowest one drawn
     KTEST_ASSERT_EQ(try_load(0), 0);
 
     make_valid();
-    ph(0)->p_vaddr = UADDR_STACK_VADDR;
+    ph(0)->p_vaddr = UADDR_STACK_HIGHEST;
     KTEST_ASSERT_EQ(try_load(0), 0);
 }
 
@@ -351,7 +351,7 @@ KTEST("elf", "a dynamic executable (PT_INTERP) is refused, not ignored") {
 
 KTEST("elf", "an entry point outside the image is refused") {
     make_valid();
-    eh()->e_entry = UADDR_STACK_VADDR; // would execute the stack
+    eh()->e_entry = UADDR_STACK_HIGHEST; // would execute the stack
     KTEST_ASSERT_EQ(try_load(0), 0);
 }
 

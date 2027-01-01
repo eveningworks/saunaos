@@ -159,11 +159,12 @@ static struct mmap_region *overlap_of(struct sched_mm *mm, uint64_t base,
     return 0;
 }
 
-// First-fit over the arena. Starts at the arena base and hops over
+// First-fit over the arena, from THIS process's base in it. Hops over
 // whichever region it collides with; the list is unsorted, so each hop
 // restarts the scan -- bounded by the region count, not by the arena.
 static uint64_t arena_pick(struct sched_mm *mm, uint64_t npages) {
-    uint64_t addr = UADDR_MMAP_BASE;
+    uint64_t addr = mm->mmap_base;
+    if (addr < UADDR_MMAP_BASE) addr = UADDR_MMAP_BASE;   // one no image was loaded into: a KTEST's
     for (int hops = 0; hops <= mm->region_cap; hops++) {
         if (addr + npages * 4096ULL > UADDR_MMAP_LIMIT) return 0;
         struct mmap_region *hit = overlap_of(mm, addr, npages);
@@ -921,7 +922,7 @@ void mmap_drop_exec_stack(struct sched_mm *mm, uint64_t pml4) {
     if (!mm || !mm->exec_stack) return;
     mm_lock(mm);
     mm->exec_stack = 0;     // first: a page grow_stack() adds from here is NX
-    for (uint64_t p = mm->stack_bottom; p <= UADDR_STACK_VADDR; p += 4096)
+    for (uint64_t p = mm->stack_bottom; p <= mm->stack_vaddr; p += 4096)
         vmm_protect_user_page(pml4, p, 1, 0);
     const uint8_t rwx = SYS_PROT_READ | SYS_PROT_WRITE | SYS_PROT_EXEC;
     for (int i = 0; i < mm->region_cap; i++) {
@@ -976,7 +977,7 @@ int mmap_inherits_at(void *mm, uint64_t va) {
     // image-cache frames (kernel/mm/imgcache.c), immutable and never
     // freed, so the child may map them exactly as the parent does.
     struct sched_mm *m = (struct sched_mm *)mm;
-    if (va >= UADDR_IMAGE_BASE && va < m->heap_base) return 1;
+    if (va >= UADDR_IMAGE_BASE && va < m->image_end) return 1;
     struct mmap_region *r = region_of(m, va);
     return r && (r->kind == MMAP_KIND_SHM || r->kind == MMAP_KIND_FILE);
 }

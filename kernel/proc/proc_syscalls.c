@@ -54,12 +54,16 @@ static uint64_t g_heap_pml4 = 0;
 static struct sched_mm g_legacy_mm;
 
 void syscall_reset_mm(uint64_t pml4_phys, uint64_t image_end, int exec_stack) {
-    uint64_t heap_base = image_end > UADDR_HEAP_MIN_BASE
-                              ? image_end : UADDR_HEAP_MIN_BASE;
+    struct uaddr_layout lay;
+    uaddr_layout_from(&lay, 0, 0, 0);   // elf_run.c maps its stack at the fixed top
+    uint64_t heap_base = uaddr_heap_base(&lay, image_end);
     g_heap_pml4 = pml4_phys;
+    g_legacy_mm.image_end    = image_end;
+    g_legacy_mm.stack_vaddr  = lay.stack_vaddr;
+    g_legacy_mm.mmap_base    = lay.mmap_base;
     g_legacy_mm.heap_base    = heap_base;
     g_legacy_mm.brk          = heap_base;
-    g_legacy_mm.stack_bottom = UADDR_STACK_INIT_BOTTOM;
+    g_legacy_mm.stack_bottom = uaddr_stack_init_bottom(lay.stack_vaddr);
     g_legacy_mm.exec_stack   = (uint8_t)exec_stack;
     g_legacy_mm.data_cur     = SYS_RLIM_INFINITY;
     g_legacy_mm.data_max     = SYS_RLIM_INFINITY;
@@ -270,7 +274,7 @@ int sys_sbrk(struct syscall_ctx *c) {
         // without touching the value, exactly as POSIX sbrk() does.
         klog_write(KLOG_ERR "syscall: sbrk() rejected -- no heap armed for this process\n");
         c->regs[14] = (uint64_t)-1;
-    } else if (inc > UADDR_HEAP_LIMIT - hp->brk) {
+    } else if (inc > uaddr_heap_limit(hp->stack_vaddr) - hp->brk) {
         // The heap grows UP toward the stack's guard region, and
         // nothing else stops it: before this check, sbrk() past the
         // ~1 MiB gap happily mapped pages straight over the live
@@ -292,7 +296,7 @@ int sys_sbrk(struct syscall_ctx *c) {
         // uheap_fault() below. Two consequences a caller must know.
         //
         // sbrk() can no longer report OUT OF MEMORY -- it only refuses
-        // a request that runs past UADDR_HEAP_LIMIT. The machine
+        // a request that runs past uaddr_heap_limit(). The machine
         // running out is discovered at the page that cannot be given,
         // which kills the process. That is OVERCOMMIT, and it is the
         // only reason a ~2 GiB heap is affordable at all: mapping what
@@ -394,7 +398,7 @@ static int uheap_fault(uint64_t pml4_phys, uint64_t vaddr) {
     uint64_t page = vaddr & ~0xFFFULL;
 
     // --- the stack, growing DOWN ---------------------------------------
-    if (uaddr_is_stack_range(vaddr)) {
+    if (uaddr_is_stack_range(hp->stack_vaddr, vaddr)) {
         // Already mapped, or above the bottom: not ours to answer. The
         // access faulted for some other reason (a write to a read-only
         // page, say), and reporting it is the classifier's job.
