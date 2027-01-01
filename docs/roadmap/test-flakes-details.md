@@ -26,11 +26,13 @@ Ubuntu 24.04, no KVM, measured 2026-10-23; none has been red on the dev box, so 
 - `sleep_test`'s deadline checks, 7 in 23 runs: no `/dev/cpu_dma_latency` there, so the host's idle states cannot be held off.
 - KTESTs `a transmit ring that never drains is given up on, interrupts off` and `a ring-3 process blocks in SYS_WAIT_EVENT and is woken`, 2 full runs in 7.
 
-### THE `tty` KTEST "dash runs a background job, foregrounds it, and survives Ctrl-C" FAILED TWICE WITH EXIT CODE 8
+### THE `tty` KTEST "dash runs a background job, foregrounds it, and survives Ctrl-C" FAILED THREE TIMES, ONCE WITH TYPED KEYS SWAPPED
 
 Code 8 is `jobs` not listing `[1]` after `spin_test 900000 &` gave the prompt back (`userland/tests/dashjobs_test.c`). 2026-12-07 at b43bd8b1, in a preflight, with nothing else red. 2026-12-31 at 7c6ba9d1 under `PROFILE=debug`, 1 run in 57 with three guests at once, in a 256 MiB guest where seven other tests failed for want of memory or time; 9 of 9 debug runs with 1 GiB passed. Cause NOT established. Since 2026-12-31 a failure puts all the terminal said in the report (`ktest_note_file()`), which tells an ended job from a reply not read, and its waits are 30 s, not 5: 0 of 48 runs failed with the old waits in six guests on a loaded host, so the 5 s are not shown to be it. The same day the test's Ctrl-C was found to go to the shell's own line, not to the job, which ran on after the test; it waits for the job in front now.
 
 **Corrected 2026-12-31 from the saved logs**: two of the "stalls" written here before (2026-11-19, 11-22) were finished runs on a DAMAGED VOLUME, as was one on 2026-11-27: the same nine tests failed in each, and they belong to "A KILLED, HUNG BOOT LEFT `disk.img`..." in `docs/roadmap/bugs-details.md`. One stall is left, 2026-11-24 at 2891ff8f+: no verdict in 120 s, this test's name the last line, not seen since. Not the `dash` left spinning after a full `ktest`: that was libc's `kill()`, fixed 2026-12-16.
+
+**2027-01-01 at 1a39537b4, in a preflight, exit code 10, and the terminal's text is a lead**: the test typed `fg` after `jobs`, and dash read `g`, answered `/bin/dash: 3: g: not found`, and drew `f` at its NEXT prompt. So the first key came out behind the two after it: the OS's fault if so, not the test's. **Suspect, read from the code and NOT reproduced**: `tty_ldisc_input()` looks at ICANON and then puts the byte in `canon[]`, `tty_set_termios()` empties `canon[]` into the queue as it leaves ICANON, and neither holds a lock of the tty's against the other -- a byte put there just after is released only at the next switch. To show it: hold that gap open between the look and the store, as `mount_gone_test.c`'s race was shown (1a39537b4). Code 8 would be the same fault in `jobs`.
 
 ### `remote_test.py`: A TELNET SESSION SOMETIMES SAYS NOTHING, 3 RUNS IN 16
 
