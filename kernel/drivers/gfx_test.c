@@ -15,6 +15,10 @@
 // code. That is the same reason the GUI's own layout is font-derived.
 #include "gfx.h"
 #include "ktest.h"
+#include "clocksource.h"
+#include "kthread.h"
+#include "scheduler.h"
+#include "timer.h"
 
 // --- text measurement / clipping -------------------------------------
 //
@@ -187,4 +191,52 @@ KTEST("gfx", "scroll_up of the whole height clears rather than shifting") {
     gfx_scroll_up(h, fill);
     KTEST_ASSERT_EQ(gfx_get_pixel(0, 0), fill);
     KTEST_ASSERT_EQ(gfx_get_pixel(0, h - 1), fill);
+}
+
+// --- a pixel drawn while the screen is being copied --------------------
+
+static volatile int g_copying, g_drawn, g_draw_stop, g_draw_stopped;
+
+// One pixel in the TOP row, which the copy has left behind by the time a
+// thread can preempt it. It SLEEPS between looks (kthread.h).
+static void draw_during_copy(void *arg) {
+    while (!g_draw_stop) {
+        if (g_copying && !g_drawn) {
+            gfx_put_pixel(5, 0, gfx_rgb(250, 5, 120));
+            g_drawn = 1;
+        }
+        scheduler_block_kernel_until(arg, SCHED_WAIT_EVENT, clocksource_now_ns() + 200000);
+    }
+    g_draw_stopped = 1;
+}
+
+KTEST("gfx", "a pixel drawn while a present copies is shown by the next one") {
+    if (!gfx_double_buffered()) KTEST_SKIP("no back buffer to copy from");
+    int w = gfx_width(), h = gfx_height();
+    uint32_t dark = gfx_rgb(0, 0, 0), lit = gfx_rgb(250, 5, 120);
+    g_copying = g_drawn = g_draw_stop = g_draw_stopped = 0;
+    KTEST_ASSERT(kthread_start("ktest-draw", draw_during_copy, (void *)&g_draw_stop) > 0);
+
+    int hits = 0, lost = 0;
+    uint64_t start = coarse_ticks();
+    while (hits < 20 && coarse_ticks() - start < KTEST_HANG_TICKS) {
+        gfx_put_pixel(5, 0, dark);
+        gfx_put_pixel(0, 0, dark);
+        gfx_put_pixel(w - 1, h - 1, dark);   // so the copy is the whole screen
+        g_drawn = 0;
+        g_copying = 1;
+        gfx_present();
+        g_copying = 0;
+        if (!g_drawn) continue;
+        hits++;
+        gfx_present();
+        gfx_set_double_buffered(0);          // reads are the screen's own now
+        if (gfx_get_pixel(5, 0) != lit) lost++;
+        gfx_set_double_buffered(1);
+    }
+    g_draw_stop = 1;
+    while (!g_draw_stopped && coarse_ticks() - start < 2 * KTEST_HANG_TICKS) { }
+    KTEST_ASSERT(g_draw_stopped);
+    KTEST_ASSERT(hits > 0);
+    KTEST_ASSERT_EQ(lost, 0);
 }

@@ -1,4 +1,5 @@
 #include "gfx.h"
+#include "irqflags.h"
 #include "geom.h"
 #include "display.h"
 #include "heap.h"
@@ -216,6 +217,7 @@ const char *gfx_font_size_name(enum font_size size) {
 static uint32_t *back_buffer;
 static uint32_t back_buffer_pixels;   // capacity, in pixels
 static int double_buffered = 0;
+static unsigned g_surface_gen;   // moves with fb, pitch, the size and back_buffer
 
 // --- dirty-rectangle tracking ---
 // A single bounding box (not a real dirty-rect list -- see gfx_present()'s
@@ -230,14 +232,31 @@ static int dirty_x0, dirty_y0, dirty_x1, dirty_y1;
 
 static inline void dirty_mark(int x, int y) {
     if (dirty_x1 <= dirty_x0) { // was empty
-        dirty_x0 = x; dirty_x1 = x + 1;
         dirty_y0 = y; dirty_y1 = y + 1;
+        dirty_x0 = x;
+        __asm__ volatile ("" : : : "memory");   // x1 LAST: until then the box reads as empty
+        dirty_x1 = x + 1;
         return;
     }
     if (x < dirty_x0) dirty_x0 = x;
     if (x + 1 > dirty_x1) dirty_x1 = x + 1;
     if (y < dirty_y0) dirty_y0 = y;
     if (y + 1 > dirty_y1) dirty_y1 = y + 1;
+}
+
+// The box, emptied in the same step: 0 when there was nothing in it. TAKEN
+// BEFORE THE COPY, never cleared after it -- a present can be preempted half
+// way, and what is drawn then must be in the next box. It works from its own
+// copy too: a box that grew under it ran the last row past the screen's end.
+static int dirty_take(int *x0, int *y0, int *x1, int *y1) {
+    uint64_t irq = irq_save();
+    int any = dirty_x1 > dirty_x0;
+    if (any) {   // an empty one may be a mark half made: left alone
+        *x0 = dirty_x0; *y0 = dirty_y0; *x1 = dirty_x1; *y1 = dirty_y1;
+        dirty_x0 = dirty_y0 = dirty_x1 = dirty_y1 = 0;
+    }
+    irq_restore(irq);
+    return any;
 }
 
 // Marks a whole rectangle dirty directly, for the rare code path that
@@ -304,11 +323,11 @@ void gfx_flush(void) {
     // in between would erase the evidence -- which is exactly what left
     // the whole boot log in RAM with one stray glyph on screen.
     if (double_buffered) return;
-    if (dirty_x1 <= dirty_x0) return;   // nothing drawn since last time
+    int x0, y0, x1, y1;
+    if (!dirty_take(&x0, &y0, &x1, &y1)) return;   // nothing drawn since last time
     // A no-op on a scanned framebuffer: display_flush() checks the
     // capability itself, so this file never asks which card it's on.
-    display_flush(dirty_x0, dirty_y0, dirty_x1 - dirty_x0, dirty_y1 - dirty_y0);
-    dirty_x0 = dirty_y0 = dirty_x1 = dirty_y1 = 0;
+    display_flush(x0, y0, x1 - x0, y1 - y0);
 }
 
 // Heap-allocated rather than another 8MB static: this is debug-only and
@@ -378,11 +397,15 @@ int gfx_init(void) {
     // Through paging, never surf.addr itself: a card's memory can sit above
     // 4 GiB, unmapped, and this runs before the IDT -- a fault here resets
     // the machine with nothing shown.
-    fb = (uint8_t *)(uintptr_t)paging_map_framebuffer(surf.addr, (uint64_t)surf.pitch * surf.height);
-    if (!fb) {
+    uint8_t *mapped = (uint8_t *)(uintptr_t)paging_map_framebuffer(surf.addr, (uint64_t)surf.pitch * surf.height);
+    if (!mapped) {
         klog_printf(KLOG_ERR "gfx: the framebuffer at %#lx could not be mapped -- no display\n", surf.addr);
         return 0;
     }
+    // IN ONE STEP, for a present this may have preempted (gfx_present()).
+    uint64_t irq = irq_save();
+    g_surface_gen++;
+    fb = mapped;
     fb_phys = surf.addr;
     pitch = surf.pitch;
     width = (int)surf.width;
@@ -393,6 +416,7 @@ int gfx_init(void) {
     blue_pos = 0; blue_size = 8;
     double_buffered = 0;
     dirty_x0 = dirty_y0 = dirty_x1 = dirty_y1 = 0;
+    irq_restore(irq);
 
     // The back buffer, sized to this mode. gfx_remode() calls back in
     // here after a mode change and keeps a buffer that is still big
@@ -582,11 +606,18 @@ int gfx_load_frame(uint64_t addr, uint32_t src_pitch, uint32_t w, uint32_t h,
 
 void gfx_present(void) {
     if (!double_buffered) return;
-    if (dirty_x1 <= dirty_x0) return; // nothing touched since the last present
+    int x0, y0, x1, y1;
+    if (!dirty_take(&x0, &y0, &x1, &y1)) return; // nothing touched since the last present
     int bytes = bpp / 8;
-    for (int y = dirty_y0; y < dirty_y1; y++) {
-        const uint32_t *src = back_buffer + (uint32_t)y * (uint32_t)width + dirty_x0;
-        uint8_t *dst = fb + (uint32_t)y * pitch + (uint32_t)dirty_x0 * bytes;
+    unsigned gen = g_surface_gen;
+    for (int y = y0; y < y1; y++) {
+        // A ROW AT A TIME, interrupts off: a mode change that preempts the
+        // copy leaves it with a box of the old size, and the new screen's
+        // first present is the whole of it.
+        uint64_t irq = irq_save();
+        if (gen != g_surface_gen) { irq_restore(irq); return; }
+        const uint32_t *src = back_buffer + (uint32_t)y * (uint32_t)width + x0;
+        uint8_t *dst = fb + (uint32_t)y * pitch + (uint32_t)x0 * bytes;
         if (bytes == 4) {
             // One 32-bit store per pixel, not three 8-bit ones. This is
             // not micro-optimisation: the framebuffer is uncached MMIO
@@ -600,9 +631,9 @@ void gfx_present(void) {
             // Safe as an aligned 32-bit access because a 32bpp surface
             // has 4-byte pixels and `pitch` is a whole number of them.
             uint32_t *d32 = (uint32_t *)dst;
-            for (int x = dirty_x0; x < dirty_x1; x++) *d32++ = *src++;
+            for (int x = x0; x < x1; x++) *d32++ = *src++;
         } else {
-            for (int x = dirty_x0; x < dirty_x1; x++) {
+            for (int x = x0; x < x1; x++) {
                 uint32_t c = *src++;
                 dst[0] = (uint8_t)(c & 0xFF);
                 dst[1] = (uint8_t)((c >> 8) & 0xFF);
@@ -610,13 +641,13 @@ void gfx_present(void) {
                 dst += bytes;
             }
         }
+        irq_restore(irq);
     }
-    // Publish before clearing the box -- on a driver-owned mode the
-    // adapter shows nothing until told. Called directly rather than
+    // Publish -- on a driver-owned mode the adapter shows nothing until
+    // told. Called directly rather than
     // through gfx_flush(), which deliberately does nothing while double
     // buffering is on (see its comment).
-    display_flush(dirty_x0, dirty_y0, dirty_x1 - dirty_x0, dirty_y1 - dirty_y0);
-    dirty_x0 = dirty_x1 = dirty_y0 = dirty_y1 = 0;
+    display_flush(x0, y0, x1 - x0, y1 - y0);
 }
 
 void gfx_front_fill_rect(int x, int y, int w, int h, uint32_t color) {

@@ -259,10 +259,12 @@ static void set_termios(struct tty *t, const struct tty_termios *tio, uint8_t vm
     // with TCSADRAIN for exactly this reason.
     if ((t->tio.lflag & TTY_ICANON) && !(tio->lflag & TTY_ICANON))
         tty_ldisc_release_line(t);
-    uint16_t of = tio->have_oflag == TTY_HAVE_OFLAG ? tio->oflag : t->tio.oflag;
-    t->tio = *tio;
-    t->tio.oflag = of;
-    t->tio.have_oflag = TTY_HAVE_OFLAG;
+    // MADE WHOLE FIRST: output reads oflag without the lock, and a caller's
+    // struct that names none would turn `\n` into a bare one meanwhile.
+    struct tty_termios nt = *tio;
+    if (nt.have_oflag != TTY_HAVE_OFLAG) nt.oflag = t->tio.oflag;
+    nt.have_oflag = TTY_HAVE_OFLAG;
+    t->tio = nt;
     t->vmin = vmin;
     t->vtime = vtime;
     spin_unlock_irqrestore(&t->lock, f);
