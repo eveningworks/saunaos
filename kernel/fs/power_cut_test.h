@@ -47,6 +47,8 @@ int cut_replaces(const struct cut_rig *rig, const struct cut_move *m, int n);
 int cut_mkdir(const struct cut_rig *rig);
 int cut_frees(const struct cut_rig *rig);    // delete, truncate, overwrite
 int cut_burst(const struct cut_rig *rig);    // files written one after another, nothing synced between
+int cut_deletes(const struct cut_rig *rig);  // files and a folder deleted one after another, the same
+int cut_full(const struct cut_rig *rig);     // on a full volume, a file written into what a delete freed
 // A burst with each write in turn refused once: what was reported written is
 // there after the next sync, whole, and nothing shares its clusters.
 int refuse_burst(const struct cut_rig *rig);

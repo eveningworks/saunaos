@@ -45,7 +45,6 @@ it has exonerated one this session and convicted another.
 ## Reproducible
 
 - [ ] **`delay_test`'S DISK CHECK FAILS EVERY RUN ON THE X99** (2026-11-23, 6 of 6 at 97f76a90 and on per-core run queues) -- details in bugs-details.md
-- [ ] **DELETING A TREE OF SMALL FILES FROM A USB STICK TAKES ~4 TIMES AS LONG AS COPYING IT THERE** (2027-01-01, the ASUS: 47 ms a file on FAT32, 71 ms on TFS3) -- details in bugs-details.md
 - [ ] **SUSTAINED USB-STORAGE I/O STALLS THE WHOLE MACHINE UNDER QEMU (NOT ON THE ASUS).** -- details in bugs-details.md
 - [ ] **A USB3 HUB RESETS THE BARE-METAL ASUS, AND EVERY SOFTWARE EXPLANATION IS NOW ELIMINATED.** -- details in bugs-details.md
 - [ ] **w16: THE WINDOWS TUTORIAL'S PAGES 33-37 SHOW WRITE'S OPEN DIALOG WITH A DIMMED CAPTION; 3.11 SHOWS IT LIT** (since the review round after 215423d6, measured 2026-11-16 with `wb_walk.py`: ~10,000 pixels a page, every one the dialog's caption and frame) -- details in bugs-details.md

@@ -671,6 +671,51 @@ KTEST("fat32", "a burst of files cut at any write leaves each one whole, empty o
     KTEST_ASSERT_EQ(bad, 0);
 }
 
+KTEST("fat32", "a burst of deletes cut at any write leaves each file whole or gone") {
+    if (!fresh()) { KTEST_SKIP("could not allocate a 512 KiB test volume"); }
+    int bad = cut_deletes(&RIG);
+    restore();
+    KTEST_ASSERT_EQ(bad, 0);
+}
+
+KTEST("fat32", "on a full volume, a file in a deleted one's place is never mixed up with it") {
+    if (!fresh()) { KTEST_SKIP("could not allocate a 512 KiB test volume"); }
+    int bad = cut_full(&RIG);
+    restore();
+    KTEST_ASSERT_EQ(bad, 0);
+}
+
+// What a delete lets go of on a stick is freed at the settle; until then it
+// is free space to whoever asks, and to the file that needs the last of it.
+KTEST("fat32", "a file deleted on a stick is free space at once") {
+    static struct block_device stick;
+    stick = IMG_DEV;
+    stick.removable = 1;
+    if (!fresh()) { KTEST_SKIP("could not allocate a 512 KiB test volume"); }
+    F()->umount(ST, &IMG_DEV);
+    int up = F()->init(ST, &stick, 0) == 1;
+    uint64_t before = 0, after = 1, total = 0;
+    int ok = up && F()->disk_usage(ST, &before, &total) && cut_put(&RIG, "/a", 1) && F()->del(ST, "/a") &&
+             F()->disk_usage(ST, &after, &total);
+    // Full to the last cluster, then one file gone and another in its place.
+    char path[24];
+    int n = 0;
+    for (; ok && n < 2000; n++) {
+        k_snprintf(path, sizeof path, "/full%d", n);
+        if (!cut_put(&RIG, path, 1)) break;
+    }
+    if (ok) F()->del(ST, path);   // the one that did not fit
+    ok = ok && n > 2 && F()->sync(ST) && F()->del(ST, "/full1");
+    int took = ok && cut_put(&RIG, "/last", 5) && cut_state(&RIG, "/last", 5) == 1;
+    int whole = ok && cut_state(&RIG, "/full0", 1) == 1 && cut_state(&RIG, "/full2", 1) == 1;
+    F()->umount(ST, &stick);
+    restore();
+    KTEST_ASSERT(ok);
+    KTEST_ASSERT_EQ((int)after, (int)before);
+    KTEST_ASSERT(took);
+    KTEST_ASSERT(whole);
+}
+
 // A directory OUTGROWING ITS FIRST CLUSTER. At 512-byte clusters that
 // is 16 entries, and a long name costs four of them -- so twenty files
 // is several clusters' worth. A driver that never extends a directory

@@ -715,6 +715,51 @@ KTEST("blk-gone", "a stick pulled inside a burst loses its last files and nothin
     KTEST_ASSERT(clean);
 }
 
+// The burst's files deleted as `rm -r` deletes them: what it cost, and how
+// many are still on the stick when it is pulled right after the exit.
+static int delete_run(const struct fs_ops *fs, int *writes, int *flushes, int *left) {
+    char path[FS_PATH_MAX];
+    int up = yank_up_as(fs), ok = up;
+    if (up) fs_settle_thread_for_test(1);
+    for (int i = 0; ok && i < BURST; i++)
+        ok = fs_write(burst_name(path, sizeof path, point(), i), "some bytes", 0);
+    g_writes = g_flushes = 0;
+    for (int i = 0; ok && i < BURST; i++) ok = fs_delete_deferred(burst_name(path, sizeof path, point(), i));
+    fs_settle_exit(scheduler_current_tgid());
+    *writes = g_writes;
+    *flushes = g_flushes;
+    snap_take();   // pulled
+    if (up) yank_down();
+    *left = BURST;
+    struct fs_scratch sc;
+    if (!mount_scratch_begin(fs, &sc)) return 0;
+    if (fs->init(sc.st, &SNAP_DEV, 0) == 1) {
+        *left = 0;
+        for (int i = 0; i < BURST; i++) *left += fs->exists(sc.st, burst_name(path, sizeof path, "", i)) != 0;
+        if (fs->umount) fs->umount(sc.st, &SNAP_DEV);
+    }
+    mount_scratch_end(&sc);
+    klog_printf("ktest: %s, %d deletes: %d writes, %d flushes, %d left on the stick\n",
+                fs->name, BURST, *writes, *flushes, *left);
+    return ok;
+}
+
+KTEST("blk-gone", "a burst of deletes on a FAT32 stick settles once, all gone when the program exits") {
+    int writes, flushes, left;
+    KTEST_ASSERT(delete_run(&fat32_ops, &writes, &flushes, &left));
+    KTEST_ASSERT_EQ(left, 0);
+    KTEST_ASSERT(flushes <= BURST / 4);
+    KTEST_ASSERT(writes <= BURST);
+}
+
+KTEST("blk-gone", "a burst of deletes on a TFS3 stick settles once, all gone when the program exits") {
+    int writes, flushes, left;
+    KTEST_ASSERT(delete_run(&tfs3_ops, &writes, &flushes, &left));
+    KTEST_ASSERT_EQ(left, 0);
+    KTEST_ASSERT(flushes <= BURST / 2);
+    KTEST_ASSERT(writes <= BURST * 2);
+}
+
 // A MOVE TO A STICK is a copy and a delete elsewhere: the copy is on the
 // stick before the source goes, and the source stays when it cannot be.
 KTEST("blk-gone", "deleting a file elsewhere lands what this program wrote to a stick first") {

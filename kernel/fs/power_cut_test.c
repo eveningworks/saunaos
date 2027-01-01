@@ -243,6 +243,73 @@ int cut_burst(const struct cut_rig *rig) {
     return cut_everywhere(rig, &C, 0);
 }
 
+// A TREE DELETED WITH ONE SYNC AT ITS END: at any cut each name is gone or
+// its whole file, also once other files have taken what was freed. One is
+// written in the middle, which must not be given clusters whose name may
+// still be on the disk.
+static int deletes_setup(const struct cut_rig *rig, const struct cut_move *m) {
+    (void)m;
+    for (int i = 0; i < NBURST; i++) if (!cut_put(rig, BURST[i], 4 + i)) return 0;
+    return F()->mkdir(ST, "/gone") && cut_put(rig, "/gone/f", 1);
+}
+static int deletes_act(const struct cut_rig *rig, const struct cut_move *m) {
+    (void)m;
+    for (int i = 0; i < NBURST; i++) {
+        if (i == 3 && !cut_put(rig, "/mid", 2)) return 0;
+        if (!F()->del(ST, BURST[i])) return 0;
+    }
+    return F()->del(ST, "/gone/f") && F()->del(ST, "/gone");
+}
+static int deletes_whole(const struct cut_rig *rig, const struct cut_move *m, int over) {
+    (void)m;
+    static const char *const AFTER[] = { "/after", "/after2", "/after3" };
+    for (int i = 0; i < 3; i++) if (!cut_put(rig, AFTER[i], 20 + i)) return 0;
+    for (int i = 0; i < 3; i++) if (cut_state(rig, AFTER[i], 20 + i) != 1) return 0;
+    for (int i = 0; i < NBURST; i++) {
+        int is = cut_state(rig, BURST[i], 4 + i);
+        if (is < 0 || (is && over)) return 0;
+    }
+    if (F()->exists(ST, "/gone") && (over || cut_state(rig, "/gone/f", 1) < 0)) return 0;
+    int mid = cut_state(rig, "/mid", 2);
+    return mid == 1 || (!over && (mid == 0 || F()->size(ST, "/mid") == 0));
+}
+
+int cut_deletes(const struct cut_rig *rig) {
+    static const struct cut_case C = { "deletes", deletes_setup, deletes_act, deletes_whole };
+    return cut_everywhere(rig, &C, 0);
+}
+
+// A FULL VOLUME: the new file can only have the deleted one's clusters, so
+// it asks for them before any sync -- and the old name must be off the disk
+// by then. `/g` takes `/f`'s entry too: the folder needs no cluster.
+static int full_setup(const struct cut_rig *rig, const struct cut_move *m) {
+    (void)m;
+    static uint8_t zeros[4096];
+    uint64_t used = 0, total = 0, at = 0;
+    if (!cut_put(rig, "/f", 1) || !F()->touch(ST, "/hog")) return 0;
+    while (F()->disk_usage(ST, &used, &total) && used < total) {
+        uint32_t n = total - used < sizeof zeros ? (uint32_t)(total - used) : (uint32_t)sizeof zeros;
+        if (!F()->write_range(ST, "/hog", at, zeros, n)) return 0;
+        at += n;
+    }
+    return at && used == total;
+}
+static int full_act(const struct cut_rig *rig, const struct cut_move *m) {
+    (void)m;
+    return F()->del(ST, "/f") && cut_put(rig, "/g", 2);
+}
+static int full_whole(const struct cut_rig *rig, const struct cut_move *m, int over) {
+    (void)m;
+    int f = cut_state(rig, "/f", 1), g = cut_state(rig, "/g", 2);
+    if (over) return !f && g == 1;
+    return f >= 0 && (g >= 0 || F()->size(ST, "/g") == 0);
+}
+
+int cut_full(const struct cut_rig *rig) {
+    static const struct cut_case C = { "full", full_setup, full_act, full_whole };
+    return cut_everywhere(rig, &C, 0);
+}
+
 // The sector a refused write was for may hold the names of files already
 // reported done, and the FAT edits they need.
 int refuse_burst(const struct cut_rig *rig) {

@@ -159,7 +159,7 @@
 - [A LISTING STATS EVERY ENTRY IT RETURNS, ON THE SAME MOUNT](#a-listing-stats-every-entry-it-returns-on-the-same-mount)
 - [A PERSONAL FOLDER IS ASKED FOR BY NAME: `udir_path(UDIR_MUSIC)`, NEVER `"/home/user/Music"`](#a-personal-folder-is-asked-for-by-name-udir_pathudir_music-never-homeusermusic)
 - [A DISK FOUND AFTER BOOT REGISTERS WITH `blk_add_disk()`, NEVER `blk_register()`, AND ONE THAT GOES AWAY CALLS `blk_device_gone()` AND FREES NOTHING UNTIL `release()`](#a-disk-found-after-boot-registers-with-blk_add_disk-never-blk_register-and-one-that-goes-away-calls-blk_device_gone-and-frees-nothing-until-release)
-- [A REMOVABLE DISK GETS QUICK REMOVAL: A CALL BY PATH IS SETTLED BEFORE IT RETURNS, FILES WRITTEN THROUGH OPEN FILES ONCE A SECOND AND AT EXIT](#a-removable-disk-gets-quick-removal-a-call-by-path-is-settled-before-it-returns-files-written-through-open-files-once-a-second-and-at-exit)
+- [A REMOVABLE DISK GETS QUICK REMOVAL: A CALL BY PATH IS SETTLED BEFORE IT RETURNS, OPEN FILES AND DELETES ONCE A SECOND AND AT EXIT](#a-removable-disk-gets-quick-removal-a-call-by-path-is-settled-before-it-returns-open-files-and-deletes-once-a-second-and-at-exit)
   - A program that says "done" and goes on running, or whose exit status says it, settles first
   - A delete lands the deleter's own changes on OTHER removable disks first
   - A settle that fails is told once, to the process whose change it lost
@@ -2540,7 +2540,7 @@ gets a stale answer, never freed memory. Their WRITERS serialize (a
 recursive kmutex each; `mount_rescan_disk()` one rescan at a time). Docs: `docs/design/usb-storage-design.md`,
 "The removal model".
 
-## A REMOVABLE DISK GETS QUICK REMOVAL: A CALL BY PATH IS SETTLED BEFORE IT RETURNS, FILES WRITTEN THROUGH OPEN FILES ONCE A SECOND AND AT EXIT
+## A REMOVABLE DISK GETS QUICK REMOVAL: A CALL BY PATH IS SETTLED BEFORE IT RETURNS, OPEN FILES AND DELETES ONCE A SECOND AND AT EXIT
 
 A `block_device` with `removable` set (inherited by its partitions)
 gets `vfs.c`'s `settle()` after every mutating call by PATH: the
@@ -2550,7 +2550,8 @@ sync answers `FS_SYNC_FENCED` (its commit already ended in one). **A new
 mutating `fs_*` wraps its `FS_OP` in `settle()`** like the others, or
 it is the one call a pull can lose.
 
-The fd layer's calls (create at open, truncate at open, `write(2)`) go
+The fd layer's calls (create at open, truncate at open, `write(2)`) and a
+program's `unlink()` (`fs_delete_deferred()`: `rm -r` is one call a file) go
 through `kernel/include/kernel/fs_defer.h` instead, which marks the mount OWED
 (`settle_owed`). **What is owed is settled at most once a second**, by
 whichever comes first: a close, if the last settle is a second old (so a
@@ -2579,6 +2580,13 @@ What a stick refused stays held for the next try: `fat_flush()` and
 carries the names of every file closed in that second, and a rename writes
 the others' out first because its own undo drops the sector
 (`refuse_burst()` refuses each write in turn).
+
+**FAT32 frees a deleted file's clusters at the settle, after its name is off
+the stick** (`free_later()`, `frees_out()`): freed any sooner, a pull leaves
+the old name on clusters the next file was given. Until then they are still
+marked used, so **whatever needs free space or counts it calls `frees_out()`
+first** -- an allocation that found none, `disk_usage`, the check.
+`cut_deletes()` and `cut_full()` cut the power at every write of both.
 
 **A new fd-layer call that writes uses the `_deferred` form.** `tfs3_idle()`
 leaves a removable disk's deferral alone: a USB stick's command lock is a

@@ -106,11 +106,11 @@ The device table and the mount table become allocated and growing
 
 A block device says `removable`. For a mount on one, every backend call
 made by path that changed anything ends with the backend's `sync` and a
-device flush before it returns; what a program writes through open files
-is settled at most once a second, and always when the program exits --
+device flush before it returns; what a program writes through open files,
+or deletes, is settled at most once a second, and always when the program exits --
 so a stick pulled after a copy finished, or between two path calls, loses
-nothing either completed, and one pulled during a copy loses up to its
-last second (`docs/conventions/storage.md`). FAT32's dirty
+nothing either completed, and one pulled during a copy or a delete loses up
+to its last second (`docs/conventions/storage.md`). FAT32's dirty
 bit is set on mount and cleared on unmount, as Windows does, so a stick
 pulled while mounted is checked next time. Eject is unmount, then
 SCSI START STOP UNIT (stop, eject), then the port is told it may go.
@@ -212,6 +212,8 @@ Each stage is gated, committed and usable on its own.
   and after on the same stick): 150 files of 4 KiB 9.2 s -> 2.2 s on
   FAT32 and 13.7 s -> 9-10 s on TFS3; `/bin`, 184 files and 28 MB, 22 s ->
   13.5 s and 38 s -> 19-21 s, of which ~7 s is the stick's own speed.
+  Deletes the same way (2027-01-01): 100 files of 4 KiB 4.0 s -> 0.2 s on
+  FAT32 and 7.3 s -> 0.1 s on TFS3.
 - **exFAT doubles the round.** It is a second FAT-family backend to keep
   correct, and a corrupted stick is somebody's photos. The host checks
   against Linux's implementation are the mitigation, not a nicety.

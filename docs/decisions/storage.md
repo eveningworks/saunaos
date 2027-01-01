@@ -4672,7 +4672,11 @@ Eject loses files a finished copy reported). Kept: **when a copy says it
 is done, every file is on the stick** -- its exit settles, the File
 Manager asks before it says so, and a move's delete waits for its copy.
 Given up: a pull DURING a copy can lose the last second of files and not
-only the one being written. `[settled]` is the worker thread the text
+only the one being written. **A program's delete is settled the same way**,
+since the same day: on its own it cost 40 ms a file on FAT32 and 73 on TFS3,
+four times the copy. A pull within the second can bring a deleted file back,
+whole, which is what Linux and Windows give too; `rm` still ends with every
+file gone from the stick. `[settled]` is the worker thread the text
 below says did not exist; kernel threads came with the journal's commits.
 The rest of this entry is how it was before.
 

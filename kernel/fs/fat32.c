@@ -402,11 +402,43 @@ static int names_out(struct fat32_state *sbi) {
     return held_out(sbi) && ok;
 }
 
+static int chain_free(struct fat32_state *sbi, uint32_t start);
+
+// The clusters of every delete since the settle, freed: names_out() ONCE for
+// all of them, which is what makes a tree of small files one write per
+// directory sector rather than four per file.
+static int frees_out(struct fat32_state *sbi) {
+    if (!sbi->nlater) return 1;
+    if (!names_out(sbi)) return 0;   // kept: a name on the disk may still lead there
+    // OFF THE LIST FIRST: one that fails half way is lost space, where a
+    // second try could free a cluster the next file has been given.
+    int ok = 1;
+    while (sbi->nlater)
+        if (!chain_free(sbi, sbi->later[--sbi->nlater])) ok = 0;
+    return ok;
+}
+
+// `start`'s chain freed at the settle. 0 when it must be done now.
+static int free_later(struct fat32_state *sbi, uint32_t start) {
+    if (!sbi->v.dev->removable) return 0;
+    if (sbi->nlater == sbi->later_cap) {
+        int cap = sbi->later_cap ? sbi->later_cap * 2 : 32;
+        uint32_t *more = kmalloc((size_t)cap * sizeof *more);
+        if (!more) return 0;
+        if (sbi->nlater) k_memcpy(more, sbi->later, (size_t)sbi->nlater * sizeof *more);
+        kfree(sbi->later);
+        sbi->later = more;
+        sbi->later_cap = cap;
+    }
+    sbi->later[sbi->nlater++] = start;
+    return 1;
+}
+
 // The FAT cache written back and FSInfo refreshed, then the DEVICE
 // flushed. Without the flush a write-back cache holds the change until
 // something else evicts it, which is a durable-looking write that is not.
 static int fat_sync_durable(struct fat32_state *sbi) {
-    int ok = held_out(sbi);
+    int ok = held_out(sbi) && frees_out(sbi);
     if (!fat_flush(sbi)) ok = 0;
     fsinfo_store(sbi);
     if (!blkdev_flush(sbi->v.dev)) ok = 0;
@@ -463,7 +495,8 @@ static uint32_t cluster_alloc(struct fat32_state *sbi, uint32_t prev) {
         if (sbi->v.free_count != 0xFFFFFFFFu && sbi->v.free_count) sbi->v.free_count--;
         return c;
     }
-    return 0;
+    // Full, but for what was deleted since the settle.
+    return sbi->nlater && frees_out(sbi) ? cluster_alloc(sbi, prev) : 0;
 }
 
 static int cluster_zero(struct fat32_state *sbi, uint32_t clus) {
@@ -1878,7 +1911,7 @@ static int fat_init(void *st, const struct block_device *dev, uint64_t size_byte
 static int fat32_sync(void *st) {
     struct fat32_state *sbi = st;
     if (!sbi->v.mounted) return 1;
-    int ok = held_out(sbi);
+    int ok = held_out(sbi) && frees_out(sbi);
     if (!fat_flush(sbi)) ok = 0;
     fsinfo_store(sbi);
     return ok;
@@ -1891,6 +1924,7 @@ static void fat32_umount(void *st, const struct block_device *dev) {
     sbi->fatsec_lba = 0;
     sbi->fatsec_dirty = 0;
     sbi->held = 0;
+    sbi->nlater = 0;
     sbi->v.mounted = 0;
     fat_mem_free(sbi);
 }
@@ -2194,8 +2228,8 @@ static int fat32_del(void *st, const char *path) {
 
     // The entry goes first, then the data -- the shrink rule again.
     if (!ent_erase(sbi, &e.loc)) return 0;
-    if (!names_out(sbi)) return 0;
-    if (cluster_valid(sbi, e.cluster) && !chain_free(sbi, e.cluster)) return 0;
+    if (!cluster_valid(sbi, e.cluster) || free_later(sbi, e.cluster)) return fat_sync(sbi);
+    if (!names_out(sbi) || !chain_free(sbi, e.cluster)) return 0;
     return fat_sync(sbi);
 }
 
@@ -2392,6 +2426,7 @@ static int count_free(void *ctx, uint32_t clus, uint32_t val) {
 static int fat32_disk_usage(void *st, uint64_t *out_used, uint64_t *out_total) {
     struct fat32_state *sbi = st;
     if (!sbi->v.mounted) return 0;
+    frees_out(sbi);   // a delete just made is space already
     uint64_t cluster_bytes = (uint64_t)sbi->v.sectors_per_cluster * SECTOR;
     uint64_t total = (uint64_t)sbi->v.cluster_count * cluster_bytes;
 
@@ -2444,6 +2479,7 @@ static int check_entry(void *ctx, uint32_t c, uint32_t v) {
 static int fat32_check(void *st, int repair, struct fs_check_result *out, struct fs_check_live *live) {
     struct fat32_state *sbi = st;
     if (!sbi->v.mounted) return 0;
+    frees_out(sbi);   // or they count as lost
     if (out) k_memset(out, 0, sizeof *out);
     if (repair) {
         klog_write("fat32: repair is not implemented -- reporting only\n");
@@ -2494,7 +2530,10 @@ static void *fat32_state_alloc(void) {
 
 
 static void fat32_state_free(void *st) {
-    if (st) fat_mem_free(st);
+    if (st) {
+        fat_mem_free(st);
+        kfree(((struct fat32_state *)st)->later);
+    }
     kfree(st);
 }
 

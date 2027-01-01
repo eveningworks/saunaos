@@ -1,9 +1,9 @@
-// The calls the fd layer makes for a file it holds open for writing:
-// fs.h's, except that on a removable disk the change is SETTLED at most
+// The calls the fd layer makes for a file it holds open for writing, and a
+// program's unlink(): fs.h's, except that on a removable disk the change is SETTLED at most
 // once a second -- at a file's close (fs_settle_path()), by a later write,
 // at the writer's exit or by a thread -- rather than before each call
-// returns: vfs.c's owe(). For a call by path, which has no close to wait
-// for, use fs.h's.
+// returns: vfs.c's owe(). Any other call by path has no close to wait for:
+// use fs.h's.
 #ifndef FS_DEFER_H
 #define FS_DEFER_H
 
@@ -12,6 +12,7 @@
 int fs_touch_deferred(const char *path);
 int fs_set_mtime_deferred(const char *path, uint64_t epoch, uint32_t nsec);
 int fs_create_excl_deferred(const char *path);
+int fs_delete_deferred(const char *path);   // no close either: a tree of files is deleted one by one
 int fs_write_deferred(const char *path, const char *data, int append);
 int fs_write_range_deferred(const char *path, uint64_t offset, const void *buf, uint32_t len);
 

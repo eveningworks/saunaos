@@ -371,8 +371,8 @@ int sys_unlink(struct syscall_ctx *c) {
     } else if (!fs_exists(name)) {
         klog_write("syscall: unlink() rejected -- no such file\n");
         c->regs[14] = (uint64_t)(int64_t)-ENOENT;
-    } else if (!fs_delete(name)) {
-        // Exists and still refused, and fs_delete() does not say why:
+    } else if (!fs_delete_deferred(name)) {
+        // Exists and still refused, and it does not say why:
         // asked here, on the failure path only, so a delete that works
         // pays for no directory walk.
         int e = fs_readonly(name) ? -EROFS : mount_backing_under(name, 0, 0) ? -EBUSY

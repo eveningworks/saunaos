@@ -748,12 +748,12 @@ static int fs_sync_locked(uint32_t *wrote_out) {
 
 // QUICK REMOVAL (docs/design/usb-storage-design.md): on a disk a person can
 // pull, a call by path that changed anything is on the device before it
-// returns -- the backend's own sync (a batched TFS3 commit), then a
-// device flush unless that sync says it ended in one. Passes `result`
-// through, so a wrapper stays one expression; a call that failed
-// (result <= 0) changed nothing to keep. The flush is under the mount's
-// lock, as every device access for a mount is (kernel/fs/CLAUDE.md), so
-// fs_exclusive_begin() still promises a quiet disk.
+// returns (a program's delete apart: owe()) -- the backend's own sync (a
+// batched TFS3 commit), then a device flush unless that sync says it ended
+// in one. Passes `result` through, so a wrapper stays one expression; a
+// call that failed (result <= 0) changed nothing to keep. The flush is
+// under the mount's lock, as every device access for a mount is
+// (kernel/fs/CLAUDE.md), so fs_exclusive_begin() still promises a quiet disk.
 static int settle(const struct resolved *r, int result) {
     const struct mount *m = r->m;
     if (result <= 0 || !m->dev || !m->dev->removable) return result;
@@ -782,9 +782,9 @@ static int settle(const struct resolved *r, int result) {
     return result;
 }
 
-// THROUGH AN OPEN FILE, settled later: a copy of many small files is one
-// settle a SECOND, not one per create, per write or per file. Who does it,
-// whichever comes first:
+// THROUGH AN OPEN FILE, OR A PROGRAM'S DELETE, settled later: a copy or an
+// `rm -r` of many small files is one settle a SECOND, not one per create,
+// per write or per file. Who does it, whichever comes first:
 //   - a close, when the last settle is a second old -- so a file saved on
 //     its own is on the stick when its close returns;
 //   - a write a second after the first change it owes, so a long copy lands;
@@ -983,7 +983,7 @@ static int backs_a_mount(const char *what, const char *path) {
     return 1;
 }
 
-int fs_delete(const char *path) {
+static int delete_with(const char *path, settle_fn fin) {
     struct resolved r;
     if (!resolve(path, &r) || !writable(&r, "delete", path)) return 0;
     // A MOUNT POINT IS NOT A FILE. Deleting one would remove the
@@ -1005,12 +1005,14 @@ int fs_delete(const char *path) {
                     "did not land\n", path);
         return 0;
     }
-    int ok = changed(settle(&r, FS_OP(r.m, r.gen, del, r.sub)), path);
+    int ok = changed(fin(&r, FS_OP(r.m, r.gen, del, r.sub)), path);
     // An empty folder has no cached folders below it: its own entry is
     // all. Whatever the op answered -- a failure may have half landed.
     dirattr_forget(path);
     return ok;
 }
+int fs_delete(const char *path) { return delete_with(path, settle); }
+int fs_delete_deferred(const char *path) { return delete_with(path, owe); }
 
 uint32_t fs_read_into(const char *path, void *buf, uint32_t cap) {
     if (!buf || cap == 0) return 0;

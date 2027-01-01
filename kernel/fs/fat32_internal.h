@@ -99,6 +99,11 @@ struct fat32_state {
     uint8_t heldsec[SECTOR];
     uint32_t held_lba;
     int held;
+    // ON A REMOVABLE DISK, the first clusters of what was deleted since the
+    // settle: freed once the names that held them are off the disk
+    // (frees_out()), still marked used until then.
+    uint32_t *later;
+    int nlater, later_cap;
     int renaming;               // held on any disk: two names in one sector change in one write
 };
 

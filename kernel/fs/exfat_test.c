@@ -456,6 +456,20 @@ KTEST("exfat", "a burst of files cut at any write leaves each one whole, empty o
     KTEST_ASSERT_EQ(bad, 0);
 }
 
+KTEST("exfat", "a burst of deletes cut at any write leaves each file whole or gone") {
+    if (!cut_fresh()) KTEST_SKIP("no 64 MiB for a test volume");
+    int bad = cut_deletes(&RIG);
+    cut_done();
+    KTEST_ASSERT_EQ(bad, 0);
+}
+
+KTEST("exfat", "on a full volume, a file in a deleted one's place is never mixed up with it") {
+    if (!cut_fresh()) KTEST_SKIP("no 64 MiB for a test volume");
+    int bad = cut_full(&RIG);
+    cut_done();
+    KTEST_ASSERT_EQ(bad, 0);
+}
+
 // Two names in one directory sector change in one write: no cut shows both.
 KTEST("exfat", "names in one directory sector are renamed and replaced in one write") {
     static const struct cut_move M = { "/tmp", "/c12", 0, 1 };

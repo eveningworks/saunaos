@@ -8,10 +8,6 @@ An entry deleted from the list (fixed, or its cause found) takes its block with 
 
 **`delay_test`'S DISK CHECK FAILS EVERY RUN ON THE X99** (2026-11-23, 6 of 6 at 97f76a90 and on per-core run queues): `disk: the writes parked on the disk (+0 ms)` -- 2 MiB written and synced on its NVMe with no disk wait billed. The ASUS passes. Whether the writes never park (a completion found by the reap before the sleep) or park unbilled is NOT established.
 
-### DELETING A TREE OF SMALL FILES FROM A USB STICK TAKES ~4 TIMES AS LONG AS COPYING IT THERE
-
-**Measured** 2027-01-01 on the ASUS, Kingston DT 3.0, 100 files of 4 KiB in one folder: FAT32 copy 1.2 s, `rm -r` 4.7 s; TFS3 2.5 s and 7.1 s. **Cause**: a delete is a call by PATH, settled before it returns (`docs/conventions/storage.md`, "A removable disk gets quick removal"), where a copy's files are settled once a second. **Untried**: owing a delete as the fd layer's calls are; on FAT32 each delete writes its name out before its clusters are freed (`names_out()`), so the order has to survive a batch.
-
 ### SUSTAINED USB-STORAGE I/O STALLS THE WHOLE MACHINE UNDER QEMU (NOT ON THE ASUS).
 
 **SUSTAINED USB-STORAGE I/O STALLS THE WHOLE MACHINE UNDER QEMU (NOT ON THE ASUS).** Measured 2026-10-23 on 1f9f4cae under KVM with a 32 GB FAT32 `usb-storage` stick: while `cp` read a 200 MB file off it (~135 s), `echo hi` over the debug console took 30 s, 30 s, 2 s, 30 s, 30 s, 9 s, then 0.06 s the moment the copy ended. 40 RIP samples taken through the monitor were all in xHCI code (`ack_interrupt` 19, `xhci_bulk_post` 9, `mw64` 6, `xhci_irq_handler`); `usb_storage.c`'s transfer wait PARKS (a probe on its spin fallback never fired), and the same work on a virtio disk does not stall. **On the ASUS with a real Kingston stick, `echo` over telnet held at 0.77 s through a 47.7 s check and through sustained writes** -- so the likely cause is every MMIO access waiting on QEMU's synchronous `usb-storage` emulation; NOT established. It matters for tests: a QEMU guest doing heavy USB-storage I/O answers nothing else meanwhile.
