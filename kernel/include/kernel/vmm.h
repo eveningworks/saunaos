@@ -250,7 +250,8 @@ void vmm_destroy_address_space(uint64_t pml4_phys);
 //
 // A remap of an already-mapped address (a window resize does this)
 // replaces a frame and does not double count. 0 for an address space
-// that has mapped nothing, and for one that no longer exists.
+// that has mapped nothing. The count lives IN the space's top table, so
+// ask only about a space that still exists.
 uint64_t vmm_user_bytes(uint64_t pml4_phys);
 
 // The same address space's SWAPPED pages, in bytes. Separate from the

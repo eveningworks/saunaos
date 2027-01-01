@@ -138,10 +138,8 @@ KTEST("procinfo", "remapping the same address does not count twice") {
 
 KTEST("procinfo", "a destroyed address space does not haunt its successor") {
     // pmm hands the same frame out again, so a later address space can
-    // be born at the SAME physical PML4 address. Without releasing the
-    // accounting slot it would inherit the dead one's page count -- and
-    // the symptom would be a brand new process reporting somebody
-    // else's memory, which reads as a leak rather than as bookkeeping.
+    // be born at the SAME physical PML4 address, where the dead one's
+    // count was kept.
     uint64_t as = vmm_create_address_space();
     KTEST_ASSERT(as != 0);
 
@@ -151,12 +149,32 @@ KTEST("procinfo", "a destroyed address space does not haunt its successor") {
     KTEST_ASSERT(vmm_user_bytes(as) > 0);
 
     vmm_destroy_address_space(as);
-    KTEST_ASSERT_EQ(vmm_user_bytes(as), (uint64_t)0);
 
     uint64_t again = vmm_create_address_space();
     KTEST_ASSERT(again != 0);
     KTEST_ASSERT_EQ(vmm_user_bytes(again), (uint64_t)0);
     vmm_destroy_address_space(again);
+}
+
+KTEST("procinfo", "a hundred address spaces each know their own memory") {
+    // More than the 72 a fixed table once had room for.
+    static uint64_t as[100];
+    int made = 0, right = 0;
+    for (; made < 100; made++) {
+        as[made] = vmm_create_address_space();
+        if (!as[made]) break;
+        uint64_t frame = pmm_alloc_frame(PMM_ZONE_ANY);
+        if (!frame) { vmm_destroy_address_space(as[made]); break; }
+        if (!vmm_map_user_page(as[made], TEST_VADDR, frame)) {
+            pmm_free_frame(frame);
+            vmm_destroy_address_space(as[made]);
+            break;
+        }
+    }
+    for (int i = 0; i < made; i++) right += vmm_user_bytes(as[i]) == 4096;
+    for (int i = 0; i < made; i++) vmm_destroy_address_space(as[i]);
+    KTEST_ASSERT_EQ(made, 100);
+    KTEST_ASSERT_EQ(right, 100);
 }
 
 // --- what a blocked process is waiting for ---------------------------

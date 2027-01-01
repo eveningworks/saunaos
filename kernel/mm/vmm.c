@@ -163,34 +163,35 @@ static uint64_t ensure_next_level(uint64_t *table, int index) {
 // column is this (see abi/proc_info.h); nothing in the kernel could
 // answer the question before.
 //
-// Keyed by PML4 rather than by pid because that is what this layer
-// has: vmm takes an address space, never a process, and deliberately so
-// (see vmm.h -- the address space is passed explicitly so a mapping
-// never depends on which process happens to be current).
+// Kept IN the PML4 page, in two entries of the upper half, which no user
+// address reaches: this layer is handed an address space, never a process,
+// and a table beside it needs a size (72 until 2027-01-01, and every
+// program past that showed 0). Stored shifted left by one, so PRESENT is
+// clear and the hardware and every walker here pass them by.
 //
-// A small linear table. One entry per live address space, so it is
-// bounded by the process table; a linear scan of that is nothing beside
-// the page-table walk it accompanies.
-#define VMM_ACCT_MAX 72
-
 // `pages` is RESIDENT -- what is mapped right now. `swapped` is what
 // this address space still owns but is not holding a frame for. They
 // are two numbers rather than one because eviction moves a page from
 // the first to the second, and a reader shown only the first watches a
 // process appear to shrink while it is doing nothing of the kind.
-static struct { uint64_t pml4; uint32_t pages; uint32_t swapped; } g_acct[VMM_ACCT_MAX];
+#define ACCT_PAGES    511
+#define ACCT_SWAPPED  510
+_Static_assert(ACCT_SWAPPED > KASAN_PML4_INDEX && ACCT_SWAPPED >= 256,
+               "a count would sit on a slot something maps");
 
-static int acct_slot(uint64_t pml4_phys, int create) {
-    int free_slot = -1;
-    for (int i = 0; i < VMM_ACCT_MAX; i++) {
-        if (g_acct[i].pml4 == pml4_phys && pml4_phys) return i;
-        if (!g_acct[i].pml4 && free_slot < 0) free_slot = i;
-    }
-    if (!create || free_slot < 0) return -1;
-    g_acct[free_slot].pml4 = pml4_phys;
-    g_acct[free_slot].pages = 0;
-    g_acct[free_slot].swapped = 0;
-    return free_slot;
+static uint64_t acct_read(uint64_t pml4_phys, int slot) {
+    return pml4_phys ? __atomic_load_n(&table_at(pml4_phys)[slot], __ATOMIC_RELAXED) >> 1 : 0;
+}
+
+static void acct_inc(uint64_t pml4_phys, int slot) {
+    __atomic_fetch_add(&table_at(pml4_phys)[slot], 2, __ATOMIC_RELAXED);
+}
+
+// Stops at 0, so a miscount reads as nothing rather than as 2^63 pages.
+static void acct_dec(uint64_t pml4_phys, int slot) {
+    uint64_t *e = &table_at(pml4_phys)[slot];
+    uint64_t v = __atomic_load_n(e, __ATOMIC_RELAXED);
+    while (v && !__atomic_compare_exchange_n(e, &v, v - 2, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {}
 }
 
 // Defined with the other swap-entry code below; declared here because
@@ -200,13 +201,11 @@ static int drop_swap_entry(uint64_t *pt, int i);
 static uint64_t user_leaf_of_walk(uint64_t pml4_phys, uint64_t vaddr);
 
 uint64_t vmm_user_bytes(uint64_t pml4_phys) {
-    int i = acct_slot(pml4_phys, 0);
-    return i < 0 ? 0 : (uint64_t)g_acct[i].pages * 4096;
+    return acct_read(pml4_phys, ACCT_PAGES) * 4096;
 }
 
 uint64_t vmm_user_swapped_bytes(uint64_t pml4_phys) {
-    int i = acct_slot(pml4_phys, 0);
-    return i < 0 ? 0 : (uint64_t)g_acct[i].swapped * 4096;
+    return acct_read(pml4_phys, ACCT_SWAPPED) * 4096;
 }
 
 // `fresh`: a fault-in's page, mapped only where nothing is mapped yet
@@ -254,10 +253,7 @@ static int map_user(uint64_t pml4_phys, uint64_t vaddr, uint64_t paddr,
     int was_present = held_frame(pt[pt_index]);
     if (fresh && was_present) { irq_restore(irq); return VMM_MAP_EXISTS; }
     pt[pt_index] = (paddr & ADDR_MASK) | flags;
-    if (!was_present) {
-        int i = acct_slot(pml4_phys, 1);
-        if (i >= 0) g_acct[i].pages++;
-    }
+    if (!was_present) acct_inc(pml4_phys, ACCT_PAGES);
     irq_restore(irq);
     return 1;
 }
@@ -348,18 +344,14 @@ int vmm_unmap_user_page(uint64_t pml4_phys, uint64_t vaddr) {
         // for a swapped page, whose storage is a slot rather than a
         // frame and which nobody else can give back.
         if (drop_swap_entry(pt, pt_index)) {
-            int i = acct_slot(pml4_phys, 0);
-            if (i >= 0 && g_acct[i].swapped) g_acct[i].swapped--;
+            acct_dec(pml4_phys, ACCT_SWAPPED);
             return 1;
         }
         return 0;
     }
 
     pt[pt_index] = 0;
-    {
-        int i = acct_slot(pml4_phys, 0);
-        if (i >= 0 && g_acct[i].pages) g_acct[i].pages--;
-    }
+    acct_dec(pml4_phys, ACCT_PAGES);
 
     // Here and on every other core with this space loaded (tlb.h). A
     // space nobody has loaded needs nothing: a CR3 load flushes.
@@ -389,18 +381,14 @@ int vmm_release_user_page(uint64_t pml4_phys, uint64_t vaddr) {
     uint64_t pte = pt[pt_index];
     if (!held_frame(pte)) {
         if (drop_swap_entry(pt, pt_index)) {
-            int i = acct_slot(pml4_phys, 0);
-            if (i >= 0 && g_acct[i].swapped) g_acct[i].swapped--;
+            acct_dec(pml4_phys, ACCT_SWAPPED);
             return 1;
         }
         return 0;
     }
 
     pt[pt_index] = 0;
-    {
-        int i = acct_slot(pml4_phys, 0);
-        if (i >= 0 && g_acct[i].pages) g_acct[i].pages--;
-    }
+    acct_dec(pml4_phys, ACCT_PAGES);
     tlb_flush_user_page(pml4_phys, vaddr);
     if (!(pte & PAGE_BORROWED)) pmm_free_frame(pte & ADDR_MASK);
     return 1;
@@ -463,11 +451,8 @@ int vmm_set_swap_entry(uint64_t pml4_phys, uint64_t vaddr, uint32_t slot) {
     pt[i] = swap_pte(slot);
     tlb_flush_user_page(pml4_phys, vaddr);
     pmm_free_frame(frame);
-    int a = acct_slot(pml4_phys, 0);
-    if (a >= 0) {
-        if (g_acct[a].pages) g_acct[a].pages--;
-        g_acct[a].swapped++;
-    }
+    acct_dec(pml4_phys, ACCT_PAGES);
+    acct_inc(pml4_phys, ACCT_SWAPPED);
     return 1;
 }
 
@@ -548,16 +533,7 @@ void vmm_destroy_address_space(uint64_t pml4_phys) {
         if (shared_slot(i)) continue;   // KASAN's and the clock's, like entry 0
         if (pml4[i] & PAGE_PRESENT) destroy_pdpt(pml4[i] & ADDR_MASK);
     }
-    pmm_free_frame(pml4_phys);
-
-    // Release the accounting slot. Load-bearing rather than tidiness:
-    // pmm hands the same physical frame out again, so a later address
-    // space can be born at this exact PML4 address and would otherwise
-    // inherit this one's page count.
-    {
-        int i = acct_slot(pml4_phys, 0);
-        if (i >= 0) { g_acct[i].pml4 = 0; g_acct[i].pages = 0; g_acct[i].swapped = 0; }
-    }
+    pmm_free_frame(pml4_phys);   // and its counts with it
 }
 
 // --- fork: copy-on-write sharing ---------------------------------------
@@ -585,8 +561,7 @@ static int child_set_leaf(uint64_t child, uint64_t va, uint64_t pte) {
     uint64_t pt = ensure_next_level(table_at(pd), (int)((va >> 21) & 0x1FF));
     if (!pt) return 0;
     table_at(pt)[(va >> 12) & 0x1FF] = pte;
-    int a = acct_slot(child, 1);
-    if (a >= 0) g_acct[a].pages++;
+    acct_inc(child, ACCT_PAGES);
     return 1;
 }
 

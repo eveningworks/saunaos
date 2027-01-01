@@ -33,7 +33,7 @@ plan.
   gap `fork()` names as its own prerequisite (`docs/roadmap/roadmap.md`).
 - **There is no reverse mapping, and this design does not add one.**
   Nothing maps a frame back to the PTEs referencing it; the only
-  per-address-space bookkeeping is a page COUNT (`kernel/mm/vmm.c`'s `g_acct`).
+  per-address-space bookkeeping is a page COUNT (`kernel/mm/vmm.c`'s `ACCT_PAGES`).
 - **The hardware Accessed and Dirty bits are never read or cleared.** A
   grep for either across the kernel returns nothing. They are free, and
   they are exactly what a reclaim policy wants.
