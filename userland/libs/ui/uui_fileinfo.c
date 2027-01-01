@@ -191,7 +191,7 @@ void uui_fileinfo_set_volume(struct uui_fileinfo *w, const struct uvolinfo *vi, 
     w->vi = vi;
     w->preview = 0;
     w->name = vi->label;
-    w->icon = vi->image ? "drive-cd" : vi->remote ? "drive-network" : vi->persistent ? "drive" : "drive-ram";
+    w->icon = vi->icon ? vi->icon : "drive";
     w->dot = vi->remote ? state_colour(vi->state) : 0;
     uvolinfo_kind_text(vi, w->compact, w->subtitle, sizeof w->subtitle);
     w->ncard = w->nshare = w->nfolders = 0;

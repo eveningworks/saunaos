@@ -20,6 +20,13 @@ void uvolinfo_name(const char *point, char *out, int cap) {
     strlcpy(out, base, (size_t)cap);
 }
 
+const char *uvolinfo_icon(uint32_t f) {
+    if (f & QUERY_FS_IMAGE) return "drive-cd";
+    if (f & QUERY_FS_REMOTE) return "drive-network";
+    if (f & QUERY_FS_REMOVABLE) return "drive-usb";
+    return f & QUERY_FS_PERSISTENT ? "drive" : "drive-ram";
+}
+
 static void fill(struct uvolinfo *v, const struct query_fsinfo *fs) {
     memset(v, 0, sizeof *v);
     strlcpy(v->point, fs->point, sizeof v->point);
@@ -34,6 +41,7 @@ static void fill(struct uvolinfo *v, const struct query_fsinfo *fs) {
     v->total = fs->total_bytes;
     v->used = fs->used_bytes;
     v->image = (fs->flags & QUERY_FS_IMAGE) != 0;
+    v->icon = uvolinfo_icon((uint32_t)fs->flags);
     if (v->image) strlcpy(v->source, fs->source, sizeof v->source);
     if (!v->remote) return;
     strlcpy(v->source, fs->source, sizeof v->source);

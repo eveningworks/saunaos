@@ -133,6 +133,10 @@ struct block_device {
     // before its program exits), and it may later go away (blk_device_gone()).
     // Inherited by its partitions.
     int removable;
+    // What the data is on, for a person to see (Disks' icon and text): the
+    // drive's own word, UNKNOWN when it gives none. Inherited by its
+    // partitions.
+    enum blk_medium { BLK_MEDIUM_UNKNOWN = 0, BLK_MEDIUM_SOLID, BLK_MEDIUM_SPINNING } medium;
     // Not for automountd, either way: it neither mounts this disk nor
     // tidies its mounts when it is pulled (QUERY_FS_NO_AUTOMOUNT) -- a
     // removable disk only the kernel's own tests mount (udev's
@@ -150,6 +154,11 @@ struct block_device {
     // (stop, eject). 1 when it took it. blk_eject() is the only caller.
     int (*eject)(const struct block_device *self);
 };
+
+// ATA's and SCSI's encoding of a rotation rate: 1 does not rotate, 0 unsaid.
+static inline enum blk_medium blk_medium_of_rotation(uint32_t rate) {
+    return !rate ? BLK_MEDIUM_UNKNOWN : rate == 1 ? BLK_MEDIUM_SOLID : BLK_MEDIUM_SPINNING;
+}
 
 // ---- the device table ------------------------------------------------
 //

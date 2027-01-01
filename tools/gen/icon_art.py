@@ -867,6 +867,40 @@ def installer():
     return finish(shadow(im))
 
 
+def drive_ssd():
+    # A flat dark case, a blue label with a bolt and gold contacts: an SSD.
+    im = canvas()
+    m = m_rr(8, 10, 56, 54, 5)
+    fill(im, m, ((84, 94, 116), (48, 56, 74)))
+    edge(im, m, (34, 40, 54))
+    fill(im, m_rr(14, 16, 50, 38, 2.5), ((96, 160, 236), (52, 104, 200)))
+    d = D4(im)
+    d.polygon([(34, 17.5), (24, 28.5), (31, 28.5), (28.5, 36.5), (40, 25), (33, 25)], fill=WHITE)
+    for x in range(18, 47, 5):
+        d.rectangle((x, 46, x + 2.6, 53), fill=(226, 188, 88, 255))
+    return finish(shadow(im))
+
+
+def drive_hdd():
+    # An open hard disk: the platter and the arm over it.
+    im = canvas()
+    m = m_rr(8, 6, 56, 58, 5)
+    fill(im, m, ((206, 212, 222), (150, 160, 178)))
+    edge(im, m, (112, 122, 142))
+    p = m_ellipse(12, 9, 52, 49)
+    fill(im, p, ((250, 251, 253), (196, 204, 218)))
+    edge(im, p, (128, 138, 158))
+    sheen = m_and(p, m_or(m_poly(32, 29, 14, 12, 26, 8), m_poly(32, 29, 50, 46, 38, 50)))
+    fill(im, sheen, ((222, 230, 242), (214, 222, 236)))
+    d = D4(im)
+    d.ellipse((27, 24, 37, 34), fill=(120, 130, 150, 255))
+    d.ellipse((30, 27, 34, 31), fill=(232, 236, 242, 255))
+    d.line([(48, 52), (36, 38)], fill=(70, 80, 102, 255), width=4)
+    d.ellipse((43, 47, 53, 57), fill=(70, 80, 102, 255))
+    d.ellipse((46.5, 50.5, 49.5, 53.5), fill=(200, 206, 218, 255))
+    return finish(shadow(im))
+
+
 def drive_network():
     # A drive on a cable: a network share (the File Manager's Network rows).
     im = canvas()
@@ -1207,6 +1241,7 @@ ART = {
     "uidemo": uidemo, "doom": doom, "devmgr": devmgr, "confedit": confedit, "procmon": procmon, "bootmgr": bootmgr, "installer": installer,
     "sysupdate": sysupdate, "software": software, "diskmark": diskmark, "properties": properties,
     "folder": plain_folder, "file": plain_file, "drive": drive, "drive-ram": drive_ram,
+    "drive-ssd": drive_ssd, "drive-hdd": drive_hdd,
     "drive-network": drive_network, "drive-usb": drive_usb, "drive-cd": drive_cd, "lock": lock,
     "trash-empty": trash_empty, "trash-full": trash_full,
     "cat-time": cat_time, "cat-appearance": cat_appearance, "cat-input": cat_input,

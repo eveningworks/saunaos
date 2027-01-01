@@ -1590,6 +1590,10 @@ struct query_blkdev {
 #define QUERY_BLK_REMOVABLE    0x2
 // Not to be mounted automatically (a test's disk); a partition says its disk's.
 #define QUERY_BLK_NO_AUTOMOUNT 0x4
+// What the data is on, when the drive says: an SSD, or a disk that spins.
+// Neither for one that does not say. A partition says its disk's.
+#define QUERY_BLK_SOLID        0x8
+#define QUERY_BLK_SPINNING     0x10
 
 // QUERY_NETDEV's record -- one registered network device.
 //

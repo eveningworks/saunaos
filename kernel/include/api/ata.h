@@ -50,6 +50,15 @@ static inline uint32_t ata_identify_logical_bytes(const uint16_t *id) {
     return ((uint32_t)id[117] | ((uint32_t)id[118] << 16)) * 2u;
 }
 
+// IDENTIFY word 217, NOMINAL MEDIA ROTATION RATE: 1 for a drive that does
+// not rotate, its rpm for one that does. 0 when it does not say, which an
+// emulated drive rarely does.
+static inline uint32_t ata_identify_rotation(const uint16_t *id) {
+    uint32_t r = id[217];
+    return r == 1 || (r >= 0x0401 && r <= 0xFFFE) ? r : 0;
+}
+uint32_t ata_rotation(void);   // the drive's, as above
+
 // Probes the primary bus for a master drive via IDENTIFY DEVICE and
 // records whether one was found; if one is, also attempts to set up
 // the Bus-Master DMA path described above (silently falling back to

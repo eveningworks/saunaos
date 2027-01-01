@@ -66,7 +66,8 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   `disk.img` itself; `start` is ready once init logs `startup finished`,
   not when the console first answers (`docs/guides/testing.md`), `--virtio-disk` likewise -- and `--extra-disk PATH
   --extra-disk-kind virtio|ahci|nvme` puts that second disk on the
-  controller a test needs; `--usb xhci|xhci+mouse` attaches an xHCI
+  controller a test needs, `--disk-rpm N` and `--extra-disk-rpm N` making an
+  ahci one say it is an SSD (1) or a hard disk (7200); `--usb xhci|xhci+mouse` attaches an xHCI
   controller and USB HID devices, off by default because attaching a
   `usb-kbd` takes the keyboard AWAY from PS/2 — see `docs/guides/testing.md`
   (`xhci+crowd` is eleven devices, a hub of eight keyboards among them);

@@ -68,6 +68,7 @@ int blk_nvme_init(void) {
         d->write_sectors = ns_write;
         d->max_sectors_per_xfer = max_xfer;
         d->persistent = 1;
+        d->medium = BLK_MEDIUM_SOLID;
         d->block_size = nvme_ns_block_size(i);
         d->submit_batch = ns_batch;
         if (nvme_has_flush()) { d->caps |= BLK_CAP_FLUSH; d->flush = ns_flush; }

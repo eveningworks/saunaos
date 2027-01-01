@@ -33,6 +33,7 @@
 #include "base/udiskops.h"
 #include "base/ugrow.h"
 #include "media/icon_cache.h"
+#include "net/uvolinfo.h"   // uvolinfo_icon()
 #include "media/uimg.h"
 #include "ui/uapp.h"
 #include "ui/uui_anim.h"
@@ -123,6 +124,16 @@ static int g_form_x, g_form_y;     // where the form's labels go
 static void project(void);
 static void steps_sync(void);
 
+// A drive's icon: what it is made of when it says so, else its volumes'.
+static const char *drive_icon(int index) {
+    if (index >= g_scan.ndisks) return uvolinfo_icon(g_scan.ram[index - g_scan.ndisks].fs_flags);
+    const struct udisk *d = &g_scan.disks[index];
+    const char *medium = udisk_medium_name(d);
+    if (medium[0]) return medium[0] == 'S' ? "drive-ssd" : "drive-hdd";
+    return uvolinfo_icon((d->persistent ? QUERY_FS_PERSISTENT : 0) |
+                         (d->blk_flags & QUERY_BLK_REMOVABLE ? QUERY_FS_REMOVABLE : 0));
+}
+
 static void scan(void) {
     udisk_scan(&g_scan);
     int rows = g_scan.ndisks + g_scan.nram;
@@ -135,6 +146,9 @@ static void scan(void) {
     snprintf(g_st_count, sizeof g_st_count, "%d drive%s, %d partition%s", g_scan.ndisks, g_scan.ndisks == 1 ? "" : "s",
              nparts, nparts == 1 ? "" : "s");
     ulogf("disks: %d drives, %d partitions, %d in memory\n", g_scan.ndisks, nparts, g_scan.nram);
+    for (int i = 0; i < rows; i++)
+        ulogf("disks: icon %s %s\n", i < g_scan.ndisks ? g_scan.disks[i].name : g_scan.ram[i - g_scan.ndisks].point,
+              drive_icon(i));
     int gone = udiskops_revalidate(&g_q, &g_scan);
     if (gone) ulogf("disks: %d pending step%s no longer possible, removed\n", gone, gone == 1 ? "" : "s");
     steps_sync();
@@ -1181,27 +1195,25 @@ static void drive_card(struct ugfx_surface *s, void *ctx, int index, int x, int 
     int pad = ugfx_char_w(), lh = ugfx_char_h(), sel = state & UUI_GRID_SELECTED;
     uint32_t ink = UTHEME_TEXT, ground = sel ? UTHEME_SELECTION : uui_grid_c_bg(&g_drives);
     char line1[48], line2[64], size[24];
-    const char *icon = "drive";
     if (index < g_scan.ndisks) {
         const struct udisk *d = &g_scan.disks[index];
         human_size_iec(size, sizeof size, d->sectors * 512);
         snprintf(line1, sizeof line1, "%s", d->name);
+        const char *medium = udisk_medium_name(d);
         // Changes waiting outrank the table's kind: the card is narrow.
         int waiting = udiskops_count_on(&g_q, d->name);
         if (waiting) snprintf(line2, sizeof line2, "%s  %d pending", size, waiting);
-        else snprintf(line2, sizeof line2, "%s  %s%s", size,
+        else snprintf(line2, sizeof line2, "%s  %s%s%s%s", size, medium, medium[0] ? "  " : "",
                       d->kind == QUERY_PART_GPT ? "GPT" : d->kind == QUERY_PART_MBR ? "MBR" : "no table",
                       d->system ? "  system" : "");
-        if (!d->persistent) icon = "drive-ram";
     } else {
         const struct udisk_ram *r = &g_scan.ram[index - g_scan.ndisks];
         human_size_iec(size, sizeof size, r->total);
         snprintf(line1, sizeof line1, "%s", r->point);
         snprintf(line2, sizeof line2, "%s  %s", size, r->fs);
-        icon = "drive-ram";
     }
     int px = lh * 2;
-    const struct uimg *ico = icon_get(icon, px);
+    const struct uimg *ico = icon_get(drive_icon(index), px);
     if (ico) ugfx_blit_alpha(s, x + pad, y + (h - ico->h) / 2, ico->w, ico->h, ico->px, ico->w);
     int tx = x + pad * 2 + px, room = w - (tx - x) - pad, ty = y + (h - lh * 2 - 2) / 2;
     ugfx_draw_string_font(s, ugfx_font_session(UGFX_FONT_BOLD), tx, ty, room, line1, ink, ground);
@@ -1402,7 +1414,9 @@ static void layout(int cw, int ch) {
     uui_toolbar_ops.set_geometry(&g_tb, 0, mh, cw, th);
     int sbh = uui_statusbar_height(&g_sb);
     uui_statusbar_set_geometry(&g_sb, 0, ch - sbh, cw, sbh);
-    int top = mh + th + 1, listw = pad * 18;
+    // Wide enough for the longest line a drive_card() usually has.
+    int top = mh + th + 1, listw = ugfx_text_width("888.8 GiB  SSD  GPT  system") + lh * 2 + pad * 4;
+    if (listw < pad * 18) listw = pad * 18;
     g_drives.cell_w = listw - pad;
     g_drives.cell_h = lh * 2 + pad * 2;
     uui_grid_ops.set_geometry(&g_drives, 0, top, listw, ch - sbh - top);

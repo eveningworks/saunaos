@@ -167,6 +167,12 @@ def _disk_format(path):
     return "qcow2" if path.endswith(".qcow2") else "raw"
 
 
+def _rpm(args, name):
+    """IDENTIFY word 217 of an ahci disk: 1 does not spin, unset does not say."""
+    n = getattr(args, name, None)
+    return f",rotation_rate={n}" if n is not None else ""
+
+
 def _disk_cache(args):
     """`--throwaway-disk`: the guest's FLUSH is answered at once instead of
     becoming an fsync here. A dozen guests' fsyncs share this host's one
@@ -363,7 +369,7 @@ def cmd_start(args):
     if getattr(args, "disk_kind", "ide") == "ahci":
         cmd += ["-device", "ich9-ahci,id=ahci",
                 "-drive", f"file={args.disk},format={_disk_format(args.disk)},if=none,id=sata0,discard=unmap,werror=report,rerror=report{_disk_cache(args)}",
-                "-device", "ide-hd,drive=sata0,bus=ahci.0"]
+                "-device", "ide-hd,drive=sata0,bus=ahci.0" + _rpm(args, "disk_rpm")]
     elif getattr(args, "disk_kind", "ide") == "nvme":
         cmd += ["-drive", f"file={args.disk},format={_disk_format(args.disk)},if=none,id=nvm0,discard=unmap,werror=report,rerror=report{_disk_cache(args)}",
                 "-device", "nvme,serial=saunaos-nvme0,drive=nvm0"]
@@ -437,7 +443,7 @@ def cmd_start(args):
     elif extra and kind == "ahci":
         cmd += ["-device", "ich9-ahci,id=ahcix",
                 "-drive", f"file={extra},format=raw,if=none,id=satax,discard=unmap,werror=report,rerror=report",
-                "-device", "ide-hd,drive=satax,bus=ahcix.0"]
+                "-device", "ide-hd,drive=satax,bus=ahcix.0" + _rpm(args, "extra_disk_rpm")]
     elif extra and kind == "nvme":
         cmd += ["-drive", f"file={extra},format=raw,if=none,id=nvmx,discard=unmap,werror=report,rerror=report",
                 "-device", "nvme,serial=saunaos-nvmex,drive=nvmx"]
@@ -1344,6 +1350,9 @@ def main():
                     help="attach PATH as a second disk, on --extra-disk-kind")
     ap.add_argument("--extra-disk-kind", choices=("virtio", "ahci", "nvme"), default="virtio",
                     help="the controller --extra-disk hangs off (default virtio)")
+    for opt in ("--disk-rpm", "--extra-disk-rpm"):
+        ap.add_argument(opt, type=int, default=None, metavar="N",
+                        help="what an ahci " + opt[2:-4] + " says it is: 1 an SSD, 7200 a hard disk (default: it does not say)")
     ap.add_argument("--audio-wav", default=None, metavar="PATH",
                     help="attach an AC97 whose output records to this host wav")
     ap.add_argument("--hostfwd", action="append", metavar="SPEC",

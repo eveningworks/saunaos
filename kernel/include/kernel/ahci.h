@@ -107,6 +107,7 @@ struct ahci_drive_info {
     char     model[41];      // IDENTIFY's model string
 };
 int ahci_drive_info(int drive, struct ahci_drive_info *out);
+uint32_t ahci_rotation(int drive);                   // ata_identify_rotation()'s answer
 const char *ahci_model(int drive);                   // "" for no such drive
 const struct pci_device *ahci_drive_pci(int drive);  // its HBA, or NULL
 

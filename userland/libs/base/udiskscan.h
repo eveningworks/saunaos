@@ -52,11 +52,12 @@ struct udisk {
     int kind;                      // QUERY_PART_*
     uint8_t guid[16];
     int system, persistent;
+    uint32_t blk_flags;            // QUERY_BLK_*: removable, an SSD, one that spins
     int nparts;
     struct udisk_part parts[UDISK_PARTS_MAX];
 };
 
-struct udisk_ram { char point[64], fs[16]; uint64_t used, total; };
+struct udisk_ram { char point[64], fs[16]; uint64_t used, total; uint32_t fs_flags; };
 
 // Zero-initialised is empty. The arrays are the scan's own and kept for
 // the next one, so a scan is never copied by value. THEY MAY MOVE on a
@@ -74,6 +75,8 @@ void udisk_scan(struct udisk_scan *s);
 // (logged) -- what udisk_scan() fills, and a test's fixture.
 struct udisk *udisk_add(struct udisk_scan *s);
 struct udisk *udisk_named(struct udisk_scan *s, const char *name);
+// "SSD", "HDD", or "" for a drive that does not say and for a USB one.
+const char *udisk_medium_name(const struct udisk *d);
 
 // Partitions in disk order (sorts `d` in place).
 void udisk_sort(struct udisk *d);

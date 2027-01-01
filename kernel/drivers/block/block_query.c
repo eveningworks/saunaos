@@ -41,6 +41,8 @@ static int blkdev_fill(int index, void *out) {
     d->is_root = (blk_root() == e->dev) ? 1 : 0;
     d->persistent = e->dev->persistent ? 1 : 0;
     if (e->dev->removable) d->fs_flags |= QUERY_BLK_REMOVABLE;
+    if (e->dev->medium == BLK_MEDIUM_SOLID) d->fs_flags |= QUERY_BLK_SOLID;
+    if (e->dev->medium == BLK_MEDIUM_SPINNING) d->fs_flags |= QUERY_BLK_SPINNING;
     if (e->dev->no_automount) d->fs_flags |= QUERY_BLK_NO_AUTOMOUNT;
     d->block_size = blkdev_block_size(e->dev);
     if (e->dev->model) k_strlcpy(d->model, e->dev->model, sizeof d->model);

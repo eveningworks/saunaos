@@ -58,6 +58,7 @@ void udisk_scan(struct udisk_scan *s) {
         d->block_size = b.block_size ? b.block_size : 512;
         d->persistent = (int)b.persistent;
         d->system = (int)b.is_root;
+        d->blk_flags = (uint32_t)b.fs_flags;
     }
     struct query_parttable t;
     QUERY_FOREACH(QUERY_PARTTABLE, t, i) {
@@ -128,6 +129,7 @@ void udisk_scan(struct udisk_scan *s) {
             snprintf(r->fs, sizeof r->fs, "%s", f.name);
             r->used = f.used_bytes;
             r->total = f.total_bytes;
+            r->fs_flags = (uint32_t)f.flags;
         }
     }
     // The system disk first, the way a list reads best.
@@ -138,6 +140,11 @@ void udisk_scan(struct udisk_scan *s) {
             s->disks[0] = s->disks[i];
             s->disks[i] = tmp;
         }
+}
+
+const char *udisk_medium_name(const struct udisk *d) {
+    if (d->blk_flags & QUERY_BLK_REMOVABLE) return "";
+    return d->blk_flags & QUERY_BLK_SOLID ? "SSD" : d->blk_flags & QUERY_BLK_SPINNING ? "HDD" : "";
 }
 
 int udisk_live_root(void) {

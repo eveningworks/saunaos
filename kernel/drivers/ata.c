@@ -112,6 +112,8 @@ DRIVER_DECLARE("ata", "block", "ATA/IDE disk, PIO and busmaster DMA");
 
 static int g_present = 0;
 // IDENTIFY word 169 bit 0 -- see ata_trim() at the end of this file.
+static uint32_t g_rotation;
+uint32_t ata_rotation(void) { return g_rotation; }
 static int g_trim_supported = 0;
 
 // Total addressable sectors, from IDENTIFY words 60-61 (the 28-bit LBA
@@ -1171,6 +1173,7 @@ void ata_init(void) {
     // Asked rather than assumed -- issuing an unsupported command gets
     // an ABRT and, on some real controllers, a wedged channel.
     g_trim_supported = (identify[169] & 0x0001) != 0;
+    g_rotation = ata_identify_rotation(identify);
 
     g_present = 1;
 

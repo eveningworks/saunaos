@@ -148,6 +148,16 @@ int main(void) {
                 "only the new partition's steps went: p2 is still to be deleted");
     udiskops_clear(&g_q);
 
+    struct udisk kind = { .blk_flags = QUERY_BLK_SOLID };
+    int ssd = !strcmp(udisk_medium_name(&kind), "SSD");
+    kind.blk_flags = QUERY_BLK_SPINNING;
+    int hdd = !strcmp(udisk_medium_name(&kind), "HDD");
+    kind.blk_flags = QUERY_BLK_SPINNING | QUERY_BLK_REMOVABLE;
+    int usb = !udisk_medium_name(&kind)[0];
+    kind.blk_flags = 0;
+    utest_check(ssd && hdd && usb && !udisk_medium_name(&kind)[0],
+                "an SSD and a hard disk are named, a USB disk and one that does not say are not");
+
     int lost = -1;
     struct udiskop sh = op(UDISKOP_RESIZE, G2, 2 * GIB);   // no filesystem said: the table alone
     utest_check(!udiskops_add(&g_q, udisk_named(&g_scan, "fixq4"), &sh, 0) &&

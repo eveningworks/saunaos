@@ -39,6 +39,7 @@ before writing a rate here, and before believing an old one.
 
 ## Every run -- reproducible
 
+- [ ] **`disks_test.py --kvm`: ESCAPE DOES NOT STOP DISKS' OWN CHECK, AND THE TWO CHECKS AFTER IT GO RED WITH IT** (2027-01-01: 6 of 8 under KVM, 1 of 2 of them on the night's 964fe4453; 0 of 1 under TCG) -- details in test-flakes-details.md
 - [ ] **UNDER `gui_regress.py --kvm`, `desktop_entries_test` AND `fm_progress_test` FAIL EVERY RUN: THEIR FIXTURES ARE SIZED FOR TCG'S SPEED** (2026-11-25, 3 runs in 3 at 9640fcea and after, the tree before stage C included; both pass under TCG) -- details in test-flakes-details.md
 - [ ] **`w16probe.exe` DOES NOT FINISH ON THE 3.11 REFERENCE VM** (2026-11-02) -- details in test-flakes-details.md
 - [ ] **IN A CLAUDE CODE CLOUD CONTAINER FIVE CHECKS FAIL THAT THE DEV BOX PASSES** (2026-10-23; `browser_test`, `fm_bigdir_test`, `usb_test`'s leases, `sleep_test`, two tick-timed KTESTs) -- details in test-flakes-details.md

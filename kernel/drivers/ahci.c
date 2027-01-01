@@ -192,6 +192,7 @@ struct drive {
     uint64_t sectors;
     int lba48;
     int trim;                      // IDENTIFY word 169 bit 0
+    uint32_t rotation;             // ata_identify_rotation()
     char model[41];
 
     // The handler's view of the port. Its ADDRESS (the drive) is also
@@ -755,6 +756,7 @@ static int identify(struct drive *d) {
 
     // Word 169 bit 0: DATA SET MANAGEMENT's TRIM bit is supported.
     d->trim = (id[169] & 0x0001) != 0;
+    d->rotation = ata_identify_rotation(id);
     // Word 76 bit 8: NCQ; word 75 bits 4:0: its queue depth minus one.
     d->ncq_drive_depth = (id[76] & (1u << 8)) ? (id[75] & 0x1F) + 1 : 0;
 
@@ -1122,6 +1124,11 @@ int ahci_trim(int drive, uint64_t lba, uint32_t count) {
     if (count == 0) return 0;
     struct blk_range one = { lba, count };
     return ahci_trim_ranges(drive, &one, 1);
+}
+
+uint32_t ahci_rotation(int drive) {
+    struct drive *d = drive_at(drive);
+    return d ? d->rotation : 0;
 }
 
 int ahci_trim_supported(int drive) {

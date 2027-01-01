@@ -373,6 +373,7 @@ Full entries: [`docs/tools/tests-sweep.md`](tools/tests-sweep.md).
 - `device_count_test.py` -- More devices than the old fixed tables held: PCI past 32, USB past 8
 - `disc_desktop_test.py` -- Disc images on the desktop: an .iso mounted as a CD drive from the File
 - `diskmark_test.py` -- Drive Disk Mark (userland/apps/apps/diskmark/diskmark.c) and assert on it
+- `disks_icons_test.py` -- Disks shows what a drive is made of: an SSD, a hard disk, or neither when it does not say
 - `disks_resize_test.py` -- Disks' Resize dialog (R1) on a guest of its own
 - `disks_test.py` -- Disks (userland/apps/apps/disks/disks.c) on a guest of its own
 - `doc_test.py` -- /bin/doc: the pages reach the machine, and the command finds them

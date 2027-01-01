@@ -64,6 +64,7 @@ static void fill(struct block_device *d, int drive) {
         d->trim = ahci_blk_trim;
         d->trim_ranges = ahci_blk_trim_ranges;
     }
+    d->medium = blk_medium_of_rotation(ahci_rotation(drive));
     d->model = ahci_model(drive);
     d->pci = ahci_drive_pci(drive);
 }

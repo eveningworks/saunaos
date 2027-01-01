@@ -186,8 +186,7 @@ void uui_places_refresh(struct uui_places *p) {
             r->persistent = (fs.flags & QUERY_FS_PERSISTENT) != 0;
             r->readonly = (fs.flags & QUERY_FS_RDONLY) != 0;
             r->image = (fs.flags & QUERY_FS_IMAGE) != 0;
-            r->icon = r->image ? "drive-cd" : remote ? "drive-network" : removable ? "drive-usb"
-                    : r->persistent ? "drive" : "drive-ram";
+            r->icon = uvolinfo_icon((uint32_t)fs.flags);
             r->removable = removable;
             strlcpy(r->dev, fs.device, sizeof r->dev);
             r->total = fs.total_bytes;

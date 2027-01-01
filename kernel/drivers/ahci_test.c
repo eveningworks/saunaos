@@ -8,6 +8,7 @@
 // on a partitioned disk.
 #include "ktest.h"
 #include "ahci.h"
+#include "ata.h"     // ata_identify_rotation()
 #include "pci.h"
 #include "heap.h"
 #include "string.h"
@@ -23,6 +24,20 @@ static int hba_on_bus(void) {
         if (d && d->class_code == 0x01 && d->subclass == 0x06) return 1;
     }
     return 0;
+}
+
+KTEST("ahci", "a drive's own word says SSD or spinning, and nothing else does") {
+    static uint16_t id[256];
+    static const struct { uint16_t word; enum blk_medium is; } SAYS[] = {
+        { 1, BLK_MEDIUM_SOLID }, { 0x0401, BLK_MEDIUM_SPINNING }, { 7200, BLK_MEDIUM_SPINNING },
+        { 0, BLK_MEDIUM_UNKNOWN }, { 2, BLK_MEDIUM_UNKNOWN }, { 0x0400, BLK_MEDIUM_UNKNOWN },   // reserved values
+        { 0xFFFF, BLK_MEDIUM_UNKNOWN },
+    };
+    id[169] = 1;   // TRIM is not the answer: emulated disks claim it
+    for (unsigned i = 0; i < sizeof SAYS / sizeof SAYS[0]; i++) {
+        id[217] = SAYS[i].word;
+        KTEST_ASSERT_EQ((int)blk_medium_of_rotation(ata_identify_rotation(id)), (int)SAYS[i].is);
+    }
 }
 
 KTEST("ahci", "a controller on the bus was claimed and a drive identified") {

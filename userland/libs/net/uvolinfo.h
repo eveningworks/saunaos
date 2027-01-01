@@ -33,6 +33,7 @@ struct uvolinfo {
     // A DISC IMAGE mounted from a file (QUERY_FS_IMAGE): a CD drive, read-only;
     // `source` is the image's path ("..."-ended when longer).
     int image;
+    const char *icon;          // uvolinfo_icon()'s
     // A share's, or an image's.
     char source[64];           // "//nas/media", "/home/Downloads/disc.iso"
     int state;                 // USERFS_ST_*
@@ -41,6 +42,12 @@ struct uvolinfo {
     char user[64], domain[64]; // from that file; "" anonymous
     int remembered;            // a password hash is saved
 };
+
+// THE ICON OF A VOLUME, by what QUERY_FS_* says of it: the one place that
+// chooses, so it looks the same wherever it is listed. Not whether it is on
+// an SSD: two volumes of one drive would read as two drives. Disks, which
+// lists the drives themselves, shows that (udisk_medium_name()).
+const char *uvolinfo_icon(uint32_t fs_flags);
 
 // The volume mounted exactly at `point`: 1, or 0 when nothing is.
 int uvolinfo_load(const char *point, struct uvolinfo *out);

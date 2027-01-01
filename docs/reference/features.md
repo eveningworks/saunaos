@@ -1083,7 +1083,8 @@ time from the last run),
 can be stopped, and keeps every run in a history compared with the one
 before.
 
-**Disks** shows every drive -- model, size, partition table -- and a
+**Disks** shows every drive -- model, size, partition table, and whether it
+is an SSD, a hard disk or a USB stick, by its icon and in words -- and a
 map of its partitions and free space, GNOME Disks' shape. On any disk
 but the system's it makes a partition in free space (a new GPT on a
 blank disk), formats one tfs3 or FAT32, mounts and unmounts it under

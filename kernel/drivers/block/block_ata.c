@@ -60,5 +60,6 @@ void blk_ata_init(void) {
     // device registered is exactly what "RAM-only" means downstream.
     if (!ata_present()) return;
     ATA_DEV.model = ata_model();
+    ATA_DEV.medium = blk_medium_of_rotation(ata_rotation());
     blk_register(&ATA_DEV);
 }
