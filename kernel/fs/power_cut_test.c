@@ -211,3 +211,66 @@ int cut_frees(const struct cut_rig *rig) {
     for (int i = 0; i < 3; i++) bad += cut_everywhere(rig, &CASES[i], 0);
     return bad;
 }
+
+// ---- a burst ---------------------------------------------------------------
+
+// A COPY OF MANY FILES WITH ONE SYNC AT ITS END, what a stick gets
+// (vfs.c's owe()): at any cut a name is missing, empty or its whole file,
+// and no two share a cluster -- a delete in the middle frees some.
+static const char *const BURST[] = { "/b0", "/one/b1", "/b2", "/two/b3", "/one/b4", "/b5" };
+enum { NBURST = sizeof BURST / sizeof BURST[0] };
+static int burst_act(const struct cut_rig *rig, const struct cut_move *m) {
+    (void)m;
+    for (int i = 0; i < NBURST; i++) {
+        if (i == 3 && !F()->del(ST, "/f")) return 0;
+        if (!F()->touch(ST, BURST[i]) || !cut_put(rig, BURST[i], 4 + i)) return 0;
+    }
+    return 1;
+}
+static int burst_whole(const struct cut_rig *rig, const struct cut_move *m, int over) {
+    (void)m;
+    if (!cut_put(rig, "/after", 3) || cut_state(rig, "/after", 3) != 1) return 0;
+    if (over ? F()->exists(ST, "/f") : cut_state(rig, "/f", 1) < 0) return 0;
+    for (int i = 0; i < NBURST; i++) {
+        int is = cut_state(rig, BURST[i], 4 + i);
+        if (is != 1 && (over || (is < 0 && F()->size(ST, BURST[i]) != 0))) return 0;
+    }
+    return 1;
+}
+
+int cut_burst(const struct cut_rig *rig) {
+    static const struct cut_case C = { "burst", free_setup, burst_act, burst_whole };
+    return cut_everywhere(rig, &C, 0);
+}
+
+// The sector a refused write was for may hold the names of files already
+// reported done, and the FAT edits they need.
+int refuse_burst(const struct cut_rig *rig) {
+    int bad = 0;
+    for (int n = 1, over = 0; !over; n++) {
+        const struct block_device *dev = n < 64 ? round_begin(rig, 1, 0) : 0;
+        if (!dev || !free_setup(rig, 0) || !synced(rig)) {
+            klog_printf("refuse: burst, write %d: no set-up\n", n);
+            return bad + 1;
+        }
+        int done[NBURST], was = bad;
+        *rig->refuse = n;
+        for (int i = 0; i < NBURST; i++) {
+            if (i == 3) F()->del(ST, "/f");
+            if (i == 5) F()->rename(ST, BURST[1], "/one/moved");   // beside b4, whose name waits with it
+            done[i] = F()->touch(ST, BURST[i]) && cut_put(rig, BURST[i], 4 + i);
+        }
+        int refused = !synced(rig);          // the settle may be what it hits
+        over = *rig->refuse != 0;
+        *rig->refuse = 0;
+        if (!synced(rig)) bad++;             // and the next one lands it all
+        F()->umount(ST, dev);
+        if (F()->init(ST, dev, 0) != 1 || !cut_put(rig, "/after", 3) || cut_state(rig, "/after", 3) != 1) bad++;
+        else for (int i = 0; i < NBURST; i++)
+            if (done[i] && cut_state(rig, BURST[i], 4 + i) != 1 &&
+                !(i == 1 && cut_state(rig, "/one/moved", 4 + i) == 1)) bad++;
+        if (bad != was)
+            klog_printf("refuse: %s burst, write %d (at the sync: %d): %d not whole\n", F()->name, n, refused, bad - was);
+    }
+    return bad;
+}

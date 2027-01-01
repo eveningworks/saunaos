@@ -12,12 +12,14 @@
 #include "storage_config.h"
 #include "fs.h"
 #include "heap.h"
+#include "errno.h"
 #include "string.h"
 #include "scheduler.h"   // waiting out automountd
 #include "clocksource.h"
 #include "barrier.h"     // cpu_relax()
 #include "tmppath.h"
 #include "fs_defer.h"
+#include "stick_writers.h"
 #include "syscalls.h" // an open file's description, closed for real
 #include "kfmt.h"   // klog_printf: the flush counts
 #include "timer.h"
@@ -37,10 +39,11 @@ static int yk_read(const struct block_device *self, uint64_t lba, int count, voi
     return 1;
 }
 
-static int g_writes;
+static int g_writes, g_refuse_writes;
 static int yk_write(const struct block_device *self, uint64_t lba, int count, const void *buf) {
     (void)self;
     g_writes++;
+    if (g_refuse_writes) return 0;
     if (g_unplugged || !g_disk || count <= 0 || lba + (uint64_t)count > YK_SECTORS) return 0;
     k_memcpy(g_disk + lba * 512, buf, (uint32_t)count * 512);
     return 1;
@@ -48,7 +51,14 @@ static int yk_write(const struct block_device *self, uint64_t lba, int count, co
 
 static int yk_xfer(const struct block_device *self) { (void)self; return 64; }
 static int g_flushes;
-static int yk_flush(const struct block_device *self) { (void)self; g_flushes++; return !g_unplugged; }
+static const struct mount *g_watch;   // is a settle seen while it runs?
+static int g_seen_in_flight;
+static int yk_flush(const struct block_device *self) {
+    (void)self;
+    g_flushes++;
+    if (g_watch) g_seen_in_flight |= stick_unsettled(scheduler_current_tgid(), g_watch);
+    return !g_unplugged;
+}
 static void yk_release(const struct block_device *self) { (void)self; g_released++; }
 
 static const struct block_device YK_DEV = {
@@ -297,7 +307,9 @@ static const struct mount *mount_of(const char *pt) {
 
 // The TFS3 stick, mounted under `batched` so a commit can be deferred at
 // all; 0 when any of that failed. Undone by yank_down().
-static int g_was_strict, g_was_batched;
+// Every close settles here, as before [settled] runs; a test of the burst
+// stands in for that thread with fs_settle_thread_for_test(1).
+static int g_was_strict, g_was_batched, g_was_thread;
 static int yank_up_as(const struct fs_ops *fs) {
     if (!build_disk()) return 0;
     if (!g_snap) g_snap = kmalloc(YK_SECTORS * 512u);
@@ -308,11 +320,15 @@ static int yank_up_as(const struct fs_ops *fs) {
     storage_config_set_mode_for_test(1, 1);
     fs_mkdir(point());
     const char *why = "";
-    return mount_add(part->dev, fs->name, point(), 0, 0, &why) == 1;
+    if (mount_add(part->dev, fs->name, point(), 0, 0, &why) != 1) return 0;
+    g_was_thread = fs_settle_thread_for_test(0);
+    return 1;
 }
 static int yank_up(void) { return yank_up_as(&tfs3_ops); }
 static void yank_down(void) {
     const char *why = "";
+    g_refuse_writes = 0;
+    fs_settle_thread_for_test(g_was_thread);
     storage_config_set_mode_for_test(g_was_strict, g_was_batched);
     mount_remove(point(), &why);
     fs_delete(point());
@@ -616,4 +632,238 @@ KTEST("blk-gone", "a TFS3 read run across a staged block sees the staged bytes")
     KTEST_ASSERT(staged);
     KTEST_ASSERT(seen);
     KTEST_ASSERT(disk_half);
+}
+
+// ---- a burst: one settle a second (vfs.c's owe()) ----------------------
+
+enum { BURST = 24, BURST_LEN = 1500 };
+static const char *burst_name(char *out, size_t cap, const char *dir, int i) {
+    k_snprintf(out, cap, "%s/Copied file %d.bin", dir, i);
+    return out;
+}
+static void burst_fill(char *b, int i) { for (int k = 0; k < BURST_LEN; k++) b[k] = (char)(i * 13 + k); }
+
+// BURST files as `cp` makes them, one lone settle before so that the burst
+// starts inside its second; then `exit` or not. What it cost, and how many
+// files the stick holds, whole, when it is pulled right after.
+static int burst_run(const struct fs_ops *fs, int exit, int *writes, int *flushes, int *held, int *clean) {
+    static char b[BURST_LEN], back[BURST_LEN];
+    char path[FS_PATH_MAX];
+    int ok = yank_up_as(fs);
+    int up = ok;
+    if (up) fs_settle_thread_for_test(1);
+    ok = ok && fs_touch(file_on());
+    g_writes = g_flushes = 0;
+    for (int i = 0; ok && i < BURST; i++) {
+        burst_fill(b, i);
+        burst_name(path, sizeof path, point(), i);
+        ok = fs_touch_deferred(path) && fs_write_range_deferred(path, 0, b, BURST_LEN);
+        fs_settle_path(path);
+    }
+    if (exit) fs_settle_exit(scheduler_current_tgid());
+    *writes = g_writes;
+    *flushes = g_flushes;
+    snap_take();   // pulled
+    if (up) yank_down();
+    *held = *clean = 0;
+    struct fs_scratch sc;
+    if (!mount_scratch_begin(fs, &sc)) return 0;
+    if (fs->init(sc.st, &SNAP_DEV, 0) == 1) {
+        for (int i = 0; i < BURST; i++) {
+            burst_fill(b, i);
+            burst_name(path, sizeof path, "", i);
+            *held += fs->size(sc.st, path) == BURST_LEN &&
+                     fs->read_range(sc.st, path, 0, back, BURST_LEN) == BURST_LEN &&
+                     k_memcmp(back, b, BURST_LEN) == 0;
+        }
+        static struct fs_check_result res;
+        k_memset(&res, 0, sizeof res);
+        *clean = fs->check(sc.st, 0, &res, 0) == 1 && res.referenced_but_free == 0 &&
+                 res.double_allocated == 0 && res.out_of_range == 0 && res.dir_errors == 0;
+        if (fs->umount) fs->umount(sc.st, &SNAP_DEV);
+    }
+    mount_scratch_end(&sc);
+    klog_printf("ktest: %s, a burst of %d files: %d writes, %d flushes, %d on the stick\n",
+                fs->name, BURST, *writes, *flushes, *held);
+    return ok;
+}
+
+// Writes: the files' own, plus bookkeeping that no longer grows with every
+// file -- five a file before on FAT32, ten on TFS3.
+KTEST("blk-gone", "a burst of files on a FAT32 stick settles once, all there when the program exits") {
+    int writes, flushes, held, clean;
+    KTEST_ASSERT(burst_run(&fat32_ops, 1, &writes, &flushes, &held, &clean));
+    KTEST_ASSERT_EQ(held, BURST);
+    KTEST_ASSERT(clean);
+    KTEST_ASSERT(flushes <= BURST / 4);
+    KTEST_ASSERT(writes <= BURST * 5 / 2);
+}
+
+KTEST("blk-gone", "a burst of files on a TFS3 stick settles once, all there when the program exits") {
+    int writes, flushes, held, clean;
+    KTEST_ASSERT(burst_run(&tfs3_ops, 1, &writes, &flushes, &held, &clean));
+    KTEST_ASSERT_EQ(held, BURST);
+    KTEST_ASSERT(clean);
+    KTEST_ASSERT(flushes <= BURST / 2);
+    KTEST_ASSERT(writes <= BURST * 5);
+}
+
+KTEST("blk-gone", "a stick pulled inside a burst loses its last files and nothing else") {
+    int writes, flushes, held, clean;
+    KTEST_ASSERT(burst_run(&fat32_ops, 0, &writes, &flushes, &held, &clean));
+    KTEST_ASSERT(held < BURST);   // or nothing was held back, and this tests nothing
+    KTEST_ASSERT(clean);
+}
+
+// A MOVE TO A STICK is a copy and a delete elsewhere: the copy is on the
+// stick before the source goes, and the source stays when it cannot be.
+KTEST("blk-gone", "deleting a file elsewhere lands what this program wrote to a stick first") {
+    static char b[BURST_LEN];
+    int up = yank_up();
+    if (up) fs_settle_thread_for_test(1);
+    burst_fill(b, 1);
+    static char keep[FS_PATH_MAX], other[FS_PATH_MAX];
+    tmppath(keep, sizeof keep, TMP_PERSISTENT, "gone-src");
+    tmppath(other, sizeof other, TMP_PERSISTENT, "gone-src2");
+    int ok = up && fs_write(keep, "x", 0) && fs_write(other, "x", 0) && fs_touch(file_on());   // settles: the burst starts
+    ok = ok && fs_write_range_deferred(file_on(), 0, b, BURST_LEN);
+    fs_settle_path(file_on());                 // the close, inside the second: left owed
+    const struct mount *m = up ? mount_of(point()) : 0;
+    int owed = m && m->settle_owed;
+    int deleted = ok && fs_delete(keep);
+    snap_take();
+    int same = 0;
+    int64_t size = snap_file(b, BURST_LEN, &same);
+    ok = ok && fs_write_range_deferred(file_on(), 0, b, BURST_LEN);
+    g_refuse_writes = 1;
+    int refused = ok && !fs_delete(other) && fs_exists(other);
+    int after = ok && fs_delete(other);        // told once: a later delete is not held to it
+    // A settle that fails inside a writer's own call fails that call, and
+    // the next one does not hear of it again.
+    if (m) ((struct mount *)m)->settle_owed = coarse_ticks() - COARSE_HZ;
+    int told = ok && !fs_touch_deferred(file_on());
+    g_refuse_writes = 0;
+    told = told && fs_touch_deferred(file_on());
+    if (up) yank_down();
+    fs_delete(keep);
+    fs_delete(other);
+    KTEST_ASSERT(ok);
+    KTEST_ASSERT(owed);
+    KTEST_ASSERT(deleted);
+    KTEST_ASSERT_EQ(size, (int64_t)BURST_LEN);
+    KTEST_ASSERT(same);
+    KTEST_ASSERT(refused);
+    KTEST_ASSERT(after);
+    KTEST_ASSERT(told);
+}
+
+// [settled] itself: a burst that stopped, its program still running.
+KTEST("blk-gone", "a file closed and left is on the stick about a second later") {
+    int up = yank_up();
+    if (up && !g_was_thread) { yank_down(); KTEST_SKIP("the thread is not running"); }
+    static char b[BURST_LEN];
+    burst_fill(b, 2);
+    if (up) fs_settle_thread_for_test(1);
+    int ok = up && fs_touch(file_on()) && fs_write_range_deferred(file_on(), 0, b, BURST_LEN);
+    fs_settle_path(file_on());
+    const struct mount *m = up ? mount_of(point()) : 0;
+    int owed = m && m->settle_owed;
+    uint64_t until = clocksource_now_ns() + 30000000000ull;   // a hang guard, not the assertion
+    while (m && m->settle_owed && clocksource_now_ns() < until)
+        if (!scheduler_block_kernel_until(&g_wait_chan, SCHED_WAIT_TIMER, clocksource_now_ns() + 20000000ull)) cpu_relax();
+    int settled = m && !m->settle_owed;
+    snap_take();
+    int same = 0;
+    int64_t size = snap_file(b, BURST_LEN, &same);
+    if (up) yank_down();
+    KTEST_ASSERT(ok);
+    KTEST_ASSERT(owed);
+    KTEST_ASSERT(settled);
+    KTEST_ASSERT_EQ(size, (int64_t)BURST_LEN);
+    KTEST_ASSERT(same);
+}
+
+// ---- whose change it is (stick_writers.h) ------------------------------
+
+KTEST("blk-gone", "a lost write is told once, to the process it was, and to no other") {
+    enum { A = 900001, B = 900002, C = 900003 };   // no such processes
+    static struct mount m1, m2;
+    uint32_t gen;
+    KTEST_ASSERT(stick_wrote(&m1, A) && stick_wrote(&m1, B) && stick_wrote(&m2, B));
+    KTEST_ASSERT(stick_waits(A, 0, &gen) == &m1 && !stick_waits(A, &m1, &gen) && !stick_waits(C, 0, &gen));
+    uint32_t f1 = stick_settle_begin(&m1);
+    KTEST_ASSERT(stick_unsettled(A, &m1));         // in flight is not landed
+    KTEST_ASSERT(stick_wrote(&m1, A));             // and A writes on meanwhile
+    uint32_t f2 = stick_settle_begin(&m1);         // a second settle carries the first's too
+    stick_settle_end(f1, 1);
+    KTEST_ASSERT(stick_unsettled(A, &m1) && stick_unsettled(B, &m1));
+    stick_settle_end(f2, 0);
+    KTEST_ASSERT(!stick_take_failure(C, 0) && !stick_take_failure(B, &m2));
+    KTEST_ASSERT(stick_take_failure(A, 0) && !stick_take_failure(A, 0));
+    KTEST_ASSERT(!stick_waits(A, 0, &gen));
+    KTEST_ASSERT(stick_take_failure(B, &m1) && stick_unsettled(B, &m2));
+    for (int i = 0; i < 40; i++) KTEST_ASSERT(stick_wrote(&m2, 910000 + i));   // the table grows
+    KTEST_ASSERT(stick_unsettled(910000, &m2) && stick_unsettled(910039, &m2));
+    stick_forget_mount(&m2);
+    KTEST_ASSERT(!stick_waits(B, 0, &gen) && !stick_waits(910039, 0, &gen));
+}
+
+KTEST("blk-gone", "another process's exit settles nothing of this one's, and its own does") {
+    int up = yank_up_as(&fat32_ops), me = scheduler_current_tgid();
+    static char b[BURST_LEN];
+    if (up) fs_settle_thread_for_test(1);
+    burst_fill(b, 3);
+    int ok = up && fs_touch(file_on()) && fs_write_range_deferred(file_on(), 0, b, BURST_LEN);
+    const struct mount *m = up ? mount_of(point()) : 0;
+    g_watch = m;
+    g_seen_in_flight = 0;
+    fs_settle_exit(900001);
+    int waited = m && stick_unsettled(me, m);
+    fs_settle_exit(me);
+    g_watch = 0;
+    int landed = m && !stick_unsettled(me, m);
+    if (up) yank_down();
+    KTEST_ASSERT(ok);
+    KTEST_ASSERT(waited);
+    KTEST_ASSERT(landed);
+    KTEST_ASSERT(g_seen_in_flight);   // a delete looking now would have waited
+}
+
+// [settled] met a stick that refused. The stick takes writes again, so the
+// fsync() itself has nothing to fail on -- and must still say so, once.
+KTEST("blk-gone", "fsync and a new date say what the background settle lost, and the files still land") {
+    int up = yank_up_as(&fat32_ops);
+    if (up && !g_was_thread) { yank_down(); KTEST_SKIP("the thread is not running"); }
+    static char b[BURST_LEN];
+    int me = scheduler_current_tgid(), ok = up, said[2] = { 0, 0 }, again = 0, rc[2] = { 0, 0 };
+    if (up) fs_settle_thread_for_test(1);
+    const struct mount *m = up ? mount_of(point()) : 0;
+    for (int round = 0; ok && round < 2; round++) {
+        burst_fill(b, 4 + round);
+        ok = fs_touch(file_on()) && fs_write_range_deferred(file_on(), 0, b, BURST_LEN);
+        g_refuse_writes = 1;
+        uint64_t until = clocksource_now_ns() + 30000000000ull;   // a hang guard, not the assertion
+        while (stick_unsettled(me, m) && clocksource_now_ns() < until)
+            if (!scheduler_block_kernel_until(&g_wait_chan, SCHED_WAIT_TIMER, clocksource_now_ns() + 20000000ull)) cpu_relax();
+        g_refuse_writes = 0;
+        if (round) said[1] = (rc[1] = fs_set_mtime_deferred(file_on(), 1700000000, 0)) == -EIO;
+        else said[0] = !fs_sync_path(file_on());
+        again += fs_sync_path(file_on());
+    }
+    snap_take();
+    if (up) yank_down();
+    int size = 0;
+    struct fs_scratch sc;
+    if (mount_scratch_begin(&fat32_ops, &sc)) {
+        if (fat32_ops.init(sc.st, &SNAP_DEV, 0) == 1) {
+            size = snap_fat_file(sc.st, "/a.txt", b, BURST_LEN);
+            if (fat32_ops.umount) fat32_ops.umount(sc.st, &SNAP_DEV);
+        }
+        mount_scratch_end(&sc);
+    }
+    KTEST_ASSERT(ok);
+    KTEST_ASSERT(said[0]);
+    KTEST_ASSERT(said[1]);
+    KTEST_ASSERT_EQ(again, 2);
+    KTEST_ASSERT(size);
 }

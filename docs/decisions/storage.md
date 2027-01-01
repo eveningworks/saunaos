@@ -4662,6 +4662,20 @@ to UEFI in place (`install --bootloader confirm`) and back.
 
 ## A removable disk settles a file written through an open file at its close, not at every call
 
+**Since 2027-01-01 a burst of files is settled once a SECOND, not once per
+file** (the maintainer's choice of three). The per-file promise cost five
+writes a file on FAT32 and ten on TFS3; fewer needed metadata written on a
+schedule. The others: only FAT32's second FAT and FSInfo put off (about
+half the gain, FAT32 only, and two FATs that differ after a pull), and a
+full write cache as Linux has (the fastest, but a stick pulled without
+Eject loses files a finished copy reported). Kept: **when a copy says it
+is done, every file is on the stick** -- its exit settles, the File
+Manager asks before it says so, and a move's delete waits for its copy.
+Given up: a pull DURING a copy can lose the last second of files and not
+only the one being written. `[settled]` is the worker thread the text
+below says did not exist; kernel threads came with the journal's commits.
+The rest of this entry is how it was before.
+
 Chosen 2026-10-31 (`kernel/fs/vfs.c`'s `owe()`, `kernel/include/kernel/fs_defer.h`,
 `file_fd_release()`).
 

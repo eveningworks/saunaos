@@ -94,6 +94,11 @@ int ufilecmd_run(struct ufilecmd *c, char *const *arg, int n) {
             c->failed = 1;
         }
     }
+    int late = ufileop_settle(&c->op);
+    if (late) {
+        cmd_fail_msg(c->name, dst, strerror(-late));
+        c->failed = 1;
+    }
     fflush(stdout);
     return c->failed ? 1 : 0;
 }

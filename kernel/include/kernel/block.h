@@ -128,9 +128,9 @@ struct block_device {
     uint32_t block_size;
 
     // A disk a person can PULL: a USB stick, a card. Its mounts get
-    // QUICK REMOVAL (vfs.c's settle(): every call that changed anything
-    // is synced and flushed before it returns -- Windows' default for
-    // such a disk), and it may later go away (blk_device_gone()).
+    // QUICK REMOVAL (vfs.c's settle(): a change by path is on it before the
+    // call returns, one through an open file within about a second and
+    // before its program exits), and it may later go away (blk_device_gone()).
     // Inherited by its partitions.
     int removable;
     // Not for automountd, either way: it neither mounts this disk nor

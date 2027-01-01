@@ -1,8 +1,9 @@
 // The calls the fd layer makes for a file it holds open for writing:
-// fs.h's, except that on a removable disk the change is SETTLED when the
-// file closes (fs_settle_path()), or by a later write once a second has
-// passed, rather than before each call returns -- vfs.c's owe(). For a
-// call by path, which has no close to wait for, use fs.h's.
+// fs.h's, except that on a removable disk the change is SETTLED at most
+// once a second -- at a file's close (fs_settle_path()), by a later write,
+// at the writer's exit or by a thread -- rather than before each call
+// returns: vfs.c's owe(). For a call by path, which has no close to wait
+// for, use fs.h's.
 #ifndef FS_DEFER_H
 #define FS_DEFER_H
 
@@ -46,7 +47,15 @@ unsigned fs_lockless_at(const char *path);
 void fs_note_watchers(const char *path);
 
 // The close: settle the volume holding `path` if a deferred call there
-// left anything owed. A no-op on a fixed disk, or when nothing is owed.
+// left anything owed, unless the last settle is under a second old. A
+// no-op on a fixed disk, or when nothing is owed.
 void fs_settle_path(const char *path);
+
+// A process is gone, its files closed: settle every volume it left owed.
+void fs_settle_exit(int tgid);
+
+// Whether a close may leave its settle to the thread; the old answer. For
+// a test, which stands in for it.
+int fs_settle_thread_for_test(int running);
 
 #endif

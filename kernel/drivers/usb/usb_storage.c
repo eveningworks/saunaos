@@ -24,8 +24,8 @@
 // that window -- only its DMA buffer, once no LUN is held (release()) and
 // no transfer is in flight (`busy`). A few hundred bytes a plug.
 //
-// QUICK REMOVAL is the block layer's (`removable`): every write is
-// flushed before the call that made it returns, so this driver adds no
+// QUICK REMOVAL is the mount layer's (`removable`, vfs.c's settle()): it
+// says when a change must be on the stick, so this driver adds no
 // cache of its own and forwards a flush as SYNCHRONIZE CACHE.
 #include "usb.h"
 #include "usb_driver.h"

@@ -46,6 +46,10 @@ int cut_renames(const struct cut_rig *rig, const struct cut_move *m, int n);
 int cut_replaces(const struct cut_rig *rig, const struct cut_move *m, int n);
 int cut_mkdir(const struct cut_rig *rig);
 int cut_frees(const struct cut_rig *rig);    // delete, truncate, overwrite
+int cut_burst(const struct cut_rig *rig);    // files written one after another, nothing synced between
+// A burst with each write in turn refused once: what was reported written is
+// there after the next sync, whole, and nothing shares its clusters.
+int refuse_burst(const struct cut_rig *rig);
 // One write REFUSED instead; `*failed` counts the renames that said so.
 int refuse_renames(const struct cut_rig *rig, int *failed);
 

@@ -726,7 +726,7 @@ int scheduler_kill(int pid, int exit_code) {
     // window buffers from the compositor and clears the compositor role
     // if this was the desktop -- both of those reach into address
     // spaces and must happen while this one still exists.
-    syscall_process_kill_cleanup(procs[slot].pml4_phys);
+    syscall_process_kill_cleanup(procs[slot].pml4_phys, procs[slot].tgid);
     procs[slot].pml4_phys = 0; // nothing may follow this pointer again
     reparent_children(pid);
 

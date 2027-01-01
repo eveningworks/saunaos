@@ -334,7 +334,7 @@ static int copy_file(struct ufileop *s, const struct ufileop_policy *p,
     int keep_going = 1, whole = 1;
 
     // A MiB a call where the file has one (SYS_WRITE_MAX): on a stick
-    // every write is a commit and a flush. Sized to the file, and the
+    // every write is a command of its own. Sized to the file, and the
     // state's own 64 KiB when the heap says no.
     size_t cap = total < SYS_WRITE_MAX ? (size_t)total : SYS_WRITE_MAX;
     char *big = cap > sizeof s->buf ? malloc(cap) : NULL;
@@ -374,8 +374,45 @@ static int copy_file(struct ufileop *s, const struct ufileop_policy *p,
     if (twin) link_met(s, twin);
     else if (linked && id.st_nlink > 1) link_remember(s, &id, dst);
     if (copied) *copied = 1;
+    free(s->last);
+    s->last = strdup(dst);
     landed(p, src, dst);
     return keep_going;
+}
+
+// Is `path` on a disk a person can pull? The longest mount above it says.
+static int on_stick(const char *path) {
+    struct query_fsinfo fs;
+    size_t best = 0;
+    int yes = 0;
+    for (unsigned i = 0; sys_query_record(QUERY_FSINFO, i, &fs, sizeof fs) > 0; i++) {
+        size_t n = strlen(fs.point);
+        if (!(fs.flags & QUERY_FS_MOUNTED) || n < best || strncmp(path, fs.point, n) != 0) continue;
+        if (n > 1 && path[n] && path[n] != '/') continue;
+        best = n;
+        yes = (fs.flags & QUERY_FS_REMOVABLE) != 0;
+    }
+    return yes;
+}
+
+int ufileop_settle(struct ufileop *s) {
+    if (!s->last) return 0;
+    char *full = s->last[0] == '/' ? 0 : realpath(s->last, 0);
+    if (full) { free(s->last); s->last = full; }
+    if (!on_stick(s->last)) {   // a fixed disk keeps its own schedule
+        free(s->last);
+        s->last = 0;
+        return 0;
+    }
+    // fsync() is the whole volume's here (SYS_FSYNC), so one file will do.
+    int fd = sys_open(s->last, 0), rc = 0;
+    if (fd >= 0) {   // else renamed since, or not ours to read: the kernel lands it in a second
+        if (fsync(fd) < 0) rc = -errno;
+        sys_close(fd);
+    }
+    free(s->last);
+    s->last = 0;
+    return rc;
 }
 
 // --- trees ------------------------------------------------------------

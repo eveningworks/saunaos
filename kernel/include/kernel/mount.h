@@ -118,8 +118,9 @@ struct mount {
 
     // On a REMOVABLE disk: the coarse tick at which a change made through
     // an open file first went unsettled (vfs.c's owe()), 0 when nothing
-    // is owed. Written under the lock.
-    uint64_t settle_owed;
+    // is owed, and the tick the last settle ended. Written under the lock.
+    // Whose changes they are: stick_writers.h.
+    uint64_t settle_owed, settle_last;
 
     // The FILE this mount reads its volume from (a disc image), "" when
     // it has a device or none. A struct's path: FS_PATH_STORED_MAX.

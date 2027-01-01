@@ -33,8 +33,8 @@
 #include <fcntl.h>
 #include <unistd.h>
 
-// A write per 64 KiB, not per KiB: on a quick-removal stick every
-// write() is a commit and a device flush (vfs.c's settle()).
+// A write per 64 KiB, not per KiB: on a USB stick every
+// write() is a command of its own.
 #define CHUNK (64 * 1024)
 static uint8_t g_buf[CHUNK];
 

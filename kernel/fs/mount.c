@@ -25,6 +25,7 @@
 #include "string.h"
 #include "multiboot.h"
 #include "partition.h"
+#include "stick_writers.h"
 #include "syscalls.h" // fd_desc[] -- the open-file check in mount_remove()
 #include "scheduler.h" // the drain's park and wake
 #include "barrier.h"   // cpu_relax()
@@ -537,6 +538,7 @@ uint32_t mount_epoch(void) { return g_epoch; }
 static void slot_clear(struct mount *m) {
     int was = m->used;
     if (was) g_epoch++;
+    stick_forget_mount(m);
     struct kmutex lock = m->lock;
     uint32_t gen = m->gen + 1;
     mt_write_begin();

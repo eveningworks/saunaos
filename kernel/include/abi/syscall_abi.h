@@ -96,7 +96,7 @@
 // ATA's is still 64 KiB, one PRD's 16-bit byte count.
 //
 // 1 MiB, raised from 256 KiB for a USB stick under quick removal, where
-// each call also ends in a device flush: ~50 ms of fixed cost a call on
+// each call then ended in a device flush: ~50 ms of fixed cost a call on
 // a Kingston DT 3.0, which 256 KiB calls paid four times a MiB. Windows'
 // CopyFile moves a MiB a call for the same reason.
 //

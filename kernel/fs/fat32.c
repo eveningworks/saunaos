@@ -140,10 +140,19 @@ static int vol_write(struct fat32_state *sbi, uint32_t lba, int count, const voi
 
 // The held directory sector to the device. Before anything that must
 // find it there: the settle, an unmount, another directory sector.
+//
+// THE FAT'S EDITS GO FIRST: an entry on the stick never leads to a cluster
+// the FAT there does not link. That is what lets a removable disk hold both
+// (fat_order()).
+static int fat_flush(struct fat32_state *sbi);
 static int held_out(struct fat32_state *sbi) {
     if (!sbi->held) return 1;
+    if (!fat_flush(sbi)) return 0;
+    // KEPT WHEN IT FAILS: it holds the names of every file closed since the
+    // last settle, not only the caller's.
+    if (!blkdev_write_partial(sbi->v.dev, sbi->held_lba, 1, sbi->heldsec)) return 0;
     sbi->held = 0;
-    return blkdev_write_partial(sbi->v.dev, sbi->held_lba, 1, sbi->heldsec);
+    return 1;
 }
 
 // A DIRECTORY sector's write. On a removable disk it is held, so the
@@ -213,9 +222,15 @@ static int fat_flush(struct fat32_state *sbi) {
         uint32_t lba = sbi->fatsec_lba + i * sbi->v.fat_sectors;
         if (!vol_write(sbi, lba, 1, sbi->fatsec)) ok = 0;
     }
-    sbi->fatsec_dirty = 0;
+    // Still dirty when a copy did not take it, or the entry waiting for it
+    // (held_out()) goes out on clusters the stick says are free.
+    if (ok) sbi->fatsec_dirty = 0;
     return ok;
 }
+
+// The chain before the name or the size that needs it. On a removable disk
+// that entry is held, and held_out() writes the FAT ahead of it.
+static int fat_order(struct fat32_state *sbi) { return sbi->v.dev->removable ? 1 : fat_flush(sbi); }
 
 static int fat_load(struct fat32_state *sbi, uint32_t lba) {
     if (sbi->fatsec_lba == lba) return 1;
@@ -398,14 +413,11 @@ static int fat_sync_durable(struct fat32_state *sbi) {
     return ok;
 }
 
-// Every mutating operation ends here. On a REMOVABLE disk the flush is
-// vfs.c's settle(), which every call there ends in or owes until the
-// file closes -- flushing here as well was a second flush per call.
+// Every mutating operation ends here. On a REMOVABLE disk all of it is
+// vfs.c's settle(), which every call there ends in or owes: two FATs and
+// FSInfo written per file were most of what a copy of small files cost.
 static int fat_sync(struct fat32_state *sbi) {
-    if (!sbi->v.dev->removable) return fat_sync_durable(sbi);
-    int ok = fat_flush(sbi);
-    fsinfo_store(sbi);
-    return ok;
+    return sbi->v.dev->removable ? 1 : fat_sync_durable(sbi);
 }
 
 // ---- cluster chains --------------------------------------------------
@@ -1230,7 +1242,7 @@ static int dir_create(struct fat32_state *sbi, uint32_t dir_cluster, const char 
     }
     // The new directory's cluster is marked used before a name leads to it:
     // the other way round a crash gives the next file the same cluster.
-    if (first && !fat_flush(sbi)) return 0;
+    if (first && !fat_order(sbi)) return 0;
     if (!dir_write_set(sbi, sector, off, raw11, nt_flags, name16, units, lfn_entries, attr,
                        moved ? moved->cluster : first, moved ? moved->size : 0, moved)) {
         // A HALF-WRITTEN SET IS WORSE THAN NO SET: the LFN entries
@@ -1344,6 +1356,22 @@ static int chain_short(uint64_t at, uint64_t size) {
     return 1;
 }
 
+// `n` sectors at `lba` from `src`, of which the last holds only `tail` bytes
+// of it; the rest of that one is zeroed. ONE COMMAND for the end of a file,
+// where its odd bytes used to be a read and a small write of their own --
+// tens of milliseconds a file on a stick. -1: no memory, nothing written.
+#define TAIL_SECTORS 64u
+static int write_with_tail(struct fat32_state *sbi, uint32_t lba, uint32_t n, const uint8_t *src, uint32_t tail) {
+    uint32_t last = n < TAIL_SECTORS ? n : TAIL_SECTORS, head = n - last;
+    uint8_t *b = kmalloc(last * SECTOR);
+    if (!b) return -1;
+    k_memcpy(b, src + head * SECTOR, (last - 1) * SECTOR + tail);
+    k_memset(b + (last - 1) * SECTOR + tail, 0, SECTOR - tail);
+    int ok = (!head || vol_write(sbi, lba, (int)head, src)) && vol_write(sbi, lba + head, (int)last, b);
+    kfree(b);
+    return ok;
+}
+
 static int chain_write(struct fat32_state *sbi, uint32_t *io_start, uint64_t size, uint64_t offset,
                        const void *buf, uint32_t len) {
     uint32_t cluster_bytes = sbi->v.sectors_per_cluster * SECTOR;
@@ -1400,7 +1428,15 @@ static int chain_write(struct fat32_state *sbi, uint32_t *io_start, uint64_t siz
         if (take > len - done) take = len - done;
 
         if (sec_off == 0 && take == SECTOR) {
-            uint32_t n = data_run(sbi, clus, sec_in, (len - done) / SECTOR, 1);
+            // The odd bytes at the end go along when no byte of the file
+            // follows them in their sector.
+            uint32_t full = (len - done) / SECTOR, tail = (len - done) % SECTOR;
+            int pad = tail && offset + len >= size;
+            uint32_t n = data_run(sbi, clus, sec_in, full + (uint32_t)pad, 1);
+            int ends = n > full ? write_with_tail(sbi, lba, n, src + done, tail) : -1;
+            if (ends == 0) return 0;
+            if (ends > 0) break;   // all of it is out
+            if (n > full) n = full;
             if (!vol_write(sbi, lba, (int)n, src + done)) return 0;
             take = n * SECTOR;
         } else {
@@ -2030,7 +2066,7 @@ static int fat32_write_range(void *st, const char *path, uint64_t offset, const 
     // THE ORDER: the chain is on disk and flushed BEFORE the size grows.
     // The other way round publishes a length reaching into clusters the
     // FAT does not link yet.
-    if (!fat_flush(sbi)) return 0;
+    if (!fat_order(sbi)) return 0;
 
     uint32_t newsize = e.size;
     if (offset + len > newsize) newsize = (uint32_t)(offset + len);
@@ -2108,7 +2144,7 @@ static int fat32_truncate(void *st, const char *path, uint64_t size) {
                 have++;
             }
         }
-        if (!fat_flush(sbi)) return 0;
+        if (!fat_order(sbi)) return 0;
         uint16_t date, time;
         now_fat(&date, &time);
         if (!ent_patch(sbi, &e.loc, start, (uint32_t)size, &date, &time)) return 0;
@@ -2204,7 +2240,7 @@ static int move_entry(struct fat32_state *sbi, const struct dirent_info *src, ui
     if (!dir_create(sbi, dir, leaf, src->attr, src)) return 0;
     // The folder's new cluster, if the name needed one, is linked before
     // the old name goes.
-    int ok = fat_flush(sbi) && ent_erase(sbi, &src->loc) && names_out(sbi);
+    int ok = fat_order(sbi) && ent_erase(sbi, &src->loc) && names_out(sbi);
     if (!ok) {   // the old name stayed: the caller may delete either
         struct dirent_info made;
         sbi->held = 0;
@@ -2274,6 +2310,9 @@ static int rename_common(struct fat32_state *sbi, const char *oldpath, const cha
     if (taken && !same && !replace) return 0;
     if (taken && !same && ((src.attr | dst.attr) & ATTR_DIRECTORY)) return 0;
 
+    // A failed rename drops the held sector (sbi->held = 0): first let go of
+    // other files' names in it.
+    if (!names_out(sbi)) return 0;
     sbi->renaming = 1;
     int ok = taken && !same ? replace_entry(sbi, &src, &dst) : move_entry(sbi, &src, newdir, newleaf);
     sbi->renaming = 0;

@@ -164,6 +164,8 @@ struct ufileop {
     // without every level having to check a return value.
     int cancelled;
     int failed;
+
+    char *last;   // the last file copied, for ufileop_settle(); heap
 };
 
 // --- the operations ---------------------------------------------------
@@ -186,6 +188,13 @@ int ufileop_copy(const char *src, const char *dst, struct ufileop *s,
 // what was skipped at a conflict, or failed, stays in the source.
 int ufileop_move(const char *src, const char *dst, struct ufileop *s,
                   const struct ufileop_policy *p);
+
+// Before telling somebody a copy is DONE, in a program that goes on
+// running, or its exit status: what the copies since the last call wrote
+// to a USB stick is on it (a stick is written once a second, or when the
+// writer exits, which is too late to say it failed). Nothing on any other
+// disk. 0, or -errno when the stick refused.
+int ufileop_settle(struct ufileop *s);
 
 // Deletes a file, or a tree when `recursive`. Directories go DEEPEST
 // FIRST, since a directory with anything in it cannot be unlinked.

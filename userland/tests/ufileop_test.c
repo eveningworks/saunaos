@@ -228,6 +228,12 @@ int main(void) {
     links_after_replace();
     into_itself();
 
+    FILE *one = fopen(DIR "/settle.txt", "w");
+    if (one) { fputs("x", one); fclose(one); }
+    r = ufileop_copy(DIR "/settle.txt", DIR "/settled.txt", &g_s, 0);
+    utest_checkf(r == UFILEOP_OK && g_s.last && ufileop_settle(&g_s) == 0 && !g_s.last &&
+                 ufileop_settle(&g_s) == 0, "a copy is settled once, and nothing is left to settle");
+
     static const struct { const char *name; int ok; } names[] = {
         { "a.txt", 1 }, { ".hidden", 1 }, { "a..b", 1 }, { "", 0 }, { ".", 0 },
         { "..", 0 }, { "../x", 0 }, { "sub/x", 0 }, { "x/", 0 },

@@ -81,6 +81,6 @@ void syscall_process_exit_cleanup(uint64_t pml4_phys);
 // and switching address spaces out from under it would resume it in the
 // wrong one. Refuses (loudly, and leaks rather than faulting) if handed
 // the caller's own address space.
-void syscall_process_kill_cleanup(uint64_t pml4_phys);
+void syscall_process_kill_cleanup(uint64_t pml4_phys, int tgid);   // the victim's, not the caller's
 
 #endif

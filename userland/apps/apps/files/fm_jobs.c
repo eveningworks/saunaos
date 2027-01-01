@@ -908,6 +908,12 @@ static void *worker_main(void *arg) {
         g_job_ran = i < g_job_count ? i + 1 : g_job_count;
     }
 
+    // "Done" means on the stick. An archive's files are not the engine's:
+    // everything this program wrote, then.
+    int late = ufileop_settle(&g_engine);
+    if (g_job_op == CMD_EXTRACT && sys_sync() < 0) late = -EIO;
+    if (late) worker_error(0, job_dest(), -late);
+
     pthread_mutex_lock(&g_lock);
     if (g_by_bytes && !g_cancel) g_bytes_done = g_bytes_total;
     pthread_mutex_unlock(&g_lock);

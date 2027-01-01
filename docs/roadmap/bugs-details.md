@@ -8,9 +8,9 @@ An entry deleted from the list (fixed, or its cause found) takes its block with 
 
 **`delay_test`'S DISK CHECK FAILS EVERY RUN ON THE X99** (2026-11-23, 6 of 6 at 97f76a90 and on per-core run queues): `disk: the writes parked on the disk (+0 ms)` -- 2 MiB written and synced on its NVMe with no disk wait billed. The ASUS passes. Whether the writes never park (a completion found by the reap before the sleep) or park unbilled is NOT established.
 
-### A TREE OF SMALL FILES COPIES TO A QUICK-REMOVAL STICK AT UNDER 1 MB/s: EACH FILE IS 5 SMALL WRITES ON FAT32 AND 10 ON TFS3, ~30 MS EACH.
+### DELETING A TREE OF SMALL FILES FROM A USB STICK TAKES ~4 TIMES AS LONG AS COPYING IT THERE
 
-**A TREE OF SMALL FILES COPIES TO A QUICK-REMOVAL STICK AT UNDER 1 MB/s: EACH FILE IS 5 SMALL WRITES ON FAT32 AND 10 ON TFS3, ~30 MS EACH.** Measured on the ASUS, Kingston DataTraveler 3.0 at 5 Gb/s: `cp -r /bin` (124 entries, ~20 MB) ~37 s to FAT32 and ~40 s to tfs3 settling per call, ~25 s and ~28 s since a file settles at its close with FAT32's directory sector and tfs3's create waiting for it (2026-10-31, two runs each on one stick; the same stick took 27 s / 40 s on 2026-10-30, so compare only runs from one session), while one 32 MiB file copies in ~4-5 s. The write COUNT is the cost (`mount_gone_test.c` prints it): what is left is FAT32's two FATs and FSInfo and tfs3's one commit per file, which the promise that a closed file is on the stick requires; fewer needs metadata written on a schedule instead (Linux's buffer cache) -- not decided
+**Measured** 2027-01-01 on the ASUS, Kingston DT 3.0, 100 files of 4 KiB in one folder: FAT32 copy 1.2 s, `rm -r` 4.7 s; TFS3 2.5 s and 7.1 s. **Cause**: a delete is a call by PATH, settled before it returns (`docs/conventions/storage.md`, "A removable disk gets quick removal"), where a copy's files are settled once a second. **Untried**: owing a delete as the fd layer's calls are; on FAT32 each delete writes its name out before its clusters are freed (`names_out()`), so the order has to survive a batch.
 
 ### SUSTAINED USB-STORAGE I/O STALLS THE WHOLE MACHINE UNDER QEMU (NOT ON THE ASUS).
 

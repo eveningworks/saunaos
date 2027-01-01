@@ -26,9 +26,10 @@ for it is removed. A disk that is not
 removable is refused, and so is the disk the system runs from. To use an ejected stick again, unplug it and plug
 it back in.
 
-Pulling a stick out WITHOUT ejecting loses nothing a finished write put
-on it: a removable disk gets quick removal (every write is on it before
-the call that made it returns). What it can lose is a copy still running.
+Pulling a stick out WITHOUT ejecting loses nothing a finished copy put on
+it: a removable disk gets quick removal, and a program's files are on it
+by the time the program ends. What it can lose is a copy still running --
+up to the last second of files it wrote, and the one it was writing.
 
 ## Examples
 

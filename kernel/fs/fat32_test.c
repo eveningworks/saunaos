@@ -621,6 +621,56 @@ KTEST("fat32", "a delete, truncate or overwrite cut at any write leaves no name 
     KTEST_ASSERT_EQ(bad, 0);
 }
 
+KTEST("fat32", "a burst with any one write refused keeps every file it reported written") {
+    if (!fresh()) { KTEST_SKIP("could not allocate a 512 KiB test volume"); }
+    int bad = refuse_burst(&RIG);
+    restore();
+    KTEST_ASSERT_EQ(bad, 0);
+}
+
+// A file's odd bytes at its end go out with the sectors before them
+// (write_with_tail()), which must never zero bytes that follow a write in
+// the MIDDLE of a file: writes of every alignment, against a copy in memory.
+KTEST("fat32", "writes of any offset and length read back as a copy in memory says") {
+    enum { MOST = 24000 };
+    if (!fresh()) { KTEST_SKIP("could not allocate a 512 KiB test volume"); }
+    uint8_t *want = kzalloc(MOST), *b = kmalloc(MOST);
+    int ok = want && b && F()->touch(ST, "/mix");
+    uint32_t size = 0, seed = 12345;
+    for (int i = 0; ok && i < 300; i++) {
+        seed = seed * 1103515245u + 12345u;
+        uint32_t off = (seed >> 8) % (size + 1);
+        if (seed & 64) off &= ~511u;
+        seed = seed * 1103515245u + 12345u;
+        uint32_t len = 1 + (seed >> 8) % 6000;
+        if (off + len > MOST) len = MOST - off;
+        if (!len) continue;
+        if (i % 40 == 39) {   // back to small, so files keep ending in odd places
+            size = off < size ? off : size;
+            ok = F()->truncate(ST, "/mix", size);
+            k_memset(want + size, 0, MOST - size);
+            continue;
+        }
+        for (uint32_t k = 0; k < len; k++) want[off + k] = (uint8_t)(i * 37 + k);
+        ok = F()->write_range(ST, "/mix", off, want + off, len);
+        if (off + len > size) size = off + len;
+        ok = ok && F()->size(ST, "/mix") == size && F()->read_range(ST, "/mix", 0, b, size) == size &&
+             k_memcmp(b, want, size) == 0;
+        if (!ok) klog_printf("fat32: write %d, %u bytes at %u of %u, reads back wrong\n", i, len, off, size);
+    }
+    kfree(want);
+    kfree(b);
+    restore();
+    KTEST_ASSERT(ok);
+}
+
+KTEST("fat32", "a burst of files cut at any write leaves each one whole, empty or missing") {
+    if (!fresh()) { KTEST_SKIP("could not allocate a 512 KiB test volume"); }
+    int bad = cut_burst(&RIG);
+    restore();
+    KTEST_ASSERT_EQ(bad, 0);
+}
+
 // A directory OUTGROWING ITS FIRST CLUSTER. At 512-byte clusters that
 // is 16 entries, and a long name costs four of them -- so twenty files
 // is several clusters' worth. A driver that never extends a directory

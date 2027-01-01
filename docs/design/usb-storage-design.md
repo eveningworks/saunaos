@@ -106,11 +106,11 @@ The device table and the mount table become allocated and growing
 
 A block device says `removable`. For a mount on one, every backend call
 made by path that changed anything ends with the backend's `sync` and a
-device flush before it returns; what a program writes through an open
-file is settled when it closes the file, or by a write a second after
-the change it owes (Linux's vfat `flush`) -- so a stick pulled after a
-copy finished, or between two path calls, loses nothing either
-completed. A file still open and idle lands at its close. FAT32's dirty
+device flush before it returns; what a program writes through open files
+is settled at most once a second, and always when the program exits --
+so a stick pulled after a copy finished, or between two path calls, loses
+nothing either completed, and one pulled during a copy loses up to its
+last second (`docs/conventions/storage.md`). FAT32's dirty
 bit is set on mount and cleared on unmount, as Windows does, so a stick
 pulled while mounted is checked next time. Eject is unmount, then
 SCSI START STOP UNIT (stop, eject), then the port is told it may go.
@@ -207,8 +207,11 @@ Each stage is gated, committed and usable on its own.
   ~38 s settling per file at close, ~25 s to FAT32 once its directory
   sector waits for the settle and a new file's first cluster is one
   write, ~28 s to TFS3 once a create joins its write's transaction
-  (2026-10-31): what is left is the WRITE count, 5 a file on FAT32 and
-  10 on TFS3, at ~30 ms each.
+  (2026-10-31): what was left was the WRITE count, 5 a file on FAT32 and
+  10 on TFS3. Settling once a second (2027-01-01, another DT 3.0, before
+  and after on the same stick): 150 files of 4 KiB 9.2 s -> 2.2 s on
+  FAT32 and 13.7 s -> 9-10 s on TFS3; `/bin`, 184 files and 28 MB, 22 s ->
+  13.5 s and 38 s -> 19-21 s, of which ~7 s is the stick's own speed.
 - **exFAT doubles the round.** It is a second FAT-family backend to keep
   correct, and a corrupted stick is somebody's photos. The host checks
   against Linux's implementation are the mitigation, not a nicety.

@@ -111,8 +111,8 @@ itself to show it, with Open and Eject -- a stick with several volumes
 is one row with its volumes under it, each with its own Open -- and the
 File Manager lists it under Drives with an Eject button of its own.
 Pulling one out WITHOUT ejecting loses nothing a finished copy put on
-it -- a file is on the stick once the program writing it has closed
-it, any other change before its call returns -- and the desktop says
+it -- a program's files are on the stick by the time it ends, and about a
+second after they were written at the latest -- and the desktop says
 plainly when that happened.
 `/bin/lsusb` names what is attached, from the ID database and the
 device's own string descriptors under `-v`.

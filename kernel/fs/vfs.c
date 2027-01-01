@@ -35,6 +35,8 @@
 #include "klog.h"
 #include "string.h"
 #include "scheduler.h"
+#include "kthread.h"  // [settled]
+#include "clocksource.h" // its deadline
 #include "kmutex.h"  // the step table's lock; the mounts' are in mount.h
 #include "fs_ident.h" // what an unmountable volume holds, for a resize refusal
 #include "tfs3.h"     // tfs3_threads_start()
@@ -42,6 +44,7 @@
 #include "cachesim.h" // what a page cache would have hit, when measuring
 #include "cred.h"     // fs_new_attrs(): who a new inode belongs to
 #include "initcall.h"
+#include "stick_writers.h" // which process a settle is for
 #include "fs_defer.h" // the fd layer's calls, settled at close
 #include "timer.h"    // coarse_ticks(): how long a change has gone unsettled
 #include "irqflags.h" // read_nowait(): a counted reader is never switched out
@@ -597,6 +600,7 @@ int fs_sync_path(const char *path) {
     int ok = 0;
     if (r.m->used && r.m->gen == r.gen) {
         ok = 1;
+        uint32_t flight = stick_settle_begin(r.m);
         int s = r.m->fs->sync ? r.m->fs->sync(r.m->state) : 1;
         if (!s) {
             klog_printf(KLOG_ERR "fs: fsync FAILED -- %s could not commit\n", r.m->point);
@@ -606,7 +610,14 @@ int fs_sync_path(const char *path) {
             // durable in the only sense it can be.
             ok = blkdev_flush(r.m->dev);
         }
-        if (ok) ((struct mount *)r.m)->settle_owed = 0;
+        stick_settle_end(flight, ok);
+        if (ok) {
+            ((struct mount *)r.m)->settle_owed = 0;
+            ((struct mount *)r.m)->settle_last = coarse_ticks();
+        }
+        // What an earlier settle lost is this caller's to hear too, though
+        // nothing is left to write now.
+        if (stick_take_failure(scheduler_current_tgid(), r.m)) ok = 0;
     }
     const struct block_device *dev = ok ? r.m->dev : 0;
     mount_unlock(r.m);
@@ -645,8 +656,12 @@ void fs_idle(void) {
     }
 }
 
+static void settle_thread(void *arg);
+static int g_settle_thread;
+
 void fs_threads_start(void) {
     tfs3_threads_start();
+    if (!g_settle_thread && kthread_start("settled", settle_thread, 0) > 0) g_settle_thread = 1;
 }
 
 // UNDER fs_exclusive_begin(), for fs_sync_path()'s reason: the ATA
@@ -674,6 +689,8 @@ int fs_sync(uint32_t *wrote_out) {
 static int fs_sync_locked(uint32_t *wrote_out) {
     uint32_t wrote = 0, pending = 0;
     int ok = 1;
+    uint32_t flight[8];   // the first few removable mounts'; any more are settled by their own timer
+    int nflight = 0;
 
     // STAGE 0: land whatever a BACKEND is holding back, before either
     // of the stages below. `storage.sync = batched` lets TFS3 keep a
@@ -686,6 +703,10 @@ static int fs_sync_locked(uint32_t *wrote_out) {
         const struct mount *m = mount_at(i);
         if (!m || !m->fs || !m->fs->sync) continue;
         if (m->flags & MNT_GONE) continue;   // its disk was pulled: nothing to commit to
+        if (m->dev && m->dev->removable && nflight < 8) {
+            ((struct mount *)m)->settle_owed = 0;
+            flight[nflight++] = stick_settle_begin(m);
+        }
         if (!FS_OP(m, m->gen, sync)) {
             klog_printf(KLOG_ERR "fs: sync FAILED -- %s could not commit\n", m->point);
             ok = 0;
@@ -718,9 +739,8 @@ static int fs_sync_locked(uint32_t *wrote_out) {
             ok = 0;
         }
     }
-    if (ok)   // every mount's lock is held (fs_exclusive_begin())
-        for (int i = 0; i < mount_count(); i++)
-            if (mount_at(i)) ((struct mount *)mount_at(i))->settle_owed = 0;
+    for (int i = 0; i < nflight; i++) stick_settle_end(flight[i], ok);
+    if (stick_take_failure(scheduler_current_tgid(), 0)) ok = 0;
 
     if (wrote_out) *wrote_out = wrote;
     return ok;
@@ -739,41 +759,64 @@ static int settle(const struct resolved *r, int result) {
     if (result <= 0 || !m->dev || !m->dev->removable) return result;
     mount_lock(m);
     if (m->used && m->gen == r->gen) {
-        ((struct mount *)m)->settle_owed = 0;
+        struct mount *w = (struct mount *)m;
+        w->settle_owed = 0;
+        uint32_t flight = stick_settle_begin(m);
+        int ok = 1;
         int s = m->fs->sync ? FS_OP(m, r->gen, sync) : 1;
         // The call it settles has returned: a write held for this moment
-        // that fails can only be reported here.
-        if (!s && !(m->flags & MNT_GONE))
+        // that fails is logged here, and told to the process whose it was
+        // at its next call (stick_take_failure()).
+        if (!s && !(m->flags & MNT_GONE)) {
             klog_printf(KLOG_ERR "fs: %s could not land a change already reported done\n", m->point);
-        if (s != FS_SYNC_FENCED && !(m->flags & MNT_GONE) && !blkdev_flush(m->dev))
+            ok = 0;
+        }
+        if (s != FS_SYNC_FENCED && !(m->flags & MNT_GONE) && !blkdev_flush(m->dev)) {
             klog_printf(KLOG_ERR "fs: %s: the flush settling a change already reported done FAILED\n", m->point);
+            ok = 0;
+        }
+        stick_settle_end(flight, ok && !(m->flags & MNT_GONE));
+        w->settle_last = coarse_ticks();   // its END: a slow stick still gets a second's work between two
     }
     mount_unlock(m);
     return result;
 }
 
-// THROUGH AN OPEN FILE, settled at its close instead (fs_settle_path()),
-// the shape of Linux's vfat `flush`: a copy is one settle per file, not
-// one per create and per write. A file that stays open settles here on
-// the first write a second after the change it owes, so a long copy or
-// a log still lands; one left open and idle settles at close or exit.
-// No idle-time settle: fs_idle() cannot sleep, and a USB stick's
-// command lock is a kmutex another partition's caller may hold asleep.
-#define SETTLE_LATE_TICKS COARSE_HZ
+// THROUGH AN OPEN FILE, settled later: a copy of many small files is one
+// settle a SECOND, not one per create, per write or per file. Who does it,
+// whichever comes first:
+//   - a close, when the last settle is a second old -- so a file saved on
+//     its own is on the stick when its close returns;
+//   - a write a second after the first change it owes, so a long copy lands;
+//   - the writing process's exit (fs_settle_exit()), so a copy that says it
+//     is done is;
+//   - [settled], for a burst that stopped and a file left open and idle.
+// Without that thread (early boot) every close settles: nothing else would.
+#define SETTLE_TICKS COARSE_HZ
+#define SETTLE_BUSY_TICKS (COARSE_HZ / 10)   // [settled] met a mount in use
+
+static char g_settle_chan;   // an address to park on
+static int g_settle_thread;  // running, or a test standing in for it
 
 static int owe(const struct resolved *r, int result) {
     const struct mount *m = r->m;
     if (result <= 0 || !m->dev || !m->dev->removable) return result;
-    int due = 0;
+    int due = 0, first = 0, me = scheduler_current_tgid();
     mount_lock(m);
     if (m->used && m->gen == r->gen) {
         struct mount *w = (struct mount *)m;
         uint64_t now = coarse_ticks();
-        if (!w->settle_owed) w->settle_owed = now ? now : 1;
-        due = now - w->settle_owed >= SETTLE_LATE_TICKS;
+        int noted = stick_wrote(m, me);
+        first = !w->settle_owed;
+        if (first) w->settle_owed = now ? now : 1;
+        due = !noted || now - w->settle_owed >= SETTLE_TICKS;
     }
     mount_unlock(m);
-    return due ? settle(r, result) : result;
+    if (first) scheduler_wake(&g_settle_chan, 0);
+    if (due) settle(r, result);
+    // An earlier settle's failure, or this one's: or a copy onto a dying
+    // stick runs to its end and reports success.
+    return stick_take_failure(me, m) ? 0 : result;
 }
 
 void fs_settle_path(const char *path) {
@@ -781,7 +824,74 @@ void fs_settle_path(const char *path) {
     // Read unlocked: a stale nonzero costs one extra settle, and a zero
     // means someone settled everything this file owed.
     if (!resolve(path, &r) || !r.m->settle_owed) return;
+    if (g_settle_thread && r.m->settle_last && coarse_ticks() - r.m->settle_last < SETTLE_TICKS) return;
     settle(&r, 1);
+}
+
+// What process `tgid` wrote to any mount but `but` is on the disk when this
+// returns, a settle another thread has under way included. 0 when some of
+// it was lost, now or earlier. The mount's lock comes before any look at
+// the mount, or an unmount could free its device meanwhile.
+static int settle_process(int tgid, const struct mount *but) {
+    int ok = 1;
+    uint32_t gen = 0;
+    const struct mount *m;
+    // BOUNDED: another thread of this process may go on writing.
+    for (int pass = 0; pass < 16 && (m = stick_waits(tgid, but, &gen)) != 0; pass++) {
+        mount_lock(m);
+        struct resolved r = { m, 0, gen };
+        if (m->used && m->gen == gen && stick_unsettled(tgid, m)) settle(&r, 1);
+        mount_unlock(m);
+        if (stick_take_failure(tgid, m)) ok = 0;
+    }
+    return ok;
+}
+
+void fs_settle_exit(int tgid) {
+    settle_process(tgid, 0);
+    stick_forget_process(tgid);   // a failure with nobody left to hear it: logged
+}
+
+static void settle_thread(void *arg) {
+    (void)arg;
+    for (;;) {
+        scheduler_wait_arm(&g_settle_chan);
+        uint64_t now = coarse_ticks(), wait = 0;   // ticks to the nearest one not due yet
+        int due = 0;
+        for (int i = 0; i < mount_count(); i++) {
+            const struct mount *m = mount_at(i);
+            uint64_t owed = m ? m->settle_owed : 0;
+            if (!owed) continue;
+            uint64_t age = now - owed;
+            if (age >= SETTLE_TICKS) due = 1;
+            else if (!wait || SETTLE_TICKS - age < wait) wait = SETTLE_TICKS - age;
+        }
+        if (due) {
+            scheduler_wait_disarm();
+            // TRIED, NOT WAITED FOR: a check holds its mount's lock for a
+            // minute, and the other sticks have only this thread.
+            int busy = 0;
+            for (int i = 0; i < mount_count(); i++) {
+                const struct mount *m = mount_at(i);
+                if (!m || !m->settle_owed || coarse_ticks() - m->settle_owed < SETTLE_TICKS) continue;
+                if (!mount_trylock(m)) { busy = 1; continue; }
+                struct resolved r = { m, 0, m->gen };
+                if (m->used && m->settle_owed) settle(&r, 1);
+                mount_unlock(m);
+            }
+            if (!busy) continue;
+            scheduler_wait_arm(&g_settle_chan);
+            wait = SETTLE_BUSY_TICKS;
+        }
+        scheduler_block_kernel_until(&g_settle_chan, SCHED_WAIT_EVENT,
+                                     wait ? clocksource_now_ns() + wait * (1000000000ull / COARSE_HZ) : 0);
+    }
+}
+
+int fs_settle_thread_for_test(int running) {
+    int was = g_settle_thread;
+    g_settle_thread = running;
+    return was;
 }
 
 // Bump on a truthy result, and pass that result straight through, so a
@@ -888,6 +998,13 @@ int fs_delete(const char *path) {
         }
     }
     if (backs_a_mount("delete", path)) return 0;
+    // A MOVE TO A STICK IS A COPY AND THEN THIS: the copy lands first, or a
+    // pull in the next second loses both.
+    if (!settle_process(scheduler_current_tgid(), r.m)) {
+        klog_printf(KLOG_ERR "fs: not deleting \"%s\" -- what this program wrote to a removable disk "
+                    "did not land\n", path);
+        return 0;
+    }
     int ok = changed(settle(&r, FS_OP(r.m, r.gen, del, r.sub)), path);
     // An empty folder has no cached folders below it: its own entry is
     // all. Whatever the op answered -- a failure may have half landed.
@@ -1465,7 +1582,7 @@ static int set_mtime_with(const char *path, uint64_t epoch, uint32_t nsec,
     if (!writable(&r, "a new date", path)) return -EROFS;
     int rc = FS_OP(r.m, r.gen, set_mtime, r.sub, epoch, nsec);
     if (rc == 0) {
-        fin(&r, 1);
+        if (!fin(&r, 1)) rc = -EIO;   // the date is set; what was written before it was lost
         // changed() but for the image cache, whose bytes this leaves alone:
         // a listing shows the date, and a copied folder gets its own long
         // after the last file that went into it.

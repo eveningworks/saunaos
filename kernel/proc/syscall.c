@@ -22,6 +22,7 @@
 #include "syscalls.h"
 #include "usb_claim.h"
 #include "dev_claim.h"
+#include "fs_defer.h"   // fs_settle_exit()
 #include "futex.h"
 #include "syscall_table.h"
 #include "vmm.h"
@@ -50,7 +51,7 @@
 // The kernel-side bookkeeping keyed to one address space. None of it
 // is a MAPPING, so destroying the address space frees none of it -- and
 // each syscall file owns its own share (syscalls.h).
-static void release_process_state(uint64_t pml4_phys) {
+static void release_process_state(uint64_t pml4_phys, int tgid) {
     // Tracing first -- this address space is about to be destroyed, and
     // a recycled CR3 landing on the same value later must not silently
     // inherit the trace (see strace.c).
@@ -58,6 +59,7 @@ static void release_process_state(uint64_t pml4_phys) {
     win_surface_space_gone(pml4_phys); // before a page of it is freed
 
     fd_release_all(pml4_phys);
+    fs_settle_exit(tgid);   // what its closes left for later, on a stick
     proc_syscall_release(pml4_phys);
     win_syscall_release(pml4_phys);
     sound_process_gone(pml4_phys);
@@ -71,7 +73,7 @@ static void release_process_state(uint64_t pml4_phys) {
 }
 
 void syscall_process_exit_cleanup(uint64_t pml4_phys) {
-    release_process_state(pml4_phys);
+    release_process_state(pml4_phys, scheduler_current_tgid());
     scheduler_exit_drop_space();   // a switch back must not load what is freed next
     // AGAIN, now no lookup can find this space: a lease granted between
     // the first call and the drop would otherwise outlive the tables.
@@ -103,7 +105,7 @@ void syscall_process_exit_cleanup(uint64_t pml4_phys) {
 // pages, stack, heap and window buffer, permanently, measured at ~18
 // frames a time. Force Quit reaches this, so it was reachable from the
 // desktop rather than only from a test.
-void syscall_process_kill_cleanup(uint64_t pml4_phys) {
+void syscall_process_kill_cleanup(uint64_t pml4_phys, int tgid) {
     if (!pml4_phys) return;
     if (pml4_phys == vmm_current_pml4()) {
         // The caller's own address space. scheduler_kill() refuses the
@@ -113,7 +115,7 @@ void syscall_process_kill_cleanup(uint64_t pml4_phys) {
         klog_write(KLOG_ERR "syscall: kill cleanup refused -- that is the CALLER's address space\n");
         return;
     }
-    release_process_state(pml4_phys);
+    release_process_state(pml4_phys, tgid);
     vmm_destroy_address_space(pml4_phys);
 }
 
