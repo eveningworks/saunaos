@@ -28,7 +28,6 @@
 
 // The child spins for ~30 ticks and this polls it; generous enough that
 // a busy desktop cannot time it out, still under a second in practice.
-#define TIMEOUT_TICKS 500
 
 KTEST("sched", "a yielding process is not billed more ticks than elapsed") {
     if (!fs_exists(CPUTIME_TEST_PATH)) KTEST_SKIP("no " CPUTIME_TEST_PATH " on this boot");
@@ -44,7 +43,7 @@ KTEST("sched", "a yielding process is not billed more ticks than elapsed") {
 
     int code = -1;
     int exited = 0;
-    while (coarse_ticks() - t0 < TIMEOUT_TICKS) {
+    while (coarse_ticks() - t0 < KTEST_HANG_TICKS) {
         if (scheduler_poll(pid, &code) == SCHED_POLL_EXITED) { exited = 1; break; }
     }
     KTEST_ASSERT(exited);

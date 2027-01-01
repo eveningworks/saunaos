@@ -32,7 +32,6 @@
 
 #define EVENT_PATH "/tests/event_test"
 #define READY_PATH "/tests/waitready_test"
-#define TIMEOUT_TICKS 500 // ~5s; a blocked-forever process must fail, not hang
 
 #define SKIP_IF_ROLE_HELD                                                     \
     do {                                                                      \
@@ -255,7 +254,7 @@ KTEST("win_input", "a ring-3 process blocks in SYS_WAIT_EVENT and is woken") {
 
     int exited = 0, samples = 0, blocked = 0;
     start = coarse_ticks();
-    while (coarse_ticks() - start < TIMEOUT_TICKS) {
+    while (coarse_ticks() - start < KTEST_HANG_TICKS) {
         if (scheduler_poll(pid, &exit_code) == SCHED_POLL_EXITED) { exited = 1; break; }
         struct proc_info pi;
         for (int i = 0; i < scheduler_slot_end(); i++) {
@@ -304,7 +303,7 @@ KTEST("win_input", "SYS_WAIT_READY times out, wakes early, and consumes nothing"
 
     int exited = 0;
     start = coarse_ticks();
-    while (coarse_ticks() - start < TIMEOUT_TICKS) {
+    while (coarse_ticks() - start < KTEST_HANG_TICKS) {
         if (scheduler_poll(pid, &exit_code) == SCHED_POLL_EXITED) { exited = 1; break; }
     }
 
@@ -324,7 +323,7 @@ KTEST("win_input", "only the compositor may wait for kernel events") {
     // with the count it had -- zero.
     int exit_code = -1, exited = 0;
     uint64_t start = coarse_ticks();
-    while (coarse_ticks() - start < TIMEOUT_TICKS) {
+    while (coarse_ticks() - start < KTEST_HANG_TICKS) {
         if (scheduler_poll(pid, &exit_code) == SCHED_POLL_EXITED) { exited = 1; break; }
     }
     KTEST_ASSERT(exited);

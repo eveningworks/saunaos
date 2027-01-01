@@ -12,7 +12,6 @@
 #include "string.h"
 #include "timer.h"
 
-#define KT_TIMEOUT_TICKS 3000
 
 struct kt_probe {
     volatile int phase;      // 1 = running and about to sleep, 2 = returning
@@ -37,7 +36,7 @@ static void probe_fn(void *arg) {
 static int wait_until(volatile int *v, int want) {
     uint64_t start = coarse_ticks();
     while (*v != want)
-        if (coarse_ticks() - start >= KT_TIMEOUT_TICKS) return 0;
+        if (coarse_ticks() - start >= KTEST_HANG_TICKS) return 0;
     return 1;
 }
 
@@ -55,7 +54,7 @@ KTEST("kthread", "a kernel thread runs at ring 0, sleeps, wakes and is freed") {
     struct proc_info info;
     uint64_t start = coarse_ticks();
     int blocked = 0;
-    while (coarse_ticks() - start < KT_TIMEOUT_TICKS) {
+    while (coarse_ticks() - start < KTEST_HANG_TICKS) {
         if (scheduler_proc_info_pid(pid, &info) && info.state == PROC_STATE_BLOCKED) { blocked = 1; break; }
     }
     KTEST_ASSERT(blocked);
@@ -74,7 +73,7 @@ KTEST("kthread", "a kernel thread runs at ring 0, sleeps, wakes and is freed") {
     scheduler_wake(&p, 0);
     KTEST_ASSERT(wait_until(&p.phase, 2));
     start = coarse_ticks();
-    while (kthread_is(pid) && coarse_ticks() - start < KT_TIMEOUT_TICKS) {}
+    while (kthread_is(pid) && coarse_ticks() - start < KTEST_HANG_TICKS) {}
     KTEST_ASSERT(!kthread_is(pid));
     KTEST_ASSERT(!scheduler_pid_alive(pid));
 }

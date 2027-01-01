@@ -371,7 +371,6 @@ KTEST("klineedit", "the shared case table holds in ring 0") {
 // of this test would measure a shell with editing switched off and pass
 // whether or not any of it worked.
 #define DASHEDIT_TEST_PATH "/tests/dashedit_test"
-#define DASHEDIT_TIMEOUT_TICKS 900 // 9s at 100Hz -- it spawns a whole shell
 
 KTEST("klineedit", "dash edits with this editor, over a pty") {
     if (!fs_exists(DASHEDIT_TEST_PATH)) KTEST_SKIP("no " DASHEDIT_TEST_PATH);
@@ -382,7 +381,7 @@ KTEST("klineedit", "dash edits with this editor, over a pty") {
 
     int code = -1, exited = 0;
     uint64_t start = coarse_ticks();
-    while (coarse_ticks() - start < DASHEDIT_TIMEOUT_TICKS) {
+    while (coarse_ticks() - start < KTEST_HANG_TICKS) {
         if (scheduler_poll(pid, &code) == SCHED_POLL_EXITED) { exited = 1; break; }
     }
     KTEST_ASSERT(exited);

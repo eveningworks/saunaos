@@ -529,7 +529,6 @@ KTEST("tty", "every terminal has its own wait channel, and tty0 cannot be destro
 // /tests/pty_test, driven below by its exit code.
 
 #define PTY_TEST_PATH "/tests/pty_test"
-#define PTY_TIMEOUT_TICKS 1000 // 10s at 100Hz; the child it spawns spins, and two reads time out
 
 KTEST("tty", "a pty is a terminal, with both ends counted separately") {
     int idx = pty_create();
@@ -644,7 +643,7 @@ KTEST("tty", "a pty carries a line, and INTR through it, from ring 3") {
     int code = -1;
     int exited = 0;
     uint64_t start = coarse_ticks();
-    while (coarse_ticks() - start < PTY_TIMEOUT_TICKS) {
+    while (coarse_ticks() - start < KTEST_HANG_TICKS) {
         if (scheduler_poll(pid, &code) == SCHED_POLL_EXITED) { exited = 1; break; }
     }
     KTEST_ASSERT(exited);
@@ -811,7 +810,6 @@ KTEST("tty", "INTR reaches a shell running a line of its own, and not one at its
 }
 
 #define SESSION_TEST_PATH "/tests/session_test"
-#define SESSION_TIMEOUT_TICKS 600
 
 KTEST("tty", "a child in the same session may take the terminal, from ring 3") {
     if (!fs_exists(SESSION_TEST_PATH)) KTEST_SKIP("no " SESSION_TEST_PATH);
@@ -821,7 +819,7 @@ KTEST("tty", "a child in the same session may take the terminal, from ring 3") {
 
     int code = -1, exited = 0;
     uint64_t start = coarse_ticks();
-    while (coarse_ticks() - start < SESSION_TIMEOUT_TICKS) {
+    while (coarse_ticks() - start < KTEST_HANG_TICKS) {
         if (scheduler_poll(pid, &code) == SCHED_POLL_EXITED) { exited = 1; break; }
     }
     KTEST_ASSERT(exited);
@@ -841,7 +839,6 @@ KTEST("tty", "a child in the same session may take the terminal, from ring 3") {
 // foreground group -- the tcsetpgrp() that used to fail outright.
 #define DASHJOBS_TEST_PATH "/tests/dashjobs_test"
 #define DASHJOBS_TEST_OUT "/tmp/dashjobs_test.out"   // what the terminal said, when it failed
-#define DASHJOBS_TIMEOUT_TICKS 9000 // 90 s: a guard against a hang, longer than the program's own
 
 KTEST("tty", "dash runs a background job, foregrounds it, and survives Ctrl-C") {
     if (!fs_exists(DASHJOBS_TEST_PATH)) KTEST_SKIP("no " DASHJOBS_TEST_PATH);
@@ -853,7 +850,7 @@ KTEST("tty", "dash runs a background job, foregrounds it, and survives Ctrl-C") 
 
     int code = -1, exited = 0;
     uint64_t start = coarse_ticks();
-    while (coarse_ticks() - start < DASHJOBS_TIMEOUT_TICKS) {
+    while (coarse_ticks() - start < KTEST_HANG_TICKS) {
         if (scheduler_poll(pid, &code) == SCHED_POLL_EXITED) { exited = 1; break; }
     }
     KTEST_ASSERT(exited);
@@ -875,7 +872,6 @@ KTEST("tty", "dash runs a background job, foregrounds it, and survives Ctrl-C") 
 // system() does not reach a spawned shell the way an ordinary process's
 // does.
 #define SHELLSET_TEST_PATH "/tests/shellsetting_test"
-#define SHELLSET_TIMEOUT_TICKS 900
 
 KTEST("tty", "system.shell is honoured, not just stored") {
     if (!fs_exists(SHELLSET_TEST_PATH)) KTEST_SKIP("no " SHELLSET_TEST_PATH);
@@ -886,7 +882,7 @@ KTEST("tty", "system.shell is honoured, not just stored") {
 
     int code = -1, exited = 0;
     uint64_t start = coarse_ticks();
-    while (coarse_ticks() - start < SHELLSET_TIMEOUT_TICKS) {
+    while (coarse_ticks() - start < KTEST_HANG_TICKS) {
         if (scheduler_poll(pid, &code) == SCHED_POLL_EXITED) { exited = 1; break; }
     }
     KTEST_ASSERT(exited);

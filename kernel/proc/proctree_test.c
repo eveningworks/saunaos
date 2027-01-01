@@ -20,7 +20,6 @@
 #include "tty.h"
 
 #define SPIN_PATH "/tests/spin_test"
-#define TIMEOUT_TICKS 200
 
 // Every use here follows a kill. Under smp=run a victim running on
 // another core dies at its next entry there -- deferred, as one parked
@@ -30,7 +29,7 @@ static enum sched_poll_result reap(int pid, int *code) {
     uint64_t t0 = coarse_ticks();
     enum sched_poll_result r;
     while ((r = scheduler_poll(pid, code)) == SCHED_POLL_RUNNING &&
-           coarse_ticks() - t0 < TIMEOUT_TICKS) { }
+           coarse_ticks() - t0 < KTEST_HANG_TICKS) { }
     return r;
 }
 
@@ -85,7 +84,7 @@ KTEST("proctree", "waiting for ANY child tells apart 'not yet' from 'never'") {
     uint64_t t0 = coarse_ticks();
     enum sched_poll_result r;
     while ((r = scheduler_poll_any(a, &child, &code)) == SCHED_POLL_RUNNING &&
-           coarse_ticks() - t0 < TIMEOUT_TICKS) { }
+           coarse_ticks() - t0 < KTEST_HANG_TICKS) { }
     KTEST_ASSERT(r == SCHED_POLL_EXITED);
     KTEST_ASSERT_EQ(child, b);
     KTEST_ASSERT_EQ(code, 7);
@@ -124,7 +123,7 @@ KTEST("proctree", "a dead parent's children are reparented, not left pointing at
     // A parent running on another core (smp=run) dies at its next entry
     // there, as one parked mid-call does here (scheduler_kill()).
     uint64_t t0 = coarse_ticks();
-    while (coarse_ticks() - t0 < TIMEOUT_TICKS && scheduler_proc_info(find_slot(child), &info) &&
+    while (coarse_ticks() - t0 < KTEST_HANG_TICKS && scheduler_proc_info(find_slot(child), &info) &&
            info.ppid == parent) { }
     int heir = scheduler_init_pid();
     KTEST_ASSERT(scheduler_proc_info(find_slot(child), &info));
@@ -154,7 +153,7 @@ KTEST("proctree", "a kill gives back the victim's list of mappings") {
     scheduler_kill(pid, 0);
     t0 = coarse_ticks();   // still on that core after all: it dies there, a moment later
     while (listed && __atomic_load_n(&mm->region_cap, __ATOMIC_ACQUIRE) &&
-           coarse_ticks() - t0 < TIMEOUT_TICKS) { }
+           coarse_ticks() - t0 < KTEST_HANG_TICKS) { }
     int left = mm ? mm->region_cap : -1;
     int code = 0;
     reap(pid, &code);
@@ -280,7 +279,7 @@ KTEST("proctree", "an orphan is adopted by init, and init can reap it") {
     // Dead before init is asked -- a zombie, or already reaped by init --
     // without this test reaping it (reap() would take the corpse).
     uint64_t t0 = coarse_ticks();
-    while (coarse_ticks() - t0 < TIMEOUT_TICKS && scheduler_pid_valid(child) &&
+    while (coarse_ticks() - t0 < KTEST_HANG_TICKS && scheduler_pid_valid(child) &&
            scheduler_proc_info(find_slot(child), &info) && info.state != PROC_STATE_ZOMBIE) { }
     int got = 0, got_code = 0;
     int found = 0;

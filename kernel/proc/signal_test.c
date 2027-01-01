@@ -678,7 +678,6 @@ KTEST("signal", "a sentinel disposition reports back with no restorer left on it
 // Generous: the child spawns several long-running children of its own
 // and waits for each to be signalled, and delivery is up to one tick
 // late by design. Still under a couple of seconds in practice.
-#define TIMEOUT_TICKS 900
 
 // THE TEST THE BOOKKEEPING ONES CANNOT BE. Every stop test above
 // asserts on scheduler_test_state(), which reads the flag -- so all of
@@ -757,7 +756,7 @@ KTEST("signal", "a real process is terminated by a signal and reports 128 + it")
     KTEST_ASSERT(pid != 0);
 
     int code = -1, exited = 0;
-    while (coarse_ticks() - t0 < TIMEOUT_TICKS) {
+    while (coarse_ticks() - t0 < KTEST_HANG_TICKS) {
         if (scheduler_poll(pid, &code) == SCHED_POLL_EXITED) { exited = 1; break; }
     }
     KTEST_ASSERT(exited);
@@ -790,7 +789,7 @@ KTEST("signal", "tolibc's POSIX headers agree with the syscalls underneath them"
     KTEST_ASSERT(pid != 0);
 
     int code = -1, exited = 0;
-    while (coarse_ticks() - t0 < TIMEOUT_TICKS) {
+    while (coarse_ticks() - t0 < KTEST_HANG_TICKS) {
         if (scheduler_poll(pid, &code) == SCHED_POLL_EXITED) { exited = 1; break; }
     }
     KTEST_ASSERT(exited);

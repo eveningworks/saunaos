@@ -13,7 +13,6 @@
 #include "fs.h"
 
 #define PIPE_TEST_PATH "/tests/pipe_test"
-#define TIMEOUT_TICKS 500
 
 KTEST("pipe", "a written byte comes back out, in order") {
     int p = pipe_create();
@@ -103,7 +102,7 @@ KTEST("pipe", "a process reads another process's stdout and reaps it") {
     int code = -1;
     int exited = 0;
     uint64_t start = coarse_ticks();
-    while (coarse_ticks() - start < TIMEOUT_TICKS) {
+    while (coarse_ticks() - start < KTEST_HANG_TICKS) {
         if (scheduler_poll(pid, &code) == SCHED_POLL_EXITED) { exited = 1; break; }
     }
     KTEST_ASSERT(exited);

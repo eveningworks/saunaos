@@ -58,7 +58,6 @@
 // A HANG GUARD, NOT A SPEED LIMIT: spin_test takes 3.5-4 s under TCG on
 // the development host, so the 5 s this used to be failed on GitHub's
 // slower runner (2 of 2 runs of the v0.4.0 tag) and now and then here.
-#define TIMEOUT_TICKS 3000
 
 KTEST("sched", "kernel context keeps running while a process is ready") {
     // A RAM-only boot has no /tests -- skip rather than fail, same
@@ -74,7 +73,7 @@ KTEST("sched", "kernel context keeps running while a process is ready") {
     int exited = 0;
     int exit_code = -1;
 
-    while (coarse_ticks() - start < TIMEOUT_TICKS) {
+    while (coarse_ticks() - start < KTEST_HANG_TICKS) {
         enum sched_poll_result r = scheduler_poll(pid, &exit_code);
         if (r == SCHED_POLL_EXITED) { exited = 1; break; }
         KTEST_ASSERT(r == SCHED_POLL_RUNNING); // never INVALID for a live pid
@@ -110,7 +109,7 @@ KTEST("sched", "a slot is reusable after the process is reaped") {
         uint64_t start = coarse_ticks();
         int exit_code = -1;
         int exited = 0;
-        while (coarse_ticks() - start < TIMEOUT_TICKS) {
+        while (coarse_ticks() - start < KTEST_HANG_TICKS) {
             if (scheduler_poll(pid, &exit_code) == SCHED_POLL_EXITED) { exited = 1; break; }
         }
         KTEST_ASSERT(exited);
@@ -158,7 +157,7 @@ KTEST("sched", "a scheduled process survives a legacy process running alongside"
     // all, not a fixed wait -- under KVM, or on a core of its own, 20
     // ticks finished it outright.
     uint64_t start = coarse_ticks();
-    while (!ran_at_all(pid) && coarse_ticks() - start < TIMEOUT_TICKS) { }
+    while (!ran_at_all(pid) && coarse_ticks() - start < KTEST_HANG_TICKS) { }
     int code = -1;
     KTEST_ASSERT(scheduler_poll(pid, &code) == SCHED_POLL_RUNNING);
 
@@ -173,7 +172,7 @@ KTEST("sched", "a scheduled process survives a legacy process running alongside"
     // crash sentinel.
     int exited = 0;
     start = coarse_ticks();
-    while (coarse_ticks() - start < TIMEOUT_TICKS) {
+    while (coarse_ticks() - start < KTEST_HANG_TICKS) {
         if (scheduler_poll(pid, &code) == SCHED_POLL_EXITED) { exited = 1; break; }
     }
     if (!exited) {

@@ -111,6 +111,11 @@ struct ktest_case {
 void ktest_fail(struct ktest_ctx *ctx, const char *expr, const char *file, int line);
 void ktest_fail_eq(struct ktest_ctx *ctx, const char *expr, int64_t got, int64_t expected,
                     const char *file, int line);
+// HOW LONG TO WAIT FOR WHAT MUST HAPPEN, a program's end above all: 90 s of guest ticks, which only a hang
+// reaches -- not a deadline, and no part of a claim. Limits of 2 to 10 s, one a file, failed runs on a
+// loaded host that were only slow.
+#define KTEST_HANG_TICKS 9000
+
 // A line of the report itself, for what a failure should say beyond its
 // assertion (klog_printf() does not reach the report over the debug console).
 void ktest_note(const char *line);
