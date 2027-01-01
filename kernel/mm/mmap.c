@@ -159,6 +159,12 @@ static struct mmap_region *overlap_of(struct sched_mm *mm, uint64_t base,
     return 0;
 }
 
+// Does [base, +npages) touch the program's interpreter, which is in the
+// arena and in no region? arena_pick() starts past it.
+static int hits_interp(const struct sched_mm *mm, uint64_t base, uint64_t npages) {
+    return base < mm->interp_end && base + npages * 4096ULL > mm->interp_base;
+}
+
 // First-fit over the arena, from THIS process's base in it. Hops over
 // whichever region it collides with; the list is unsorted, so each hop
 // restarts the scan -- bounded by the region count, not by the arena.
@@ -359,7 +365,7 @@ int sys_mmap(struct syscall_ctx *c) {
             base + npages * 4096ULL > UADDR_MMAP_LIMIT) {
             ret = -EINVAL; goto out;
         }
-        if (overlap_of(mm, base, npages)) { ret = -EEXIST; goto out; }
+        if (overlap_of(mm, base, npages) || hits_interp(mm, base, npages)) { ret = -EEXIST; goto out; }
     } else {
         // The hint is honoured only as FIXED would be, minus the
         // demand: usable means aligned, in-arena and free, and
@@ -367,7 +373,7 @@ int sys_mmap(struct syscall_ctx *c) {
         base = 0;
         if (m.addr && !(m.addr & 0xFFF) && uaddr_is_mmap_range(m.addr) &&
             m.addr + npages * 4096ULL <= UADDR_MMAP_LIMIT &&
-            !overlap_of(mm, m.addr, npages))
+            !overlap_of(mm, m.addr, npages) && !hits_interp(mm, m.addr, npages))
             base = m.addr;
         if (!base) base = arena_pick(mm, npages);
         if (!base) { ret = -ENOMEM; goto out; }
@@ -973,11 +979,12 @@ int mmap_is_guard_below(uint64_t va, uint64_t lo) {
 }
 
 int mmap_inherits_at(void *mm, uint64_t va) {
-    // The image below the heap: the only borrowed leaves elf.c makes are
-    // image-cache frames (kernel/mm/imgcache.c), immutable and never
+    // The image below the heap, and the interpreter: the only borrowed
+    // leaves elf.c makes are image-cache frames (kernel/mm/imgcache.c), immutable and never
     // freed, so the child may map them exactly as the parent does.
     struct sched_mm *m = (struct sched_mm *)mm;
     if (va >= UADDR_IMAGE_BASE && va < m->image_end) return 1;
+    if (va >= m->interp_base && va < m->interp_end) return 1;
     struct mmap_region *r = region_of(m, va);
     return r && (r->kind == MMAP_KIND_SHM || r->kind == MMAP_KIND_FILE);
 }

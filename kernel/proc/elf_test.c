@@ -52,6 +52,7 @@
 #include "pmm.h"
 #include "uaddr.h"
 #include "string.h"
+#include "kfmt.h"   // klog_printf()
 #include "elf_run.h"   // elf_argv_from_string -- the string form's split
 #include "imgcache.h"  // the shared-segment checks at the end
 #include "errno.h"
@@ -550,4 +551,77 @@ KTEST("elf", "a writable segment, or a file outside the system image, stays priv
     vmm_destroy_address_space(a);
     vmm_destroy_address_space(b);
     KTEST_ASSERT_EQ(imgcache_lookup("/home/user/prog", IMGCACHE_KEY_LOADED(0, IMAGE_BASE)), 0);
+}
+
+// ---- the interpreter: an ET_DYN linked at 0, loaded at a drawn base -------
+
+#define INTERP_AT 0x9012345000ULL   // any page of the mmap arena
+
+static void make_interp(void) {
+    make_valid();
+    eh()->e_type = 3;   // ET_DYN
+    eh()->e_entry = 16;
+    ph(0)->p_vaddr = 0;
+}
+
+static uint32_t interp_read(void *ctx, uint64_t off, void *buf, uint32_t len) {
+    (void)ctx;
+    if (off >= ELF_LEN) return 0;
+    if (len > ELF_LEN - off) len = (uint32_t)(ELF_LEN - off);
+    k_memcpy(buf, g_elf + off, len);
+    return len;
+}
+
+static int load_interp(uint64_t as, uint64_t base, uint64_t *entry, uint64_t *end) {
+    static const char path[] = "/tests/ktest_interp";
+    struct elf_source src = { path, imgcache_epoch() };
+    struct elf_reader r = { interp_read, 0, ELF_LEN };
+    return elf_load_from(&r, as, entry, end, 0, &src, base);
+}
+
+KTEST("elf", "an interpreter loads where it is told, its pages shared wherever that is") {
+    make_interp();
+    uint64_t a = vmm_create_address_space(), b = vmm_create_address_space();
+    KTEST_ASSERT(a && b);
+    uint64_t entry = 0, end = 0, other = INTERP_AT + 77 * 4096;
+    KTEST_ASSERT_EQ(load_interp(a, INTERP_AT, &entry, &end), 0);
+    KTEST_ASSERT_EQ(entry, INTERP_AT + 16);
+    KTEST_ASSERT_EQ(end, INTERP_AT + 4096);
+    KTEST_ASSERT_EQ(load_interp(b, other, &entry, &end), 0);
+    KTEST_ASSERT_EQ(entry, other + 16);
+    uint64_t fa = vmm_user_phys(a, INTERP_AT);
+    KTEST_ASSERT(fa != 0);
+    KTEST_ASSERT_EQ(fa, vmm_user_phys(b, other));
+    KTEST_ASSERT_EQ(((const uint8_t *)(uintptr_t)fa)[0], 1);
+    vmm_destroy_address_space(a);
+    vmm_destroy_address_space(b);
+    imgcache_forget("/tests/ktest_interp");
+}
+
+KTEST("elf", "an interpreter that reaches outside its window is refused, unmapped") {
+    static const struct { uint64_t vaddr, memsz, entry; int type; } BAD[] = {
+        { ELF_INTERP_MAX, 64, 16, 3 },                    // past the window
+        { ELF_INTERP_MAX - 4096, 8192, 16, 3 },           // across its end
+        { 0ULL - 4096, 64, 16, 3 },                       // base + vaddr would wrap to below it
+        { 0ULL - INTERP_AT + IMAGE_BASE, 64, 16, 3 },     // ...or onto the program
+        { 0, ~0ULL - 100, 16, 3 },                        // a length that wraps
+        { 0, 64, ELF_INTERP_MAX, 3 },                     // entered past the window
+        { 0, 64, 0ULL - 4096, 3 },                        // ...or below it
+        { 0, 64, 16, T_ET_EXEC },                         // linked for one address
+    };
+    for (unsigned i = 0; i < sizeof BAD / sizeof *BAD; i++) {
+        make_interp();
+        ph(0)->p_vaddr = BAD[i].vaddr;
+        ph(0)->p_memsz = BAD[i].memsz;
+        eh()->e_entry = BAD[i].entry;
+        eh()->e_type = (uint16_t)BAD[i].type;
+        uint64_t as = vmm_create_address_space(), entry = 0;
+        KTEST_ASSERT(as != 0);
+        int rc = load_interp(as, INTERP_AT, &entry, 0);
+        int mapped = vmm_user_page_prot(as, INTERP_AT) >= 0 || vmm_user_page_prot(as, IMAGE_BASE) >= 0;
+        vmm_destroy_address_space(as);
+        if (rc != -ENOEXEC || mapped) klog_printf("ktest: interpreter case %u: %d, mapped %d\n", i, rc, mapped);
+        KTEST_ASSERT_EQ(rc, -ENOEXEC);
+        KTEST_ASSERT(!mapped);
+    }
 }

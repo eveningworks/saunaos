@@ -198,6 +198,8 @@ uint32_t crash_report_write(const char *what, const uint64_t *regs, uint64_t cr2
     if (mm) at = put_abort_msg(at, pml4, mm);
     if (mm) {
         at = hdr_put(at, "map: image 0x%lx-0x%lx\n", (uint64_t)UADDR_IMAGE_BASE, mm->image_end);
+        if (mm->interp_end)
+            at = hdr_put(at, "map: file 0x%lx-0x%lx prot 5 /lib/ld-toy.so\n", mm->interp_base, mm->interp_end);
         at = hdr_put(at, "map: heap 0x%lx-0x%lx\n", mm->heap_base, mm->brk);
         at = hdr_put(at, "map: stack 0x%lx-0x%lx\n", mm->stack_bottom, uaddr_stack_end(ustack));
         for (int r = 0; mm->regions && r < mm->region_cap; r++) {

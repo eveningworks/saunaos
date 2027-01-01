@@ -5,8 +5,7 @@
 
 // HOW A PROGRAM REACHES THE LOADER, and the whole of dlopen's plumbing.
 //
-// /lib/ld-toy.so is a fixed-base ET_EXEC with no `.dynsym` (see its own
-// top comment for why it is not ET_DYN), so nothing can resolve a
+// /lib/ld-toy.so has no `.dynsym` anyone reads, so nothing can resolve a
 // symbol OUT of it the ELF way. The reverse direction works: the loader
 // already looks symbols UP in the objects it loaded, which is how the
 // ABI stamp is read. So libc DEFINES this vector and the loader FILLS

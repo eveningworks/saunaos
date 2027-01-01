@@ -2,9 +2,9 @@
 //
 // One flat list over EVERY live process rather than a per-pid class,
 // because a list provider's index has nowhere to carry a second
-// selector; the pid rides in the record and the client filters. Three
-// records per process are SYNTHESIZED (image, heap, stack -- spans the
-// region list never held) so the reader gets the whole address space
+// selector; the pid rides in the record and the client filters. Four
+// records per process are SYNTHESIZED (image, heap, stack, and a dynamic
+// program's loader -- spans the region list never held) so the reader gets the whole address space
 // from one class rather than gluing this to sched_mm's scalars itself.
 #include "query.h"
 #include "scheduler.h"
@@ -17,9 +17,12 @@
 
 #define IMAGE_BASE 0x8000000000ULL // userland/libs/rt/link.ld's origin
 
-// Records for one process: image, heap, stack, then its live regions.
+// Image, heap, stack, and the loader when there is one.
+static int own_records(const struct sched_mm *mm) { return mm->interp_end ? 4 : 3; }
+
+// Records for one process: those, then its live regions.
 static int records_of(struct sched_mm *mm) {
-    int n = 3;
+    int n = own_records(mm);
     if (!mm->regions) return 0;
     for (int i = 0; i < mm->region_cap; i++)
         if (mm->regions[i].base) n++;
@@ -55,8 +58,12 @@ static void fill_one(struct query_procmap *q, int pid, struct sched_mm *mm,
         q->kind  = QUERY_PROCMAP_STACK;
         q->base  = mm->stack_bottom;
         q->bytes = uaddr_stack_end(mm->stack_vaddr) - mm->stack_bottom;
+    } else if (which < own_records(mm)) {
+        q->kind  = QUERY_PROCMAP_LOADER;
+        q->base  = mm->interp_base;
+        q->bytes = mm->interp_end - mm->interp_base;
     } else {
-        int seen = 3;
+        int seen = own_records(mm);
         for (int i = 0; mm->regions && i < mm->region_cap; i++) {
             struct mmap_region *r = &mm->regions[i];
             if (!r->base) continue;

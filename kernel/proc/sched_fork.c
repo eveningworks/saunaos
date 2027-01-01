@@ -178,7 +178,7 @@ static void (*g_load_hook)(void);   // KTESTs: runs between a load's read and it
 // the file's own identity. FAT's times are whole seconds, so there a
 // same-size rewrite in place within one passes.
 static int load_file(const char *path, uint64_t fsz, uint64_t as, uint64_t *entry,
-                     uint64_t *image_end, struct elf_dyn_info *dyn) {
+                     uint64_t *image_end, struct elf_dyn_info *dyn, uint64_t base) {
     struct elf_source src = { path, imgcache_epoch() };   // before the first read
     uint64_t gen = fs_generation_of(path);
     struct fs_stat_info was, now;
@@ -188,7 +188,7 @@ static int load_file(const char *path, uint64_t fsz, uint64_t as, uint64_t *entr
     if (!win) return -ENOMEM;
     struct file_src f = { path, win, cap, 0, 0 };
     struct elf_reader r = { file_read, &f, fsz };
-    int rc = elf_load_from(&r, as, entry, image_end, dyn, &src);
+    int rc = elf_load_from(&r, as, entry, image_end, dyn, &src, base);
     fd_bounce_free(win);
     if (g_load_hook) g_load_hook();
     if (rc == 0 && (was.size != fsz ||
@@ -223,7 +223,7 @@ static int build_elf_image_once(const char *path, const char *argvec, size_t arg
     // failure path below this point owes the same cleanup. This used to
     // be a bare `return -1`, leaking the PML4, every page table under
     // it and every segment frame.
-    int lrc = load_file(path, fsz, as, &entry, &image_end, &dyn);
+    int lrc = load_file(path, fsz, as, &entry, &image_end, &dyn, 0);
     if (lrc < 0) {
         vmm_destroy_address_space(as);
         return lrc == -ENOMEM ? exec_nomem(path, "its pages", fsz) : lrc;
@@ -235,20 +235,11 @@ static int build_elf_image_once(const char *path, const char *argvec, size_t arg
     // A DYNAMIC executable: load the interpreter it names as a second
     // image and enter THAT (Linux's split -- the kernel's part in
     // dynamic linking ends here; /lib/ld-toy.so finishes the job in
-    // ring 3 and jumps to the auxv's AT_ENTRY). The interpreter is a
-    // fixed-base ET_EXEC at ELF_LDSO_BASE, so the same elf_load() and
-    // the same bounds serve both images; the guard is the executable
-    // growing up into it, which no real program here approaches.
-    //
+    // ring 3 and jumps to the auxv's AT_ENTRY). It goes where this
+    // process's mappings start, and they start after it.
     uint64_t auxv[4][2];
     int auxc = 0;
     if (dyn.interp[0]) {
-        if (image_end > ELF_LDSO_BASE) {
-            klog_printf(KLOG_ERR "spawn: %s reaches %#lx, into the interpreter -- refused\n",
-                        path, image_end);
-            vmm_destroy_address_space(as);
-            return -ENOEXEC;
-        }
         fsdeps_note(dyn.interp);
         uint64_t ifsz = fs_size(dyn.interp);
         if (ifsz == 0) {
@@ -257,13 +248,14 @@ static int build_elf_image_once(const char *path, const char *argvec, size_t arg
             return -ENOENT;
         }
         uint64_t ientry = 0, iend = 0;
-        int irc = load_file(dyn.interp, ifsz, as, &ientry, &iend, 0);
+        int irc = load_file(dyn.interp, ifsz, as, &ientry, &iend, 0, lay->mmap_base);
         if (irc < 0) {
             klog_printf("spawn: interpreter %s did not load\n", dyn.interp);
             vmm_destroy_address_space(as);
             return irc;
         }
-        if (iend > image_end) image_end = iend; // the heap starts after BOTH
+        lay->interp_base = lay->mmap_base;
+        lay->mmap_base = lay->interp_end = iend;
 
         auxv[auxc][0] = AT_PHDR;  auxv[auxc][1] = ELF_IMAGE_BASE + dyn.phoff; auxc++;
         auxv[auxc][0] = AT_PHENT; auxv[auxc][1] = 56;         auxc++;
@@ -371,6 +363,8 @@ static void mm_reset(int slot, uint64_t image_end, uint64_t user_rsp, int exec_s
     procs[slot].mm.bss_hi       = lay->bss_hi;
     procs[slot].mm.stack_vaddr  = lay->stack_vaddr;
     procs[slot].mm.mmap_base    = lay->mmap_base;
+    procs[slot].mm.interp_base  = lay->interp_base;
+    procs[slot].mm.interp_end   = lay->interp_end;
     procs[slot].mm.heap_base    = heap_base;
     procs[slot].mm.brk          = heap_base;
     // The lowest mapped stack page: the working set's, or lower when the

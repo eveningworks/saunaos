@@ -24,16 +24,6 @@ Ordering note: this and `fork()`/`exec()`-style process model's COW are the same
 does either should look at the other first -- doing `fork()`/`exec()`-style process model's COW as
 a `fork()`-specific special case would mean writing it twice.
 
-### Ring-3 ASLR for `/lib/ld-toy.so`: the kernel applies its relocations, so the loader moves without relocating itself
-
-The loader is a fixed-base `ET_EXEC` on purpose: one that relocates itself
-runs with wrong globals until it is done. So link it `-pie` and let the
-KERNEL add the bias to its `R_X86_64_RELATIVE` entries before entering it,
-as `reloc.c` does for the kernel's own image. Two things it touches: the
-image cache keys a shared page by (path, segment, ADDRESS), so the key
-becomes the offset or every process gets a private copy of the loader's
-text; and `tools/gdb/saunaos.py` adds its symbols at a fixed address.
-
 ### Position-independent programs (PIE), so a program's own code moves each run -- the build, `elf.c` and the SDK's compiler
 
 What closes the last fixed code. `elf.c` takes `ET_EXEC` at

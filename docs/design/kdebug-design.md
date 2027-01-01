@@ -352,7 +352,7 @@ then the rest of SHF_ALLOC after the page-rounded text), which the
 helper repeats. The SELECTED thread's program is `procs[].exec_path`,
 mapped to its ELF by `panic_resolve.elf_for_program()` (by basename, so
 two programs sharing one can be confused -- the helper names the file it
-loaded); executables and `ld-toy.so` are fixed-base ET_EXEC, so no
-offset; each `/lib/*.so` is the file mapping of it at file offset 0,
+loaded); executables are fixed-base ET_EXEC, so no offset; `ld-toy.so` is
+linked at 0 and was loaded at the process's `mm.interp_base`; each `/lib/*.so` is the file mapping of it at file offset 0,
 whose base is the bias. There is no `r_debug`: ld-toy keeps its own
 table in process memory, and the kernel's region list already says it.

@@ -1944,9 +1944,13 @@ $(BUILD)/lib/desklets/%.so: $(BUILD)/userland-pic/desklets/%.o $(TOOLKIT_SO) $(L
 
 $(BUILD)/userland/dynlib/%.o: USERLAND_CFLAGS := $(subst -fpie,-fpic,$(USERLAND_CFLAGS))
 
+# GCC turns two stores of addresses side by side into one vector store FROM
+# A TABLE of them, each entry a relocation (link.ld there).
+$(BUILD)/userland/libs/ldso/ldso.o: USERLAND_CFLAGS += -fno-tree-slp-vectorize
+
 $(LDSO): $(BUILD)/userland/libs/ldso/entry.o $(BUILD)/userland/libs/ldso/ldso.o $(BUILD)/userland/libs/rt/stack_chk.o userland/libs/ldso/link.ld
 	@mkdir -p $(dir $@)
-	$(LD) -n --gc-sections -T userland/libs/ldso/link.ld -nostdlib -o $@ $(BUILD)/userland/libs/ldso/entry.o $(BUILD)/userland/libs/ldso/ldso.o $(BUILD)/userland/libs/rt/stack_chk.o
+	$(LD) -n -pie --no-dynamic-linker -z text --gc-sections -T userland/libs/ldso/link.ld -nostdlib -o $@ $(BUILD)/userland/libs/ldso/entry.o $(BUILD)/userland/libs/ldso/ldso.o $(BUILD)/userland/libs/rt/stack_chk.o
 
 $(BUILD)/lib/libhello.so: $(BUILD)/userland/dynlib/hello_dl.o
 	@mkdir -p $(dir $@)

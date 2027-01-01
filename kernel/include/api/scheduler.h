@@ -485,6 +485,11 @@ struct sched_mm {
     uint64_t stack_vaddr;
     uint64_t mmap_base;
 
+    // Where /lib/ld-toy.so was loaded for it, 0 and 0 in a static program.
+    // In the mmap arena and in NO region: like the image, it is not
+    // munmap()'s or mprotect()'s to change.
+    uint64_t interp_base, interp_end;
+
     // The executable's PT_GNU_STACK said PF_X: the main stack's pages and
     // every MAP_STACK mapping are mapped writable AND executable, the
     // one exception to W^X (elf.h's exec_stack). Inherited by fork.

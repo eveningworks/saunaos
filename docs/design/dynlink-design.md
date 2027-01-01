@@ -32,7 +32,10 @@ every relocation class including a library calling back into the
 executable. One deliberate deviation from the plan below: the loader
 is a fixed-base ET_EXEC, not ET_DYN, so the kernel never learned
 ET_DYN at all -- `docs/decisions.md`'s loader entry has the reasoning
-(it deletes the rtld self-relocation bootstrap).
+(it deletes the rtld self-relocation bootstrap). **Since 2027-01-01 it is
+an ET_DYN linked at 0 that needs no relocation**, loaded at a random address
+beside the libraries ("The dynamic loader runs anywhere because nothing in
+it needs relocating", `docs/decisions/kernel-memory.md`).
 Stage 1 (2026-08-28): the whole userland compiles `-fpie
 -mcmodel=small` AT THE SAME BASE -- the measurement went the good way:
 PIE code is RIP-relative, so the 2 GiB constraint is on the image's
@@ -222,8 +225,7 @@ reason worth doing any of this. It landed as predicted: nothing else in
 the stack changed and the loader grew entry points that run after
 startup instead of before it. Three things were not obvious in advance.
 
-**THE CALL GOES THE OTHER WAY ROUND.** `/lib/ld-toy.so` is a fixed-base
-`ET_EXEC` with no `.dynsym`, so nothing can resolve a symbol OUT of it.
+**THE CALL GOES THE OTHER WAY ROUND.** `/lib/ld-toy.so` has no `.dynsym`, so nothing can resolve a symbol OUT of it.
 But it already looks symbols UP in what it loaded -- that is how the
 ABI stamp is read -- so libc DEFINES a vector (`abi/ldso_api.h`) and
 the loader FILLS IT IN before jumping to the entry point. `dlopen()` in

@@ -31,7 +31,7 @@
 - [The heap starts where the image ends, so a ring-3 program has no size limit](#the-heap-starts-where-the-image-ends-so-a-ring-3-program-has-no-size-limit)
 - [The user stack is reserved and grown on fault, not allocated bigger](#the-user-stack-is-reserved-and-grown-on-fault-not-allocated-bigger)
 - [mmap is a fixed region list, its files are remembered by path, and MAP_FIXED refuses overlap](#mmap-is-a-fixed-region-list-its-files-are-remembered-by-path-and-map_fixed-refuses-overlap)
-- [The dynamic loader is a fixed-base ET_EXEC, and the kernel never learns ET_DYN](#the-dynamic-loader-is-a-fixed-base-et_exec-and-the-kernel-never-learns-et_dyn)
+- [The dynamic loader runs anywhere because nothing in it needs relocating](#the-dynamic-loader-runs-anywhere-because-nothing-in-it-needs-relocating)
 - [The userland is dynamically linked, and the three bugs that cost the afternoon](#the-userland-is-dynamically-linked-and-the-three-bugs-that-cost-the-afternoon)
 - [A write-combined range splits the 2 MiB page it lands in, rather than the allocator avoiding the page](#a-write-combined-range-splits-the-2-mib-page-it-lands-in-rather-than-the-allocator-avoiding-the-page)
 - [Shared memory is a NAMED object, and the name is the point](#shared-memory-is-a-named-object-and-the-name-is-the-point)
@@ -48,7 +48,7 @@
 - [W^X for every mapping, and executable memory a program wrote needs `prot_exec`](#wx-for-every-mapping-and-executable-memory-a-program-wrote-needs-prot_exec)
 - [A nested function's trampoline goes on the heap, and an executable stack only when the executable asks](#a-nested-functions-trampoline-goes-on-the-heap-and-an-executable-stack-only-when-the-executable-asks)
 - [`PROT_NONE` keeps the data, costs nothing until made accessible, and the arena is 64 TiB](#prot_none-keeps-the-data-costs-nothing-until-made-accessible-and-the-arena-is-64-tib)
-- [Ring 3's ASLR moves the stack, the heap and the mappings; the program and the loader stay](#ring-3s-aslr-moves-the-stack-the-heap-and-the-mappings-the-program-and-the-loader-stay)
+- [Ring 3's ASLR moves the stack, the heap, the mappings and the loader; the program stays](#ring-3s-aslr-moves-the-stack-the-heap-the-mappings-and-the-loader-the-program-stays)
 - [Zeroed memory costs a frame only once it is touched: `.bss` by the loader, `calloc()` by a mark](#zeroed-memory-costs-a-frame-only-once-it-is-touched-bss-by-the-loader-calloc-by-a-mark)
 <!-- END ENTRIES -->
 
@@ -1629,25 +1629,44 @@ single-threaded loader running before `main`. If a real port ever
 needs POSIX's semantics, widen it then; a refusal can be widened,
 a silent unmap cannot be taken back.
 
-## The dynamic loader is a fixed-base ET_EXEC, and the kernel never learns ET_DYN
+## The dynamic loader runs anywhere because nothing in it needs relocating
 
-Dynlink Stage 2 (2026-08-28). Linux's split is copied exactly one
-level up from where Linux draws it: the kernel maps the executable,
-sees `PT_INTERP`, maps the interpreter and enters it -- but SaunaOS's
-interpreter is an ordinary fixed-base `ET_EXEC` linked at
-`ELF_LDSO_BASE` (0x8010000000, 256 MiB above the image base), so the
-SAME `elf_load()` loads both images and the kernel contains no ET_DYN
-mapping, no base-choosing and no relocation code at all. Shared
-LIBRARIES are ET_DYN, and the loader maps them itself with Stage-0
-`mmap` -- reserve a span, `munmap`, carve segments in with `MAP_FIXED`.
+Dynlink Stage 2 (2026-08-28), moved 2027-01-01. Linux's split is copied
+exactly one level up from where Linux draws it: the kernel maps the
+executable, sees `PT_INTERP`, maps the interpreter and enters it. Shared
+LIBRARIES the loader maps itself with Stage-0 `mmap` -- reserve a span,
+`munmap`, carve segments in with `MAP_FIXED`.
 
-Why not a relocatable loader like `ld.so`: a loader that relocates
-ITSELF runs code whose own globals are wrong until it finishes -- the
-classic rtld bootstrap, a class of bug that presents as a crash before
-main with no output. A fixed base deletes it for the price of one
-reserved range, which `spawn` guards (an executable reaching
-0x8010000000 is refused by name -- none comes within two orders of
-magnitude). The a.out `ld.so` was fixed-base for the same reason.
+**A loader that relocates ITSELF runs code whose own globals are wrong
+until it finishes** -- the classic rtld bootstrap, a class of bug that
+presents as a crash before main with no output. Until 2027-01-01 a fixed
+base (0x8010000000, an `ET_EXEC`) deleted it, as the a.out `ld.so`'s did, at
+the price of the loader's code being at one address in every program. The
+plan for moving it was that the KERNEL apply its relocations. **There were
+five**, all of them one table GCC had made to store two function addresses at
+a time; without it (`-fno-tree-slp-vectorize`) the code is position-
+independent as it stands. So neither side relocates it, and `link.ld` has an
+ASSERT that keeps it so. glibc's and musl's relocate themselves.
+
+**It goes where the process's mappings start, and they start after it**
+(the maintainer's pick of three): Linux's place, 2^28 positions, and it
+shares the libraries' page tables. Rejected: a range of its own, where a
+leaked library address would not give the loader away too, for three page
+tables more in every process; and sliding it inside the program's 2 GiB,
+the smallest change, for 2^16 positions.
+
+**Cost, measured under KVM on the dev host**: 10 to 20 us when the SAME
+program is started hundreds of times in a row (`hello` 183 us against 167,
+`ls` 638 against 627), and it is the moving, not the place: with
+`norandmaps` the new place and the old are equal (164 and 164, 616 and 613).
+What a core learned of the loader's branches at one address is no use at the
+next -- inferred, not measured. A single start traced in each build showed no
+difference.
+
+An older kernel refuses this loader (it takes `ET_EXEC` alone), so the
+"previous kernel" boot entry reaches the kernel's shell but no dynamic
+program until the next update has replaced it. Accepted: a kernel and its
+userland go together (`docs/conventions/build.md`).
 
 Three constraints the build carries so the loader can stay ~400 lines:
 
@@ -2568,7 +2587,7 @@ pages. Linux's shape in each part:
   loop over a mapping's pages skips absent page tables, which made the
   size free.
 
-## Ring 3's ASLR moves the stack, the heap and the mappings; the program and the loader stay
+## Ring 3's ASLR moves the stack, the heap, the mappings and the loader; the program stays
 
 2027-01-01. Every program had the same addresses on every run, so a bug
 that let hostile input steer a pointer -- in the browser's content process,
@@ -2592,13 +2611,11 @@ their pages shared whatever the address, so per-boot bases buy nothing.
   the heap**, and what it may move comes out of the heap's. Moving it out
   of that range would buy the bits back, for page tables of its own in
   every process.
-- **The program and `/lib/ld-toy.so` are still at fixed addresses**, so
-  their code is where an attacker expects it: this raises the cost, it does
-  not close the door. The loader is fixed on purpose ("The dynamic loader
-  is a fixed-base ET_EXEC" above); the way to move it without a loader that
-  relocates itself is for the KERNEL to apply its relative relocations. Its
-  shared pages are keyed by address in the image cache, which that changes.
-  The program needs PIE, in the build and in the SDK's compiler.
+- **The program itself is still at a fixed address**, so its code is where
+  an attacker expects it: this raises the cost, it does not close the door.
+  It needs PIE, in the build and in the SDK's compiler. `/lib/ld-toy.so`
+  was fixed too at first and moves since the same day ("The dynamic loader
+  runs anywhere", above).
 - **`krandom` is not a CSPRNG**, and on a machine with neither RDSEED nor
   virtio-rng the draw is only as good as timing jitter.
 - **`norandmaps` turns it off for the whole boot**, Linux's word. There is

@@ -29,7 +29,6 @@ list below. The list is GENERATED; the text above it is hand-written.
 ## Phase 2 -- memory -- [details/phase-2.md](details/phase-2.md)
 
 - Demand paging & shared memory -- [details/phase-2.md](details/phase-2.md)
-- Ring-3 ASLR for `/lib/ld-toy.so`: the kernel applies its relocations, so the loader moves without relocating itself -- [details/phase-2.md](details/phase-2.md)
 - Position-independent programs (PIE), so a program's own code moves each run -- the build, `elf.c` and the SDK's compiler -- [details/phase-2.md](details/phase-2.md)
 - Swap / paging to disk -- [details/phase-2.md](details/phase-2.md)
 - Demand paging & shared memory -- [details/phase-2.md](details/phase-2.md)

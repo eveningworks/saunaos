@@ -62,8 +62,8 @@
 //
 // Every value here is per-address-space, and each process's address
 // space is private, so nothing here can collide between processes. What
-// is still at a fixed address in every one: the image, /lib/ld-toy.so,
-// the font and the framebuffer grant. mmap has its own arena
+// is still at a fixed address in every one: the image, the font and the
+// framebuffer grant. mmap has its own arena
 // (UADDR_MMAP_BASE below), above every window region.
 
 // The highest TOP page; the stack grows DOWN.
@@ -245,6 +245,10 @@ struct uaddr_layout {
     uint64_t heap_gap;      // bytes between the image's end and the heap
     // Not drawn: the image's own, from elf_load() (elf.h). Empty until then.
     uint64_t bss_lo, bss_hi;
+    // A dynamic program's /lib/ld-toy.so, both 0 without one: loaded at the
+    // mmap base drawn, which then moves past it, so the libraries follow
+    // it and the two share their page tables.
+    uint64_t interp_base, interp_end;
 };
 void uaddr_layout_pick(struct uaddr_layout *out);
 

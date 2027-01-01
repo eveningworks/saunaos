@@ -2007,6 +2007,7 @@ struct query_kbdtap {
 // unlike MMIO -- but pinned, physically contiguous and reachable by the
 // device, so it is not anonymous either.
 #define QUERY_PROCMAP_DMA   7
+#define QUERY_PROCMAP_LOADER 8 // /lib/ld-toy.so, in a dynamic program
 
 struct query_procmap {
     uint64_t pid;

@@ -119,19 +119,20 @@ struct elf_reader {
     void *ctx;
     uint64_t size;
 };
+//
+// `base` 0 loads an ET_EXEC where it is linked, in the image window below.
+// Any other loads an ET_DYN linked at 0 THERE, page-aligned, in at most
+// ELF_INTERP_MAX bytes: the program's interpreter. No relocation is
+// applied, so such a file must need none (userland/libs/ldso/link.ld).
 int elf_load_from(const struct elf_reader *r, uint64_t pml4_phys,
                   uint64_t *out_entry, uint64_t *out_image_end,
-                  struct elf_dyn_info *out_dyn, const struct elf_source *src);
+                  struct elf_dyn_info *out_dyn, const struct elf_source *src,
+                  uint64_t base);
+#define ELF_INTERP_MAX (16ULL << 20)
 
 // The window a ring-3 image may occupy. The END is the lowest guard base
 // uaddr.h can draw, so no image can grow into any stack's reservation.
 #define ELF_IMAGE_BASE 0x8000000000ULL
 #define ELF_IMAGE_END  uaddr_guard_base(UADDR_STACK_LOWEST)
-
-// Where /lib/ld-toy.so is linked (userland/libs/ldso/link.ld must agree) --
-// inside the image window, 256 MiB above ELF_IMAGE_BASE, so the SAME
-// elf_load() bounds serve both images and the kernel never learns
-// ET_DYN. An executable big enough to reach it is refused at spawn.
-#define ELF_LDSO_BASE 0x8010000000ULL
 
 #endif

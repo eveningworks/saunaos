@@ -672,6 +672,7 @@ def real_gdb_run(target, res):
          "-ex", f"thread {tosh.group(1) if tosh else 2}",
          "-ex", "toy-symbols",
          "-ex", "x/2i e1000_transmit",
+         "-ex", "x/2i ldso_main",
          "-ex", "bt",
          "-ex", "detach"],
         cwd=REPO, capture_output=True, text=True, timeout=120)
@@ -684,6 +685,10 @@ def real_gdb_run(target, res):
     res.check("...and a dynamic program with its /lib libraries: tosh's bt reaches its main",
               tosh is not None and "/lib/libc.so at" in sym and ("isr_common" in sym or "syscall_entry" in sym) and
               re.search(r" main \(.*tosh\.c:\d+", sym) is not None, sym[-900:])
+    # Its loader is somewhere else in every process: the code there, by name.
+    ld = re.search(r"^\s*(0x[0-9a-f]+) <ldso_main>:\s+(\w+)", sym, re.M)
+    res.check("...and its loader where the kernel put it: ldso_main disassembles in the mmap arena",
+              ld is not None and int(ld.group(1), 16) >= 0x9000000000 and "Cannot access" not in sym, sym[-900:])
 
 
 def main():

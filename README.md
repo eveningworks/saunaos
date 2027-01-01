@@ -188,7 +188,7 @@ machine's own files.
 
 - **No Secure Boot** — UEFI boots through an unsigned GRUB, so it must be off.
 - **Many system calls still take one kernel lock** — programs run on every core, and the clocks, pipes, ramfs and reads of cached files run in parallel, but disk writes, reads that miss the cache and most other calls run one at a time.
-- **Hardening that is missing** — no Meltdown or Spectre mitigations, and no address randomisation for programs (the kernel has it).
+- **Hardening that is missing** — no Meltdown or Spectre mitigations, and a program's own code is still at the same address on every run (its stack, heap, mappings, libraries and loader move, as the kernel does).
 - **One session at a time** — several accounts, but no switching between people who are both signed in.
 - Swap that pages nothing out yet.
 

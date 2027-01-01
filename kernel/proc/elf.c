@@ -45,6 +45,7 @@ struct elf64_phdr {
 #define PT_INTERP  3
 #define PT_GNU_STACK 0x6474e551
 #define ET_EXEC    2
+#define ET_DYN     3
 #define EM_X86_64  62
 #define ELFCLASS64 2
 
@@ -115,11 +116,13 @@ static int add_ok(uint64_t a, uint64_t b, uint64_t *out) {
 // byte-identical and a fallback is invisible to the process. A borrowed
 // frame is never the process's to free: teardown skips it, and a fork
 // repeats it (mmap_inherits_at). A WRITABLE segment is always private.
+// The cache's key is the address in the FILE, `bias` taken off, so an
+// interpreter's pages are shared though each process has it elsewhere.
 //
 // Pages from `vaddr_end` up are left unmapped: the segment's own end, or
 // where its untouched .bss begins.
 static int load_segment(const struct elf_reader *r, const struct elf64_phdr *ph, uint64_t pml4_phys,
-                        int seg, const struct elf_source *src, uint64_t vaddr_end) {
+                        int seg, const struct elf_source *src, uint64_t vaddr_end, uint64_t bias) {
     int writable = (ph->p_flags & PF_W) != 0;
     int executable = (ph->p_flags & PF_X) != 0;
     uint64_t vaddr_start = ph->p_vaddr & ~(PAGE_SIZE - 1);
@@ -129,7 +132,7 @@ static int load_segment(const struct elf_reader *r, const struct elf64_phdr *ph,
     uint64_t seg_file_end = ph->p_vaddr + ph->p_filesz;
 
     for (uint64_t page_va = vaddr_start; page_va < vaddr_end; page_va += PAGE_SIZE) {
-        uint64_t key = IMGCACHE_KEY_LOADED(seg, page_va);
+        uint64_t key = IMGCACHE_KEY_LOADED(seg, page_va - bias);
         uint64_t cached = share ? imgcache_lookup(src->path, key) : 0;
         if (cached) {
             if (!vmm_map_user_borrowed(pml4_phys, page_va, cached, 0, executable, 0)) return -ENOMEM;
@@ -184,7 +187,7 @@ static int load_segment(const struct elf_reader *r, const struct elf64_phdr *ph,
 // as hostile: this is the only thing standing between a malformed
 // header and either a read past the end of the loader's buffer or a
 // mapping placed over the stack.
-static int segment_ok(const struct elf64_phdr *ph, uint64_t elf_size) {
+static int segment_ok(const struct elf64_phdr *ph, uint64_t elf_size, uint64_t lo, uint64_t hi) {
     // .bss is p_memsz > p_filesz; the reverse is malformed, and would
     // make load_segment()'s copy range exceed the pages it maps.
     if (ph->p_filesz > ph->p_memsz) return 0;
@@ -207,13 +210,13 @@ static int segment_ok(const struct elf64_phdr *ph, uint64_t elf_size) {
     if (!add_ok(ph->p_offset, ph->p_filesz, &file_end)) return 0;
     if (file_end > elf_size) return 0;
 
-    // The memory range must sit inside the image region -- above it are
-    // the heap, the guard and the stack, which the runner maps after
-    // this returns.
+    // The memory range must sit inside the window it was given -- above
+    // the image's are the heap, the guard and the stack, which the runner
+    // maps after this returns.
     uint64_t mem_end;
     if (!add_ok(ph->p_vaddr, ph->p_memsz, &mem_end)) return 0;
-    if (ph->p_vaddr < ELF_IMAGE_BASE) return 0;
-    if (mem_end > ELF_IMAGE_END) return 0;
+    if (ph->p_vaddr < lo) return 0;
+    if (mem_end > hi) return 0;
 
     return 1;
 }
@@ -234,13 +237,16 @@ int elf_load(uint64_t elf_phys_addr, uint64_t elf_size, uint64_t pml4_phys,
              struct elf_dyn_info *out_dyn, const struct elf_source *src) {
     struct mem_src m = { (const uint8_t *)(uintptr_t)elf_phys_addr, elf_phys_addr ? elf_size : 0 };
     struct elf_reader r = { mem_read, &m, m.size };
-    return elf_load_from(&r, pml4_phys, out_entry, out_image_end, out_dyn, src);
+    return elf_load_from(&r, pml4_phys, out_entry, out_image_end, out_dyn, src, 0);
 }
 
 int elf_load_from(const struct elf_reader *r, uint64_t pml4_phys,
                   uint64_t *out_entry, uint64_t *out_image_end,
-                  struct elf_dyn_info *out_dyn, const struct elf_source *src) {
+                  struct elf_dyn_info *out_dyn, const struct elf_source *src,
+                  uint64_t base) {
     uint64_t elf_size = r->size;
+    uint64_t lo_ok = base ? base : ELF_IMAGE_BASE;
+    uint64_t hi_ok = base ? base + ELF_INTERP_MAX : ELF_IMAGE_END;
     if (out_dyn) {
         out_dyn->interp[0] = 0;
         out_dyn->phoff = 0;
@@ -260,7 +266,7 @@ int elf_load_from(const struct elf_reader *r, uint64_t pml4_phys,
     if (eh->e_ident[0] != 0x7F || eh->e_ident[1] != 'E' ||
         eh->e_ident[2] != 'L'  || eh->e_ident[3] != 'F') return -ENOEXEC;
     if (eh->e_ident[4] != ELFCLASS64) return -ENOEXEC;
-    if (eh->e_type != ET_EXEC) return -ENOEXEC; // static, non-PIE only
+    if (eh->e_type != (base ? ET_DYN : ET_EXEC)) return -ENOEXEC;
     if (eh->e_machine != EM_X86_64) return -ENOEXEC;
 
     // The header table is indexed with e_phentsize as the stride by
@@ -322,7 +328,11 @@ int elf_load_from(const struct elf_reader *r, uint64_t pml4_phys,
         }
 
         if (ph->p_type != PT_LOAD) continue;
-        if (!segment_ok(ph, elf_size)) {
+        // MOVED HERE, in our copy of the header, so that everything below
+        // sees the addresses the pages get. The sum may wrap: only an address
+        // that was inside the window lands in it, which segment_ok() checks.
+        if (ph->p_memsz) phdrs[i].p_vaddr += base;
+        if (!segment_ok(ph, elf_size, lo_ok, hi_ok)) {
             klog_write(KLOG_ERR "elf: refused -- segment out of bounds\n");
             goto out;
         }
@@ -353,7 +363,8 @@ int elf_load_from(const struct elf_reader *r, uint64_t pml4_phys,
     // The entry point must be inside the image too: it is loaded into
     // RIP for a ring-3 iretq, and an unmapped one faults immediately
     // while an address inside the stack would execute the stack.
-    if (eh->e_entry < ELF_IMAGE_BASE || eh->e_entry >= ELF_IMAGE_END) goto out;
+    eh->e_entry += base;
+    if (eh->e_entry < lo_ok || eh->e_entry >= hi_ok) goto out;
 
     // WHERE THE IMAGE ENDS, which is where the caller starts the heap.
     //
@@ -365,7 +376,7 @@ int elf_load_from(const struct elf_reader *r, uint64_t pml4_phys,
     // build produces ends with a p_memsz 0 header at p_vaddr 0, and
     // taking its end into the maximum would be harmless while taking a
     // MINIMUM would not -- so this is written as the max it is.
-    uint64_t image_end = ELF_IMAGE_BASE;
+    uint64_t image_end = lo_ok;
 
     for (uint16_t i = 0; i < eh->e_phnum; i++) {
         struct elf64_phdr *ph = &phdrs[i];
@@ -375,7 +386,7 @@ int elf_load_from(const struct elf_reader *r, uint64_t pml4_phys,
         // which frees whatever was mapped before it (see elf.h).
         if (ph->p_memsz == 0) continue;   // maps nothing
         // segment_ok() has already refused anything that would overflow
-        // here or land past ELF_IMAGE_END, so the sums are safe.
+        // here or land past the window, so the sums are safe.
         uint64_t end = (ph->p_vaddr + ph->p_memsz + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
         uint64_t map_end = end;
         // ONE span, the first: every program here has one writable segment,
@@ -385,7 +396,7 @@ int elf_load_from(const struct elf_reader *r, uint64_t pml4_phys,
             out_dyn->bss_lo = map_end = zero_lo;
             out_dyn->bss_hi = end;
         }
-        rc = load_segment(r, ph, pml4_phys, i, src, map_end);
+        rc = load_segment(r, ph, pml4_phys, i, src, map_end, base);
         if (rc < 0) goto out;
         if (end > image_end) image_end = end;
     }

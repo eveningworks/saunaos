@@ -1,8 +1,8 @@
 // Where one process's heap, stack and mappings go: ring 3's ASLR
 // (kernel/uaddr.h has the map these move inside).
 //
-// What still does not move: the program itself and /lib/ld-toy.so, both
-// linked at fixed addresses (docs/roadmap/details/phase-2.md).
+// What still does not move: the program itself, linked at a fixed address
+// (docs/roadmap/details/phase-2.md).
 #include "uaddr.h"
 #include "kapi.h"
 #include "multiboot.h"
@@ -13,6 +13,7 @@ void uaddr_layout_from(struct uaddr_layout *out, uint64_t stack_rnd,
     out->mmap_base   = UADDR_MMAP_BASE + (mmap_rnd % UADDR_MMAP_SPREAD_PAGES) * 4096;
     out->heap_gap    = (heap_rnd % UADDR_HEAP_SPREAD_PAGES) * 4096;
     out->bss_lo = out->bss_hi = 0;
+    out->interp_base = out->interp_end = 0;
 }
 
 void uaddr_layout_pick(struct uaddr_layout *out) {

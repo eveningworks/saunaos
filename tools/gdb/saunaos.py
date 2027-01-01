@@ -233,8 +233,8 @@ class Symbols(gdb.Command):
         if int(regions) == 0:
             return
         ldso = os.path.join(REPO, "build", "lib", "ld-toy.so")
-        if os.path.isfile(ldso):
-            self.add(f"add-symbol-file {ldso} -o 0")   # a fixed-base ET_EXEC too
+        if os.path.isfile(ldso) and int(mm["interp_end"]):
+            self.add(f"add-symbol-file {ldso} -o {int(mm['interp_base']):#x}")   # linked at 0
             self.user.append(ldso)
         for j in range(int(mm["region_cap"])):
             r = regions[j]

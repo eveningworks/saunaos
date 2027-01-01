@@ -20,14 +20,18 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#include <errno.h>
+#include "ldso_api.h"
 #include "rt/sys.h"
 #include "base/utest.h"
 
 #define SELF "/tests/aslr_test"
 #define RUNS 8
 
-enum { STACK, HEAP, MAPPING, LIBRARY, KINDS };
-static const char *const g_kind[KINDS] = { "stack", "heap", "mapping", "library" };
+enum { STACK, HEAP, MAPPING, LIBRARY, LOADER, KINDS };
+static const char *const g_kind[KINDS] = { "stack", "heap", "mapping", "library", "loader" };
+
+extern struct ldso_api __ldso_api;   // libc's, filled in by the loader with its own addresses
 
 struct where { uint64_t at[KINDS]; };
 
@@ -45,6 +49,7 @@ static int show(void) {
     w.at[HEAP] = (uint64_t)(uintptr_t)sys_sbrk(0);
     w.at[MAPPING] = a_mapping();
     w.at[LIBRARY] = (uint64_t)(uintptr_t)&printf;
+    w.at[LOADER] = (uint64_t)(uintptr_t)__ldso_api.dlopen;
     return sys_write(1, &w, sizeof w) == (int)sizeof w ? 0 : 1;
 }
 
@@ -122,5 +127,13 @@ int main(int argc, char **argv) {
     int code = -1;
     if (pid > 0) sys_waitpid(pid, &code);
     utest_checkf(mine && code == 0, "a forked child keeps its parent's map (child exit %d)", code);
+
+    // The loader is in the mmap arena and in no mapping of this program's.
+    void *page = (void *)((uintptr_t)__ldso_api.dlopen & ~(uintptr_t)4095);
+    errno = 0;
+    void *over = mmap(page, 4096, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+    utest_checkf(over == MAP_FAILED && errno == EEXIST, "nothing is mapped over the loader (errno %d)", errno);
+    void *hint = mmap(page, 4096, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    utest_check(hint != MAP_FAILED && hint != page, "nor by a hint");
     return utest_end();
 }

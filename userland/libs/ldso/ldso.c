@@ -14,12 +14,12 @@
 // e.g. glibc's rtld private memcpy). Nothing here may include a header
 // that drags either in.
 //
-// NOT ET_DYN, deliberately: this file links at ELF_LDSO_BASE
-// (userland/libs/ldso/link.ld, kernel/include/kernel/elf.h -- the two must
-// agree) as an ordinary fixed-base ET_EXEC, which is what deletes the
-// loader-relocates-itself bootstrap entirely. docs/decisions.md has
-// the reasoning; the cost is one reserved range no executable may grow
-// into, which spawn guards.
+// IT RUNS AT A DIFFERENT ADDRESS IN EVERY PROCESS AND HAS NO RELOCATIONS,
+// which is what deletes the loader-relocates-itself bootstrap entirely. So
+// NO INITIALISED POINTER HERE: not `static T *p = &x;`, not a table of
+// functions or strings. An address is taken where it is used. link.ld
+// refuses the build otherwise, and the Makefile keeps the compiler from
+// making such a table of its own.
 
 #include <stdint.h>
 #include <stddef.h>

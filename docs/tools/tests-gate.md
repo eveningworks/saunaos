@@ -61,7 +61,7 @@ it is saved.
   `guard_test`, `malloc_test`, `imgshare_test` --
   two instances of a program share its code through the image cache,
   judged per file and by the second instance's SHARED vs private
-  bytes -- `aslr_test` -- each run's stack, heap, mappings and libraries
+  bytes -- `aslr_test` -- each run's stack, heap, mappings, libraries and loader
   are elsewhere, or all the same when the kernel was booted with
   `norandmaps`, which is its control -- `bss_test` -- static data takes no
   memory until it is touched -- and more) as one

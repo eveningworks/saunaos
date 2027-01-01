@@ -23,7 +23,7 @@
 - The ring-3 address-space map is `kernel/include/kernel/uaddr.h`, stated once
 - EVERY RUN HAS ITS OWN STACK, HEAP AND MAPPING ADDRESSES, SO A BOUND ON ONE PROCESS ASKS ITS `sched_mm`
 - `SYS_MMAP` IS A REGION LIST, ITS ARENA IS ITS OWN RANGE, AND A FILE-BACKED FAULT-IN REFUSES INSIDE AN `FS_OP`
-- A DYNAMIC EXECUTABLE IS ENTERED THROUGH `/lib/ld-toy.so`, AND THE KERNEL NEVER LEARNS ET_DYN
+- A DYNAMIC EXECUTABLE IS ENTERED THROUGH `/lib/ld-toy.so`, WHICH RUNS AT A RANDOM ADDRESS AND MAY NEED NO RELOCATION
 - EVERY `/bin` AND GUI PROGRAM LINKS `/lib/libc.so` AND THE TOOLKIT LIBRARIES IT CALLS; init, reboot AND `/tests` ARE STATIC; AND THE `#` SHELL'S BARE NAME SPAWNS
 - The kernel heap has a debug mode, and it is a RUNTIME toggle
 - The kernel RELOCATES ITSELF at boot -- it is not running where it was linked
@@ -383,7 +383,7 @@ this the obvious way), not from how much history it accumulated.
   under `norandmaps`. **A failure that comes and goes may be an address**:
   `norandmaps` on the boot line holds every run still, and
   `/tests/aslr_test` says which of the two a kernel is doing. Still fixed:
-  the program and `/lib/ld-toy.so`. **A draw must stay cheap**: CPUID
+  the program itself. **A draw must stay cheap**: CPUID
   exits to the host under a hypervisor, so `random_hw.c` asks once -- asked
   per draw it added some 30 us to every program's start under KVM.
 
@@ -415,11 +415,15 @@ this the obvious way), not from how much history it accumulated.
   `QUERY_PROCMAP` (image/heap/stack synthesized beside the regions),
   and the sizes it prints are reservations, not residency.
 
-- **A DYNAMIC EXECUTABLE IS ENTERED THROUGH `/lib/ld-toy.so`, AND THE
-  KERNEL NEVER LEARNS ET_DYN.** `spawn` sees `PT_INTERP`, loads the
-  interpreter as a SECOND fixed-base image (`ELF_LDSO_BASE`,
-  `kernel/include/kernel/elf.h` and `userland/libs/ldso/link.ld` must
-  agree) and enters it with a minimal auxv (`abi/auxv.h`); the loader
+- **A DYNAMIC EXECUTABLE IS ENTERED THROUGH `/lib/ld-toy.so`, WHICH RUNS
+  AT A RANDOM ADDRESS AND MAY NEED NO RELOCATION.** `spawn` sees
+  `PT_INTERP`, loads the interpreter where the process's mappings start
+  (`elf_load_from()`'s `base`; they then start after it) and enters it with
+  a minimal auxv (`abi/auxv.h`). Nobody relocates it, so **no initialised
+  pointer in `userland/libs/ldso/`** -- `link.ld`'s ASSERT refuses the
+  build, and `readelf -r` names the one. It is in the mmap arena and in no
+  region (`sched_mm.interp_base`/`interp_end`): a new path that hands out
+  or walks arena addresses by region alone misses it (`hits_interp()`); the loader
   maps every `DT_NEEDED` library with mmap, applies relocations
   eagerly, and jumps to `AT_ENTRY`. Five things to know. **The legacy
   `run` loader REFUSES a dynamic binary by name** ("use spawn") -- it
