@@ -62,6 +62,7 @@ uint64_t xhci_ring_push(struct xhci_ring *r, uint64_t param,
 // returns 1; returns 0 when the ring is empty (the next TRB's cycle bit
 // does not match CCS). Advances the dequeue index and flips CCS on wrap.
 int xhci_ring_event_pop(struct xhci_ring *r, struct xhci_trb *out);
+int xhci_ring_event_ready(const struct xhci_ring *r);   // would a pop find one?
 
 // The physical address the ERDP should be written with -- the segment
 // base plus the current dequeue index.

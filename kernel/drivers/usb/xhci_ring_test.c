@@ -134,6 +134,7 @@ KTEST("xhci-ring", "an empty event ring yields nothing") {
     // Nothing has written a cycle-1 TRB, so there is nothing to take --
     // and asking must not advance the dequeue index, or a later real
     // event would be read from the wrong slot.
+    KTEST_ASSERT_EQ(xhci_ring_event_ready(&r), 0);
     KTEST_ASSERT_EQ(xhci_ring_event_pop(&r, &ev), 0);
     KTEST_ASSERT_EQ(r.dequeue, 0u);
     KTEST_ASSERT_EQ(r.ccs, 1);
@@ -163,11 +164,13 @@ KTEST("xhci-ring", "the consumer cycle state flips on wrap, with no Link TRB") {
     // the segment must read as STALE rather than be handed out twice.
     KTEST_ASSERT_EQ(r.ccs, 0);
     KTEST_ASSERT_EQ(r.dequeue, 0u);
+    KTEST_ASSERT_EQ(xhci_ring_event_ready(&r), 0);
     KTEST_ASSERT_EQ(xhci_ring_event_pop(&r, &ev), 0);
 
     // The controller writes the second lap with cycle 0.
     g_seg[0].p0      = 0xF00Du;
     g_seg[0].control = XHCI_TRB_SET_TYPE(XHCI_TRB_CMD_COMPLETION);  // cycle 0
+    KTEST_ASSERT_EQ(xhci_ring_event_ready(&r), 1);   // looked at, not taken
     KTEST_ASSERT_EQ(xhci_ring_event_pop(&r, &ev), 1);
     KTEST_ASSERT_EQ(ev.p0, 0xF00Du);
 }

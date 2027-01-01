@@ -2,6 +2,7 @@
 // interrupt, bulk and isochronous endpoints, and the event ring that
 // completes them. See xhci_internal.h for where the rest of the driver is.
 #include "xhci_internal.h"
+#include "scheduler.h"   // the event ring's guard is not preempted
 
 // driver-none: part of the xHCI driver, which xhci.c declares
 
@@ -39,6 +40,27 @@ static uint16_t default_mps(uint8_t speed) {
 }
 
 // --- synchronous command and transfer submission ----------------------
+
+// The event ring's one-consumer guard (xhci_service_hc()).
+//
+// **ITS HOLDER IS NOT PREEMPTED.** Everyone else is turned away while it is
+// held, a waiter for its own answer too -- and one waiting with the preemption
+// guard up, or in the kernel's own context, never let a preempted holder run
+// again: a second's wait, and the device's control channel given up for good.
+// That was the ASUS's network adapter "not answering" its link reads while it
+// carried traffic (2026-10-19; made to happen 2027-01-01, usbctl_test).
+static int guard_try(struct xhci_hc *hc) {
+    scheduler_preempt_disable();
+    if (!__atomic_exchange_n(&hc->in_service, 1, __ATOMIC_ACQUIRE)) return 1;
+    scheduler_preempt_enable();
+    return 0;
+}
+static void guard_drop(struct xhci_hc *hc) {
+    __atomic_store_n(&hc->in_service, 0, __ATOMIC_RELEASE);
+    scheduler_preempt_enable();
+}
+
+static void drain(struct xhci_hc *hc);
 
 // Spins until `c->done`, draining the event ring as it goes.
 //
@@ -471,21 +493,22 @@ int xhci_control(usb_dev_t dev, const uint8_t setup[8],
     // The Status Stage runs in the OPPOSITE direction to the data, and
     // IN when there was no data at all. It carries IOC, so it is the
     // TRB whose Transfer Event the waiter matches on.
-    hc->xfer_done.done = 0;
-    hc->xfer_done.data_short = 0;
-    hc->xfer_done.residual = 0;
-    hc->xfer_done.ring_lo = sl->ep0.phys;
-    hc->xfer_done.ring_hi = sl->ep0.phys +
+    volatile struct xhci_completion *done = &sl->xfer_done;
+    done->done = 0;
+    done->data_short = 0;
+    done->residual = 0;
+    done->ring_lo = sl->ep0.phys;
+    done->ring_hi = sl->ep0.phys +
                           (uint64_t)sl->ep0.count * sizeof(struct xhci_trb);
     uint64_t status_trb = xhci_ring_push(&sl->ep0, 0, 0,
                               XHCI_TRB_SET_TYPE(XHCI_TRB_STATUS_STAGE) |
                               ((len && in) ? 0 : (1u << 16)) | XHCI_TRB_IOC);
-    hc->xfer_done.trb = status_trb;
+    done->trb = status_trb;
 
     ring_doorbell(hc, slot, dci_of(0));
 
-    if (wait_completion(hc, &hc->xfer_done, "control transfer") < 0) {
-        hc->xfer_done.ring_lo = hc->xfer_done.ring_hi = 0;
+    if (wait_completion(hc, done, "control transfer") < 0) {
+        done->ring_lo = done->ring_hi = 0;
         // NOT CANCELLED, so ep0 is wedged behind it: refuse what follows
         // rather than let a driver's poll spend a deadline per read --
         // an RTL8156 bind once held USB's only worker for minutes this way.
@@ -504,9 +527,9 @@ int xhci_control(usb_dev_t dev, const uint8_t setup[8],
     usb_trace(USB_TR_CTRL, 0, dev,
               (uint32_t)setup[0] | ((uint32_t)setup[1] << 8) |
               ((uint32_t)setup[2] << 16) | ((uint32_t)setup[3] << 24),
-              hc->xfer_done.code);
-    if (hc->xfer_done.code != XHCI_CC_SUCCESS &&
-        hc->xfer_done.code != XHCI_CC_SHORT_PACKET) {
+              done->code);
+    if (done->code != XHCI_CC_SUCCESS &&
+        done->code != XHCI_CC_SHORT_PACKET) {
         // A STALL is a legitimate answer to a request the device does
         // not support (SET_IDLE, commonly; a class request addressed to
         // an entity it does not have) -- and every code here HALTS ep0,
@@ -515,17 +538,17 @@ int xhci_control(usb_dev_t dev, const uint8_t setup[8],
         // enumeration. QEMU reaches this through the transaction-error
         // path rather than STALL, which is why the set is not just the
         // one code.
-        if (hc->xfer_done.code == XHCI_CC_STALL ||
-            hc->xfer_done.code == XHCI_CC_BABBLE ||
-            hc->xfer_done.code == XHCI_CC_USB_TRANSACTION_ERR ||
-            hc->xfer_done.code == XHCI_CC_DATA_BUFFER_ERROR)
+        if (done->code == XHCI_CC_STALL ||
+            done->code == XHCI_CC_BABBLE ||
+            done->code == XHCI_CC_USB_TRANSACTION_ERR ||
+            done->code == XHCI_CC_DATA_BUFFER_ERROR)
             xhci_recover_halted(hc, slot, 1, &sl->ep0);
-        return -(int)hc->xfer_done.code;
+        return -(int)done->code;
     }
     // A short packet is not an error -- it is how a device says "that is
     // all there was", and the residual says how much less it sent.
     uint32_t got = len;
-    if (hc->xfer_done.residual <= len) got = len - hc->xfer_done.residual;
+    if (done->residual <= len) got = len - done->residual;
     return (int)got;
 }
 
@@ -829,10 +852,7 @@ void xhci_bulk_event(struct xhci_ep *e, uint32_t idx, uint32_t code, uint32_t re
 // so neither interleaves with a completion for the same ring on any
 // core; a drain that finds it held leaves its events for the next poll.
 static void guard_take(struct xhci_hc *hc) {
-    while (__atomic_exchange_n(&hc->in_service, 1, __ATOMIC_ACQUIRE)) cpu_relax();
-}
-static void guard_drop(struct xhci_hc *hc) {
-    __atomic_store_n(&hc->in_service, 0, __ATOMIC_RELEASE);
+    while (!guard_try(hc)) cpu_relax();
 }
 
 int xhci_bulk_take_pending(struct xhci_hc *hc, struct xhci_ep *e, uint64_t *phys, int cap) {
@@ -1182,10 +1202,18 @@ static void note_port_change(struct xhci_hc *hc) {
 // while an interrupt drains the other.
 void xhci_service_hc(struct xhci_hc *hc) {
     if (!hc->present || !hc->running) return;
-    // ONE CONSUMER, claimed in one step: a test and a later store let two
-    // threads (now preemptible in syscalls) both drain the event ring.
-    if (__atomic_exchange_n(&hc->in_service, 1, __ATOMIC_ACQUIRE)) return;
+    do {
+        if (!guard_try(hc)) return;
+        drain(hc);
+        guard_drop(hc);
+        // AN EVENT THAT CAME AS THE GUARD WENT was left by whoever brought
+        // it, turned away: look once more, or it waits for the next one.
+    } while (xhci_ring_event_ready(&hc->evt));
+}
 
+// Everything on the event ring, with the guard held.
+static void drain(struct xhci_hc *hc) {
+    static volatile struct xhci_completion none;   // an event that names no slot
     struct xhci_trb ev;
     int drained = 0;
     while (xhci_ring_event_pop(&hc->evt, &ev)) {
@@ -1234,27 +1262,30 @@ void xhci_service_hc(struct xhci_hc *hc) {
                             (unsigned)XHCI_TRB_TYPE(ev.control));
             }
         } else if (type == XHCI_TRB_TRANSFER_EVENT) {
-            // A Transfer Event names the TRB that finished. Control
-            // transfers wait on their Status Stage TRB; interrupt
-            // endpoints are matched by the HID layer, which lands next.
-            if (!hc->xfer_done.done && src != hc->xfer_done.trb &&
-                code == XHCI_CC_SHORT_PACKET && hc->xfer_done.ring_hi &&
-                src >= hc->xfer_done.ring_lo && src < hc->xfer_done.ring_hi) {
+            // A Transfer Event names the device and the TRB that finished.
+            // Control transfers wait on their Status Stage TRB, each in its
+            // device's own record.
+            uint8_t id = (uint8_t)((ev.control >> 24) & 0xFFu);
+            volatile struct xhci_completion *ctl =
+                id && id <= hc->nslots ? &hc->slots[id].xfer_done : &none;
+            if (!ctl->done && src != ctl->trb &&
+                code == XHCI_CC_SHORT_PACKET && ctl->ring_hi &&
+                src >= ctl->ring_lo && src < ctl->ring_hi) {
                 // The data stage came up short: note by how much, and
                 // keep waiting for the Status Stage (see data_short).
-                hc->xfer_done.residual   = ev.status & 0xFFFFFFu;
-                hc->xfer_done.data_short = 1;
-            } else if (src == hc->xfer_done.trb ||
-                (!hc->xfer_done.done && hc->xfer_done.ring_hi &&
-                 src >= hc->xfer_done.ring_lo && src < hc->xfer_done.ring_hi)) {
-                hc->xfer_done.code = (code == XHCI_CC_SUCCESS && hc->xfer_done.data_short)
+                ctl->residual   = ev.status & 0xFFFFFFu;
+                ctl->data_short = 1;
+            } else if (src == ctl->trb ||
+                (!ctl->done && ctl->ring_hi &&
+                 src >= ctl->ring_lo && src < ctl->ring_hi)) {
+                ctl->code = (code == XHCI_CC_SUCCESS && ctl->data_short)
                                    ? XHCI_CC_SHORT_PACKET : code;
-                if (!hc->xfer_done.data_short)
-                    hc->xfer_done.residual = ev.status & 0xFFFFFFu;
-                hc->xfer_done.slot     = (uint8_t)((ev.control >> 24) & 0xFFu);
-                hc->xfer_done.ring_lo  = 0;
-                hc->xfer_done.ring_hi  = 0;
-                hc->xfer_done.done     = 1;
+                if (!ctl->data_short)
+                    ctl->residual = ev.status & 0xFFFFFFu;
+                ctl->slot     = id;
+                ctl->ring_lo  = 0;
+                ctl->ring_hi  = 0;
+                ctl->done     = 1;
             } else if (code == XHCI_CC_RING_UNDERRUN ||
                        code == XHCI_CC_RING_OVERRUN) {
                 // No TRB pointer on these -- the endpoint is named by
@@ -1328,7 +1359,8 @@ void xhci_service_hc(struct xhci_hc *hc) {
             }
         }
     }
-    __atomic_store_n(&hc->in_service, 0, __ATOMIC_RELEASE);
+    // STILL UNDER THE GUARD: written after it, an older place could land on a
+    // newer drain's, and the controller sees its ring fill again.
     if (drained) {
         // Advancing ERDP is what tells the controller the slots are
         // reusable. A driver that never does it appears to work on QEMU

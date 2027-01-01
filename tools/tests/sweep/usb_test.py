@@ -669,12 +669,32 @@ def phase_wide(instance, kvm=False):
         g.cleanup()
 
 
+def phase_asked(instance, kvm=False):
+    """Three claimed devices asked for their descriptors at once.
+
+    /tests/usbctl_test has a thread per device; one is never handed
+    another's answer, and none is given up on. The stall that broke this on
+    the ASUS is too short to hit in QEMU, so this guards the plumbing.
+    """
+    print("\nphase 9: several devices asked at once")
+    g = Guest(instance, "xhci+crowd", kvm)
+    try:
+        if not g.start():
+            return check("guest boots with a crowd of USB devices", False)
+        out = g.console().send("sh run /tests/usbctl_test --hid", timeout=120) or ""
+        check("each device's answers are its own, and none is given up on",
+              "usbctl_test: all checks passed" in out, out[-300:])
+        return True
+    finally:
+        g.cleanup()
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--instance", default="auto")
     ap.add_argument("--phase", choices=("all", "keyboard", "wrap", "mouse",
-                                        "hotplug", "hub", "wide", "netreplug", "netd"),
+                                        "hotplug", "hub", "wide", "netreplug", "netd", "asked"),
                     default="all")
     # The INTx storm class this driver's acknowledge path guards against
     # is INVISIBLE under TCG -- virtio-input's version of it hung 3 boots
@@ -714,6 +734,8 @@ def main():
         phase_net_replug(inst, args.kvm)
     if args.phase in ("all", "netd"):
         phase_netd(inst, args.kvm)
+    if args.phase in ("all", "asked"):
+        phase_asked(inst, args.kvm)
 
     failed = [n for n, ok, _ in results if not ok]
     print(f"\nusb_test: {len(results) - len(failed)}/{len(results)} checks passed")

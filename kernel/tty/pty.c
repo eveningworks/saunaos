@@ -78,10 +78,10 @@ int pty_create(void) {
     int i = kslots_alloc(&g_ptys);
     if (i < 0) return -1;
     struct pty *p = kslots_at(&g_ptys, i); // zeroed
+    p->masters = 1;   // before `t`, which makes it releasable (maybe_release())
+    p->slaves = 1;
     p->t = tty_create(&pty_driver, p);
     if (!p->t) { kslots_free(&g_ptys, i); return -1; }
-    p->masters = 1;
-    p->slaves = 1;
     // No owner: the first process to READ the slave claims it. See
     // pty.h -- the opener and the reader are different processes.
     return i;
@@ -116,10 +116,17 @@ int pty_slave_get(int idx) {
 // so, and a wake is the only thing that can tell it. The pty itself
 // survives until both counts are zero -- a master must still be able to
 // drain what a dead shell already printed.
+//
+// BY ONE OF THE TWO, when both ends close at once and each sees both counts
+// at zero: whoever takes `t`. Released twice, the slot could by then be the
+// next terminal's.
 static void maybe_release(struct pty *p, int idx) {
-    if (p->masters > 0 || p->slaves > 0) return;
-    tty_destroy(p->t);
-    p->t = NULL;
+    scheduler_preempt_disable();
+    struct tty *t = p->masters > 0 || p->slaves > 0 ? NULL : p->t;
+    if (t) p->t = NULL;
+    scheduler_preempt_enable();
+    if (!t) return;
+    tty_destroy(t);
     kslots_free(&g_ptys, idx);
 }
 

@@ -81,6 +81,11 @@ uint64_t xhci_ring_push(struct xhci_ring *r, uint64_t param,
     return at;
 }
 
+int xhci_ring_event_ready(const struct xhci_ring *r) {
+    if (!r || !r->is_event) return 0;
+    return (r->trb[r->dequeue].control & XHCI_TRB_CYCLE) == (r->ccs ? XHCI_TRB_CYCLE : 0);
+}
+
 int xhci_ring_event_pop(struct xhci_ring *r, struct xhci_trb *out) {
     if (!r || !r->is_event || !out) return 0;
 

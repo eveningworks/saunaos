@@ -92,30 +92,6 @@ struct xhci_proto_range {
 };
 
 
-// One addressed device. The contexts are the controller's view of it,
-// and ep0 is the transfer ring every control request rides on.
-struct xhci_slot {
-    uint8_t  in_use;
-    uint8_t  port;          // ROOT port; a hub child's own speed differs
-    uint8_t  speed;         // the DEVICE's speed, for endpoint intervals
-    void    *in_ctx;        // Input Context: control + slot + endpoints
-    uint64_t in_ctx_phys;
-    void    *out_ctx;       // Device Context, written BY the controller
-    uint64_t out_ctx_phys;
-    struct xhci_ring ep0;
-    uint8_t  ep0_dead;      // a control transfer timed out (xhci_slot_usable())
-};
-
-
-_Static_assert(XHCI_MAX_PORTS <= 32, "a port's pending bit must fit its uint32_t mask");
-
-static inline void pend_set(volatile uint32_t *mask, uint32_t bit) {
-    __atomic_fetch_or(mask, 1u << bit, __ATOMIC_SEQ_CST);
-}
-static inline void pend_clear(volatile uint32_t *mask, uint32_t bit) {
-    __atomic_fetch_and(mask, ~(1u << bit), __ATOMIC_SEQ_CST);
-}
-
 // Where a synchronous waiter picks up its answer. The event ring has
 // ONE consumer at a time (see the guard in xhci_service), so a
 // completion is recorded here and the waiter spins on `done` rather
@@ -143,6 +119,34 @@ struct xhci_completion {
     // read on real hardware, while QEMU posts both events at once.
     uint8_t data_short;
 };
+
+// One addressed device. The contexts are the controller's view of it,
+// and ep0 is the transfer ring every control request rides on.
+struct xhci_slot {
+    uint8_t  in_use;
+    uint8_t  port;          // ROOT port; a hub child's own speed differs
+    uint8_t  speed;         // the DEVICE's speed, for endpoint intervals
+    void    *in_ctx;        // Input Context: control + slot + endpoints
+    uint64_t in_ctx_phys;
+    void    *out_ctx;       // Device Context, written BY the controller
+    uint64_t out_ctx_phys;
+    struct xhci_ring ep0;
+    // The control transfer in flight on ep0. PER DEVICE: one record for the
+    // controller was overwritten by a second device's request, whose answer
+    // then ended the first one's wait.
+    volatile struct xhci_completion xfer_done;
+    uint8_t  ep0_dead;      // a control transfer timed out (xhci_slot_usable())
+};
+
+
+_Static_assert(XHCI_MAX_PORTS <= 32, "a port's pending bit must fit its uint32_t mask");
+
+static inline void pend_set(volatile uint32_t *mask, uint32_t bit) {
+    __atomic_fetch_or(mask, 1u << bit, __ATOMIC_SEQ_CST);
+}
+static inline void pend_clear(volatile uint32_t *mask, uint32_t bit) {
+    __atomic_fetch_and(mask, ~(1u << bit), __ATOMIC_SEQ_CST);
+}
 
 // --- MMIO -------------------------------------------------------------
 //
@@ -389,7 +393,6 @@ struct xhci_hc {
     // at once and took each other's completion and slot id.
     struct kmutex cmd_lock;
     volatile struct xhci_completion cmd_done;
-    volatile struct xhci_completion xfer_done;
     volatile uint8_t in_service;     // xhci_service_hc()'s one-consumer guard
     struct input_source source;      // its poll services every controller
     // Re-inits this boot, bounded by XHCI_MAX_REINITS (xhci_port.c).

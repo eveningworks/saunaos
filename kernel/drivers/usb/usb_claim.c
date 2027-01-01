@@ -18,6 +18,7 @@
 #include "futex.h"
 #include "devevent.h"
 #include "barrier.h"
+#include "kmutex.h"
 #include "heap.h"     // krealloc() -- the claim table grows per controller
 #include "privilege.h" // priv_is_root -- sys_dev_claim()'s rule
 
@@ -426,13 +427,12 @@ int sys_usb_claim(struct syscall_ctx *c) {
 // the physical one, so neither a user pointer nor a kernel stack (which
 // has a guard page and is not identity-mapped) can be handed to it.
 //
-// A MODULE-LEVEL BUFFER REACHED FROM A SYSCALL is what
-// docs/design/smp-design.md says to read before adding, and the reason is
-// here: a ring-3 process is preemptible inside a syscall, so two
-// holders of two different devices would otherwise interleave through
-// this one page. The transfer runs under the same preemption guard
-// vfs.c's FS_OP() uses, for the same reason.
+// THE LOCK IS HELD FROM THE COPY IN TO THE COPY OUT: two holders of two
+// devices otherwise meet in this one page, and one is handed the other's
+// answer. A lock that sleeps, not the preemption guard, which the whole
+// machine waited behind for as long as a device took to answer.
 static uint64_t g_bounce;
+static struct kmutex g_bounce_lock;
 
 int sys_usb_control(struct syscall_ctx *c) {
     struct usb_control_msg m;
@@ -454,28 +454,29 @@ int sys_usb_control(struct syscall_ctx *c) {
         goto out;
     }
 
+    kmutex_lock(&g_bounce_lock);
     if (!g_bounce) {
         g_bounce = pmm_alloc_contiguous(1, PMM_ZONE_DMA32);
-        if (!g_bounce) { ret = -ENOMEM; goto out; }
+        if (!g_bounce) { ret = -ENOMEM; goto unlock; }
     }
     uint8_t *buf = (uint8_t *)(uintptr_t)g_bounce;  // identity-mapped
 
     if (m.len && !m.in &&
-        !vmm_copy_from_user(c->pml4, buf, m.buf, m.len)) { ret = -EFAULT; goto out; }
+        !vmm_copy_from_user(c->pml4, buf, m.buf, m.len)) { ret = -EFAULT; goto unlock; }
 
-    scheduler_preempt_disable();
     int r = xhci_control((usb_dev_t)m.slot, m.setup, m.len ? buf : 0,
                          (uint16_t)m.len, m.in ? 1 : 0);
-    scheduler_preempt_enable();
 
-    if (r < 0) { ret = -EIO; goto out; }
+    if (r < 0) { ret = -EIO; goto unlock; }
     // WHAT THE DEVICE SENT, NOT WHAT WAS ASKED FOR: a short IN reply is
     // legal, and the rest of the shared bounce page is another caller's
     // earlier data. The ABI's "bytes transferred".
     uint32_t got = (uint32_t)r < m.len ? (uint32_t)r : m.len;
     if (got && m.in &&
-        !vmm_copy_to_user(c->pml4, m.buf, buf, got)) { ret = -EFAULT; goto out; }
+        !vmm_copy_to_user(c->pml4, m.buf, buf, got)) { ret = -EFAULT; goto unlock; }
     ret = (int64_t)got;
+unlock:
+    kmutex_unlock(&g_bounce_lock);
 out:
     c->regs[14] = (uint64_t)ret;
     return 0;
