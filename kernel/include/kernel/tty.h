@@ -189,7 +189,7 @@ void tty_get_winsize(struct tty *t, struct tty_winsize *out);
 // size; a console's answer is derived and this cannot override it.
 void tty_set_winsize(struct tty *t, const struct tty_winsize *ws);
 
-void tty_get_termios(const struct tty *t, struct tty_termios *out);
+void tty_get_termios(struct tty *t, struct tty_termios *out);
 // The state every terminal is created in (TTY_LFLAG_DEFAULT and the
 // POSIX control characters) -- for a driver that puts one back.
 void tty_termios_defaults(struct tty_termios *tio);
@@ -198,7 +198,7 @@ void tty_termios_defaults(struct tty_termios *tio);
 // Resets MIN and TIME to the classic 1 and 0 (abi/tty_abi.h).
 void tty_set_termios(struct tty *t, const struct tty_termios *tio);
 // The same with MIN and TIME -- SYS_TCGETATTR2/SYS_TCSETATTR2.
-void tty_get_termios2(const struct tty *t, struct tty_termios2 *out);
+void tty_get_termios2(struct tty *t, struct tty_termios2 *out);
 void tty_set_termios2(struct tty *t, const struct tty_termios2 *tio);
 // Does a read that finds nothing queued RETURN rather than park for a
 // byte? 1 with `*vtime` (tenths of a second, 0 for at once) in

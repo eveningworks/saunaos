@@ -91,6 +91,7 @@ void tty_init(void) {
     t->drv = &console_driver;
     tty_termios_defaults(&t->tio);
     t->vmin = 1;
+    spin_lock_name(&t->lock, "tty");   // one class for every terminal
 }
 
 struct tty *tty_console(void) { return g_console; }
@@ -118,6 +119,7 @@ struct tty *tty_create(const struct tty_driver *drv, void *drv_data) {
     t->drv_data = drv_data;
     tty_termios_defaults(&t->tio);
     t->vmin = 1;
+    spin_lock_name(&t->lock, "tty");   // one class for every terminal
     return t;
 }
 
@@ -184,7 +186,12 @@ void tty_input(struct tty *t, uint32_t key, uint8_t mods) {
     // too and every GUI client started seeing escape sequences.
     //
     // Queued WHOLE: a KEY_* special does not fit the discipline's byte.
-    if (tty_bypassed(t)) { tty_enqueue(t, key, mods); return; }
+    if (tty_bypassed(t)) {
+        uint64_t f = spin_lock_irqsave(&t->lock);
+        tty_enqueue(t, key, mods);
+        spin_unlock_irqrestore(&t->lock, f);
+        return;
+    }
 
     // **CTRL AND ALT ARE ENCODED HERE TOO, and only here** -- the keyboard
     // delivers the key with its modifier bit (api/keyboard.h, "Ctrl and
@@ -234,13 +241,15 @@ void tty_set_winsize(struct tty *t, const struct tty_winsize *ws) {
     if (moved && t->fg_pgid) signal_send_group(t->fg_pgid, SIGWINCH);
 }
 
-void tty_get_termios(const struct tty *t, struct tty_termios *out) {
+void tty_get_termios(struct tty *t, struct tty_termios *out) {
     if (!t || !out) return;
+    uint64_t f = spin_lock_irqsave(&t->lock);
     *out = t->tio;
+    spin_unlock_irqrestore(&t->lock, f);
 }
 
-void tty_set_termios(struct tty *t, const struct tty_termios *tio) {
-    if (!t || !tio) return;
+static void set_termios(struct tty *t, const struct tty_termios *tio, uint8_t vmin, uint8_t vtime) {
+    uint64_t f = spin_lock_irqsave(&t->lock);
     // A HALF-TYPED LINE SURVIVES THE CHANGE: leaving canonical mode
     // makes it readable, as Linux's N_TTY does, and staying canonical
     // keeps it. This used to discard it (POSIX's TCSAFLUSH), which ate
@@ -254,25 +263,31 @@ void tty_set_termios(struct tty *t, const struct tty_termios *tio) {
     t->tio = *tio;
     t->tio.oflag = of;
     t->tio.have_oflag = TTY_HAVE_OFLAG;
-    // A caller of the old call cannot name MIN and TIME, so it gets the
-    // classic read (abi/tty_abi.h) -- tty_set_termios2() sets them after.
-    t->vmin = 1;
-    t->vtime = 0;
+    t->vmin = vmin;
+    t->vtime = vtime;
+    spin_unlock_irqrestore(&t->lock, f);
 }
 
-void tty_get_termios2(const struct tty *t, struct tty_termios2 *out) {
+void tty_set_termios(struct tty *t, const struct tty_termios *tio) {
+    if (!t || !tio) return;
+    // A caller of the old call cannot name MIN and TIME, so it gets the
+    // classic read (abi/tty_abi.h).
+    set_termios(t, tio, 1, 0);
+}
+
+void tty_get_termios2(struct tty *t, struct tty_termios2 *out) {
     if (!t || !out) return;
+    uint64_t f = spin_lock_irqsave(&t->lock);
     out->base = t->tio;
     out->vmin = t->vmin;
     out->vtime = t->vtime;
+    spin_unlock_irqrestore(&t->lock, f);
     out->reserved[0] = out->reserved[1] = 0;
 }
 
 void tty_set_termios2(struct tty *t, const struct tty_termios2 *tio) {
     if (!t || !tio) return;
-    tty_set_termios(t, &tio->base);
-    t->vmin = tio->vmin ? 1 : 0;   // a byte count above 1 reads as 1
-    t->vtime = tio->vtime;
+    set_termios(t, &tio->base, tio->vmin ? 1 : 0, tio->vtime);   // a byte count above 1 reads as 1
 }
 
 int tty_read_timing(const struct tty *t, unsigned *vtime) {
@@ -372,9 +387,11 @@ void tty_hangup(struct tty *t) {
     t->no_ctty = 0;
     t->fg_pgid = 0;
     t->kernel_session = 0;
-    t->eof_pending = 0;
     t->column = 0;
+    uint64_t f = spin_lock_irqsave(&t->lock);
+    t->eof_pending = 0;
     tty_ldisc_discard_line(t);
+    spin_unlock_irqrestore(&t->lock, f);
     scheduler_wake(tty_wait_chan(t), SYS_RETRY); // a parked reader retries, and finds the console
 }
 
@@ -453,8 +470,10 @@ void tty_set_bypass(struct tty *t, int on) {
     // Entering bypass drops a half-assembled line for the same reason a
     // termios change does: it would otherwise become readable, in one
     // lump, at whatever moment the compositor let go.
+    uint64_t f = spin_lock_irqsave(&t->lock);
     if (on && !t->bypass) tty_ldisc_discard_line(t);
     t->bypass = on ? 1 : 0;
+    spin_unlock_irqrestore(&t->lock, f);
 }
 
 int tty_bypassed(const struct tty *t) { return t ? t->bypass : 0; }

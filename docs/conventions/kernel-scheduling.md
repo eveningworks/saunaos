@@ -512,8 +512,11 @@ another core may be running a process while this one is in the kernel.
   guard with the kernel lock held. `strace`'s `ring_put()` did neither: a
   writer back from a preemption set the ring's head to where it had been,
   and the other core's records were gone (1 traced run in 700 on a cold
-  program, until 2027-01-01). Ask it of every `x = y + 1` in a syscall
-  handler.
+  program, until 2027-01-01). A terminal looked at its mode and then stored
+  the byte: a mode change in between left the first key of the next command
+  behind, or delivered a line twice (`struct tty`'s `lock`,
+  `ttyorder_test`). Ask it of every `x = y + 1`, and of every "look, then
+  store", in a syscall handler.
 - **A CROSS-CORE CALL NEVER TAKES THE KERNEL LOCK**: a core waiting for
   it answers calls from inside that wait, so the call would run
   unlocked; `bkl_enter()` reports it (`bkl_faults()`), Linux's rule for

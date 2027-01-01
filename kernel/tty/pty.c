@@ -45,6 +45,9 @@ static unsigned out_space(const struct pty *p) {
     return PTY_OUT_MAX - 1 - out_used(p); // one slot reserved: head==tail is empty
 }
 
+// **CALLED WITH THE PREEMPTION GUARD UP AND THE KERNEL LOCK HELD**: the
+// slave's writer raises it (tty_fd.c), an echo runs under the terminal's
+// lock, which raises it too. Two pushes at once lost bytes.
 static void out_push(struct pty *p, const char *src, unsigned len) {
     for (unsigned i = 0; i < len; i++) {
         unsigned next = (p->out_head + 1) % PTY_OUT_MAX;

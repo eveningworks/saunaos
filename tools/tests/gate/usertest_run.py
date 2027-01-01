@@ -204,6 +204,9 @@ TESTS = [
     # Threads faulting one page at once: evidence only at smp=run (its
     # header). SPAWNED: a child and threads.
     ("samepage_test", None, None, None),
+    # A byte typed while the reader changes the terminal's mode keeps its
+    # place: evidence only with several cores (its header). SPAWNED: a thread.
+    ("ttyorder_test", None, None, None),
     ("pagerace_test", None, None, None),
     # Audit area 6: a handler keeps the interrupted code's FPU state, and a
     # pending signal whose disposition went back to an ignoring SIG_DFL is

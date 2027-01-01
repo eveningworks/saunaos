@@ -12,6 +12,7 @@
 // than through accessors nobody outside would call.
 
 #include "tty.h"
+#include "spinlock.h"
 
 #define TTY_CANON_MAX 4096 // a line being assembled: Linux's N_TTY line.
                            // Past it the rest of the line is discarded
@@ -35,6 +36,13 @@ _Static_assert(TTY_INQ_MAX - 1 >= TTY_CANON_MAX + 1,
 struct tty {
     int used;
     int index;
+    // WHAT IS TYPED AND HOW IT IS READ CHANGE TOGETHER: `tio`, `bypass`,
+    // the queue, the pending line and `eof_pending` are written under this,
+    // and a byte is taken whole -- mode looked at, stored, echoed. The
+    // kernel lock is not enough: its holder can be preempted between any two
+    // lines. **NO SIGNAL IS SENT WITH IT HELD** (a walk over every process);
+    // a wake is fine. Irqsave, because the keyboard IRQ types at tty0.
+    struct spinlock lock;
     const struct tty_driver *drv;
     void *drv_data;
 
@@ -67,10 +75,8 @@ struct tty {
     // it -- which is what the keyboard ring has always carried; tty.h
     // says why a byte stream is carrying modifiers at all.
     //
-    // `volatile` and a head/tail pair rather than a lock: the producer
-    // is the keyboard IRQ and the consumer is ordinary kernel code, so
-    // this is the same single-producer/single-consumer ring the
-    // keyboard driver had, moved rather than redesigned.
+    // Read without the lock only to ask whether there is anything in it
+    // (tty_readable()).
     volatile uint32_t inq[TTY_INQ_MAX];
     volatile unsigned in_head, in_tail;
 
@@ -109,7 +115,8 @@ struct tty {
 };
 
 // ldisc.c's entry points, called by tty.c.
-void tty_ldisc_input(struct tty *t, uint8_t byte, uint8_t mods);
+void tty_ldisc_input(struct tty *t, uint8_t byte, uint8_t mods);   // takes the lock
+// The two below, and tty_enqueue(), are called with `lock` held.
 void tty_ldisc_discard_line(struct tty *t);
 void tty_ldisc_release_line(struct tty *t);   // the partial line, made readable
 // OUTPUT, through OPOST/ONLCR/TAB3, to the driver. Every byte a program

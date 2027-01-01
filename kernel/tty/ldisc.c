@@ -149,6 +149,12 @@ static int catches(int pid, int sig) {
     return scheduler_signal_action(pid, sig, &a) && SIG_IS_HANDLER(a.handler);
 }
 
+static void flush_line(struct tty *t) {
+    uint64_t f = spin_lock_irqsave(&t->lock);
+    tty_ldisc_discard_line(t);
+    spin_unlock_irqrestore(&t->lock, f);
+}
+
 // A SIGNAL-GENERATING CHARACTER arrived on a terminal with ISIG set --
 // INTR (^C) or SUSP (^Z). Returns 1 if it was CONSUMED, 0 if the caller
 // should deliver it as an ordinary byte.
@@ -192,7 +198,7 @@ static int signal_char(struct tty *t, int sig) {
         // has the terminal raw.
         if (sig == SIGINT && (t->tio.lflag & TTY_ICANON) && catches(t->owner_pid, sig)) {
             signal_send_group(t->fg_pgid, sig);
-            tty_ldisc_discard_line(t);
+            flush_line(t);
             return 1;
         }
         //
@@ -212,7 +218,7 @@ static int signal_char(struct tty *t, int sig) {
     // readable may belong to a reader this interrupt has nothing to do
     // with, and throwing them away would be a second, invisible effect
     // of pressing Ctrl-C.
-    tty_ldisc_discard_line(t);
+    flush_line(t);
     return 1;
 }
 
@@ -240,21 +246,12 @@ static void deliver_line(struct tty *t) {
     t->canon_len = 0;
 }
 
-void tty_ldisc_input(struct tty *t, uint8_t byte, uint8_t mods) {
-    // A COMPOSITOR HOLDS THE KEYBOARD: no discipline at all, which is
-    // KDSKBMODE/K_OFF on a Linux VT. See tty.h's tty_set_bypass().
+// One byte, with `lock` held: the mode it is judged by is the mode it is
+// stored under.
+static void take_byte(struct tty *t, uint8_t byte, uint8_t mods) {
     if (t->bypass) { tty_enqueue(t, byte, mods); return; }
 
     const struct tty_termios *tio = &t->tio;
-
-    if (tio->lflag & TTY_ISIG) {
-        // ORDER MATTERS ONLY IF SOMEBODY CONFIGURES THE SAME BYTE
-        // TWICE, which termios permits and nothing here does; INTR
-        // first is the arbitrary-but-stated choice.
-        if (byte == tio->cc[TTY_VINTR] && signal_char(t, SIGINT))  return;
-        if (byte == tio->cc[TTY_VSUSP] && signal_char(t, SIGTSTP)) return;
-        // Not consumed -- fall through and deliver it as a byte.
-    }
 
     if (!(tio->lflag & TTY_ICANON)) {
         echo(t, (char)byte);
@@ -326,6 +323,26 @@ void tty_ldisc_input(struct tty *t, uint8_t byte, uint8_t mods) {
     echo(t, (char)byte);
 }
 
+void tty_ldisc_input(struct tty *t, uint8_t byte, uint8_t mods) {
+    // A COMPOSITOR HOLDS THE KEYBOARD: no discipline at all, which is
+    // KDSKBMODE/K_OFF on a Linux VT. See tty.h's tty_set_bypass().
+    //
+    // The signal characters come before the lock, which no signal may be
+    // sent under: a Ctrl-C beside a change of mode may fall on either side
+    // of it, and neither loses a byte.
+    if (!t->bypass && (t->tio.lflag & TTY_ISIG)) {
+        // ORDER MATTERS ONLY IF SOMEBODY CONFIGURES THE SAME BYTE
+        // TWICE, which termios permits and nothing here does; INTR
+        // first is the arbitrary-but-stated choice.
+        if (byte == t->tio.cc[TTY_VINTR] && signal_char(t, SIGINT))  return;
+        if (byte == t->tio.cc[TTY_VSUSP] && signal_char(t, SIGTSTP)) return;
+        // Not consumed -- fall through and deliver it as a byte.
+    }
+    uint64_t f = spin_lock_irqsave(&t->lock);
+    take_byte(t, byte, mods);
+    spin_unlock_irqrestore(&t->lock, f);
+}
+
 // --- the reader's side -----------------------------------------------
 
 int tty_eof_pending(struct tty *t) {
@@ -333,8 +350,11 @@ int tty_eof_pending(struct tty *t) {
     // CONSUMED BY ONE READ. A second Ctrl-D is needed to end input
     // twice, exactly as on a real terminal -- a sticky flag would make
     // every later read on this terminal report end of input forever.
+    uint64_t f = spin_lock_irqsave(&t->lock);
+    int was = t->eof_pending;
     t->eof_pending = 0;
-    return 1;
+    spin_unlock_irqrestore(&t->lock, f);
+    return was;
 }
 
 int tty_readable(const struct tty *t) {
@@ -355,15 +375,20 @@ unsigned tty_read(struct tty *t, char *dst, unsigned len) {
     uint32_t ev;
     // A KEY_* special is not a byte (a bypassed terminal queues them
     // whole): a byte reader gets nothing for it rather than its low byte.
+    uint64_t f = spin_lock_irqsave(&t->lock);
     while (got < len && dequeue(t, &ev))
         if ((ev & TTY_KEY_MASK) <= 0xFF) dst[got++] = (char)(ev & 0xFF);
+    spin_unlock_irqrestore(&t->lock, f);
     return got;
 }
 
 int tty_read_key(struct tty *t, uint8_t *out_mods) {
     if (!t || !t->used) return -1;
     uint32_t ev;
-    if (!dequeue(t, &ev)) return -1;
+    uint64_t f = spin_lock_irqsave(&t->lock);
+    int some = dequeue(t, &ev);
+    spin_unlock_irqrestore(&t->lock, f);
+    if (!some) return -1;
     if (out_mods) *out_mods = (uint8_t)(ev >> TTY_MODS_SHIFT);
     // THE WHOLE KEY: below the bypass everything queued is a byte, but a
     // bypassed terminal queues whole keys -- a KEY_* special or a
