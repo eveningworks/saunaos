@@ -376,9 +376,13 @@ KTEST("blk-gone", "an open file's write settles once its change is a second old"
                 fs_write_range_deferred(file_on(), 0, data, 2048);
     const struct mount *m = up ? mount_of(point()) : 0;
     int owed = m && m->settle_owed;
+    // Under the mount's lock, or [settled], which only tries for it, may
+    // settle a change this old first: the write then owes a new one.
+    if (m) mount_lock(m);
     if (m) ((struct mount *)m)->settle_owed = coarse_ticks() - COARSE_HZ;   // a second ago
     wrote = wrote && fs_write_range_deferred(file_on(), 2048, data + 2048, 2048);
     int settled = m && !m->settle_owed;
+    if (m) mount_unlock(m);
     snap_take();   // pulled, never closed
     int same = 0;
     int64_t size = snap_file(data, sizeof data, &same);
