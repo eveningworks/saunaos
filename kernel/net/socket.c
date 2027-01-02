@@ -245,9 +245,9 @@ int net_sock_connect_state(int sock) {
     struct socket *s = sock_at(sock);
     if (!s) return -EBADF;
     if (s->tcp < 0) return -ENOTCONN;
+    if (tcp_connected(s->tcp)) return 0;
     int err = tcp_error(s->tcp);
-    if (err) return err;
-    return tcp_state(s->tcp) == TCP_STATE_ESTABLISHED ? 0 : -EAGAIN;
+    return err ? err : -EAGAIN;
 }
 
 int net_sock_listen(int sock, int backlog) {

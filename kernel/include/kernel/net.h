@@ -199,6 +199,7 @@ uint32_t tcp_out_rsts(void);              // resets sent (Linux's TcpOutRsts) --
 int  tcp_seg_acceptable(uint32_t seq, uint32_t len, uint32_t rcv_nxt, uint32_t wnd);
 void tcp_release(int idx);
 int  tcp_state(int idx);
+int  tcp_connected(int idx);   // the handshake finished, whatever came after
 int  tcp_error(int idx);   // -ECONNREFUSED / -ECONNRESET, or 0
 int  tcp_connect(int idx, uint32_t ip, uint16_t port);   // starts the handshake
 
@@ -225,7 +226,7 @@ void tcp_set_keepalive(int idx, const struct tcp_keepalive *ka);
 
 // For the KTESTs: what a peer would know, and the keepalive's state --
 // and time passing, by bringing its next probe that much nearer.
-struct tcp_test_view { uint32_t snd_nxt, rcv_nxt; int ka_armed, ka_probes; };
+struct tcp_test_view { uint32_t snd_nxt, rcv_nxt; int ka_armed, ka_probes, linger_long; };
 void tcp_test_view(int idx, struct tcp_test_view *out);
 void tcp_test_age_keepalive(int idx, uint64_t ns);
 

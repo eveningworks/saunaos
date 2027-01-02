@@ -77,6 +77,13 @@ _Static_assert((TCP_RCV_BUF & (TCP_RCV_BUF - 1)) == 0, "the ring wraps with a ma
 // one for two minutes because a peer went away would exhaust the pool
 // long before it protected anything.
 #define TCP_LINGER_MS 2000
+// ...and while the peer has not taken all of it. close() said it would be
+// delivered, and a slow reader is not a dead one.
+#define TCP_LINGER_DATA_MS 60000
+// How many may have that long at once. Each holds both its rings, and a
+// peer that never reads costs itself nothing; the rest get TCP_LINGER_MS.
+// Linux bounds its orphans too (tcp_max_orphans).
+#define TCP_LINGER_DATA_MAX 16
 
 // TCP_BACKLOG_MAX is in net.h: it is a property a caller can observe.
 
@@ -166,6 +173,7 @@ struct tcp_conn {
     uint8_t peer_fin;      // the peer is done sending
     uint8_t orphan;        // the application let go; the block is the stack's now
     uint64_t linger_at_ns; // when to reclaim an orphan regardless
+    uint8_t linger_long;   // one of the TCP_LINGER_DATA_MAX
     uint8_t reset;         // the peer aborted, or the stack gave up
     uint8_t refused;       // the RST answered our SYN: nothing is there
 };
@@ -590,6 +598,14 @@ void tcp_peer(int idx, uint32_t *out_ip, uint16_t *out_port) {
     if (out_port) *out_port = conn_at(idx)->remote_port;
 }
 
+// Did the handshake finish? Not "is it ESTABLISHED": a peer that answers and
+// closes at once has moved it on before connect() looks again.
+int tcp_connected(int idx) {
+    const struct tcp_conn *c = conn_at(idx);
+    return c && (c->state == TCP_STATE_ESTABLISHED || c->state == TCP_STATE_CLOSE_WAIT ||
+                 c->peer_fin);
+}
+
 int tcp_error(int idx) {
     if (!conn_at(idx)) return -EBADF;
     if (conn_at(idx)->refused) return -ECONNREFUSED;
@@ -695,10 +711,32 @@ static int tcp_recv_locked(int idx, void *buf, uint32_t cap) {
         return (int)n;
     }
     if (c->refused) return -ECONNREFUSED;
-    if (c->reset) return -ECONNRESET;
+    // BEFORE `reset`: the peer said it was done and every byte arrived, so
+    // a reset after that -- its block gone, our ACK to it refused -- took
+    // nothing from this reader. Linux's SOCK_DONE, tested first too.
     if (c->peer_fin) return 0;          // orderly end of stream
+    if (c->reset) return -ECONNRESET;
     if (c->state == TCP_STATE_CLOSED) return -ENOTCONN;
     return -EAGAIN;                     // nothing yet -- the caller waits
+}
+
+// Is an orphan's peer still to take something: bytes, or a FIN its full
+// window turned away?
+static int undelivered(const struct tcp_conn *c) {
+    int fin_owed = c->state == TCP_STATE_ESTABLISHED || c->state == TCP_STATE_CLOSE_WAIT ||
+                   c->state == TCP_STATE_FIN_WAIT_1 || c->state == TCP_STATE_LAST_ACK;
+    return c->snd_len || (fin_owed && !c->snd_wnd);
+}
+
+static void linger_from_now(struct tcp_conn *c) {
+    int n = 0;
+    for (int i = 0; i < kslots_cap(&g_conns); i++) {
+        struct tcp_conn *k = conn_at(i);
+        if (k && k != c && k->linger_long) n++;
+    }
+    c->linger_long = undelivered(c) && n < TCP_LINGER_DATA_MAX;
+    uint64_t ms = c->linger_long ? TCP_LINGER_DATA_MS : TCP_LINGER_MS;
+    c->linger_at_ns = clocksource_now_ns() + ms * 1000000ull;
 }
 
 static void tcp_close_locked(int idx) {
@@ -728,7 +766,7 @@ static void tcp_close_locked(int idx) {
     // answers, the linger deadline is what stops four dead connections
     // holding the whole pool until reboot.
     c->orphan = 1;
-    c->linger_at_ns = clocksource_now_ns() + (uint64_t)TCP_LINGER_MS * 1000000ull;
+    linger_from_now(c);
     c->fin_queued = 1;
     maybe_send_fin(c);
 }
@@ -1065,8 +1103,10 @@ static int tcp_input_locked(struct net_device *dev, uint32_t src_ip, uint32_t ds
             send_segment(c, TH_ACK, c->snd_nxt, 0, 0);
             return 1;
         }
+        // ...and a FIN with no data, which needs no room (Linux takes it
+        // too): refused, the sender may be gone before the reader makes some.
+        h.flags &= (uint8_t)~(TH_SYN | (data_len ? TH_FIN : 0));
         data_len = 0;
-        h.flags &= (uint8_t)~(TH_FIN | TH_SYN);
         refused = 1;
     }
     // An ACK of something never sent is answered and dropped too.
@@ -1139,6 +1179,12 @@ static int tcp_input_locked(struct net_device *dev, uint32_t src_ip, uint32_t ds
             c->snd_wnd = new_wnd;
             c->snd_wl1 = seq;
             c->snd_wl2 = ack;
+        }
+        if (c->orphan) {
+            // All of it taken: the short wait from here.
+            if (c->linger_long && !undelivered(c)) linger_from_now(c);
+            // A full window refusing the FIN is an answer, not silence.
+            if (!c->snd_wnd) c->retries = 0;
         }
     }
 
@@ -1260,6 +1306,7 @@ void tcp_test_view(int idx, struct tcp_test_view *out) {
     out->rcv_nxt = c->rcv_nxt;
     out->ka_armed = c->ka_at_ns != 0;
     out->ka_probes = c->ka_probes;
+    out->linger_long = c->linger_long;
 }
 
 void tcp_test_age_keepalive(int idx, uint64_t ns) {
