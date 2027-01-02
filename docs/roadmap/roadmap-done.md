@@ -1222,6 +1222,8 @@ them by title.
 - [x] The loopback: 127.0.0.0/8, `localhost` and this machine's own addresses -- Linux's `lo`, listed nowhere
 - [x] A restarted `netd` renews the lease its card holds -- DONE 2027-01-02
 - [x] ARP entries that age out -- DONE 2027-01-02
+- [x] ~~An ICMP error reaching the socket that caused it~~ DONE 2027-01-02 -- connected UDP, `ping` and TCP; and nobody answering ARP is `EHOSTUNREACH` in 3 s
+- [x] ~~An `arp` command~~ DONE 2027-01-02 -- the list for anybody, `-d` for root
 
 ### Sound
 

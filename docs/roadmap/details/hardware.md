@@ -905,9 +905,9 @@ Listed with the honest reason each is or isn't attractive.
 
 - [ ] Renew the lease -- `/bin/dhcp` asks once and exits. A lease that expires under a long-running machine leaves it using an address the server has since given away. Renewal at T1 needs a daemon, and a daemon needs a reason to exist beyond one timer.
 
-- [ ] An ICMP error reaching the socket that caused it -- reports are SENT (`icmp_send_error`), and one that arrives is dropped, because a socket has nowhere to put an asynchronous failure. An error queue is the same missing machinery the blocking receive needs, so the two arrive together or not at all.
+- [x] ~~An ICMP error reaching the socket that caused it~~ -- one pending error per socket rather than a queue; `docs/decisions/kernel-network.md`, "A network error reaches the program that caused it".
 
-- [ ] Path MTU Discovery -- RFC 1191: set DF, treat ICMP "fragmentation needed" as the next hop's MTU, cache it per destination, and size TCP's MSS and UDP's fragments from it. NOT built on purpose with fragmentation (2026-09-30), because DF without it is a black hole on any smaller link; `docs/decisions/kernel-network.md`, "IPv4 fragments are reassembled in a bitmap". Needs the ICMP error path above first: an arriving Frag Needed is dropped today.
+- [ ] Path MTU Discovery -- RFC 1191: set DF, treat ICMP "fragmentation needed" as the next hop's MTU, cache it per destination, and size TCP's MSS and UDP's fragments from it. NOT built on purpose with fragmentation (2026-09-30), because DF without it is a black hole on any smaller link; `docs/decisions/kernel-network.md`, "IPv4 fragments are reassembled in a bitmap". An arriving Frag Needed is ignored by `icmp.c`'s `error_of()`, which is where it would start.
 
 - [ ] Download over a USB NIC -- **measured 2026-09-30** with `speedtest` (4 streams, RETN Helsinki, 7.5 ms): the ASUS over its RTL8153 downloads 199-233 Mbit/s and uploads 50, where Linux on the dev host, same line, same server, 4 `curl` streams, gets ~810 down and ~53 up. Upload is the LINE's; download is this machine's. What is known: raising `NET_RX_QUEUE` from 64 to 256 took it from 161 to ~230 and the queue's drops from 1753 to 43 a test, so the software receive queue was one limit and is no longer the main one. What is NOT established: which of the remaining suspects is -- the RTL8153's receive buffers were one (4 KiB, one frame each; receive aggregation in 48 KiB took a LAN `wget` from ~30.6 to ~38.4 MB/s on 2026-10-15), then the wake-to-run latency of the reader (a blocked process resumes at the next tick), or per-segment CPU in `tcp_input()` on one core. Measure before choosing: `ifconfig`'s drop counter after a run, and the same test with `-n 1` and `-n 6`.
 
@@ -923,7 +923,7 @@ Listed with the honest reason each is or isn't attractive.
 
   The honest question to settle first was whether `netd` gains a control channel or `netctl` writes config and restarts it. A channel means a socket or a doorbell file plus a protocol; a restart is free and loses every lease. Neither is obviously right at this size, and the answer decides how much of this is a tool at all.
 
-- [ ] An `arp` command -- `arp_cache_at()` exists for the KTESTs and nothing exposes it to ring 3, so a resolution failure is diagnosable only by inference from `ifconfig`'s counters.
+- [x] ~~An `arp` command~~ -- `QUERY_ARP` for the list, `SYS_NET_ARP_DEL` for `-d`.
 
 - [ ] A routing table -- today `ipv4_route()` is "an address in a device's own subnet goes to it, anything else to that device's gateway". Multi-homing works (`tools/tests/sweep/net_test.py` proves traffic follows the subnet), but a second route to the same subnet, or a metric, has nowhere to live.
 

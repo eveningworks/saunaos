@@ -33,13 +33,13 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 11 |
 | [Storage](#storage) | 98 | 88 |
 | [The GUI](#the-gui) | 275 | 480 |
-| [Hardware](#hardware) | 129 | 215 |
+| [Hardware](#hardware) | 127 | 217 |
 | [Tooling and docs](#tooling-and-docs) | 60 | 114 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **712** | **1228** |
+| **Total** | **710** | **1230** |
 <!-- END at-a-glance -->
 
 
@@ -274,7 +274,7 @@ Ordered within each track, unordered between them.
 
 - [ ] `awk`: the one tool other people's scripts call that there is none of -- a language of its own, over tolibc's `<regex.h>`
 - [ ] `netstat`: which sockets are open and whose -- needs a query class for sockets first
-- [ ] `traceroute` -- an ICMP error that arrives is dropped, so nothing tells the sender which hop answered
+- [ ] `traceroute` -- a ping socket is told which router answered; what is missing is setting the TTL of a send
 - [ ] An `ssh` client
 - [ ] Find in `edit`, as `less` has it
 
@@ -1023,7 +1023,7 @@ run on, not by order.
 *35 done -- [roadmap-done.md](roadmap-done.md#usb)*
 
 ### Networking
-**Status (2027-01-02; `net:`):** last shipped: an old ARP entry is checked while it is used, and a restarted netd renews the lease its card holds; before it the loopback, and a port nobody listens on refused at once. Next: not picked -- the items below.
+**Status (2027-01-02; `net:`):** last shipped: a network error reaches the program that caused it, `connect()` on UDP sockets, and `arp`; before it an old ARP entry is checked while it is used, and a restarted netd renews the lease its card holds. Next: not picked -- the items below.
 
 **Needs:** nothing for the next item -- the stack, both NIC drivers and `ping` are built.
 
@@ -1032,7 +1032,6 @@ run on, not by order.
 - [ ] An RTT estimate, and Nagle -- the retransmit timeout is a fixed floor with backoff
 - [ ] A DEEPER TFTP `windowsize` (RFC 7440) -- 3 is negotiated already, and it is the guest socket's limit rather than the link's
 - [ ] Defend a link-local address -- it is claimed and then never watched, so a later conflict goes unnoticed
-- [ ] An ICMP error reaching the socket that caused it -- reports are sent, and an arriving one is dropped for want of an error queue
 - [ ] Path MTU Discovery -- DF is never set, so a smaller link on the path is fragmented by a router, not found
 - [ ] A work budget for receive drains -- e1000, r8169, virtio-net and `net_poll()` each drain until empty
 - [ ] `SYS_SEND`/`SYS_RECV` on a stream socket, and `sendto` refused on one -- both are rejected or misrouted today
@@ -1041,7 +1040,6 @@ run on, not by order.
 - [ ] Download over a USB NIC -- ~230 Mbit/s where the onboard r8169 does ~660 and Linux ~810, same line
 - [ ] Draining the connection log to a file, so it survives a reboot -- the ring is memory today
 - [ ] `netctl` editing naming rules live -- `/etc/net.conf` is still a file netd re-reads, not something netctl writes
-- [ ] An `arp` command -- the cache is diagnosable only from inside the kernel today
 - [ ] A routing table -- routing is "my subnet, or the gateway", per device
 - [ ] The adapter switch on the Realtek USB NICs: the whole chip down and up -- a PHY power-down left the 8153 dead
 - [ ] `/etc/hosts`, and a resolver cache -- every lookup goes to the wire
@@ -1052,7 +1050,7 @@ run on, not by order.
 - [ ] IPv6, or a written decision against it -- link-local, neighbour discovery and SLAAC first
 - [ ] Wi-Fi, or a written decision against it -- both laptops have an Intel card; the USB NICs stand in for it
 
-*40 done -- [roadmap-done.md](roadmap-done.md#networking)*
+*42 done -- [roadmap-done.md](roadmap-done.md#networking)*
 
 ### Sound
 

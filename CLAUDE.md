@@ -513,7 +513,8 @@ or before a docs-only commit after it -- is published with `--publish
   2026-12-30): a change a person can SEE or DO goes there as a test build
   (`tools/t testbuild`, ~40 s) as soon as it works, BEFORE the review, the
   GUI tools and the gate -- say what to look at, send a screenshot of it
-  there, and wait for their word. Each round of "a bit bigger" is another
+  there, and wait for their word, ASKED WITH `AskUserQuestion` ("good to
+  go?": go / change something / not yet; 2027-01-02). Each round of "a bit bigger" is another
   test build; the gate runs once, on what they approved. Nothing is
   pushed or published until then. The ASUS off: say so, and go on.
 - **End every delivery with a short "try it yourself" guide** (standing

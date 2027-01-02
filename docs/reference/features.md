@@ -135,7 +135,9 @@ filter reading fd 0 and writing fd 1. The receive path is split across
 an interrupt, and a blocking receive parks on a channel with a deadline
 on the socket rather than a timer per wait. The machine reaches itself at
 `localhost` and at its own addresses, with no card or cable needed, and a
-port nobody listens on is refused at once.
+port nobody listens on is refused at once. A machine that is not there is
+"no route to host" in about three seconds, and what a router says about a
+packet reaches the program that sent it.
 
 **Nothing invents an address.** A card comes up unconfigured and
 `/bin/netd` runs at boot to give it one: DHCP with real lease *renewal*
@@ -147,7 +149,7 @@ land a second late.
 
 The programs on top: `ping`, `host`, `wget` (HTTP only — there is no
 TLS, and a URL naming `https` is refused by name rather than attempted),
-`netctl`, `httpd` serving this machine's own filesystem to a browser,
+`netctl`, `arp` (who answers for which address), `httpd` serving this machine's own filesystem to a browser,
 and `netlog`, which says what this machine has connected to and which
 program opened it. **`telnetd` and `tftpd` ship disabled**, because
 neither authenticates and there is no privilege model here to
