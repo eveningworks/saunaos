@@ -19,7 +19,7 @@ power-cycled never reaches a shutdown, and those are exactly the boots
 worth reading afterwards.
 
 **It drains TWO rings.** The kernel's, and the APPLICATION ring — one
-record per write from any process whose stdout a spawn pointed at the log
+record per line written by any process whose stdout a spawn pointed at the log
 (`SPAWN_FD_LOG`), which is what init gives every service. The tag is the
 program's own name, taken by the kernel rather than supplied by the
 writer, so it cannot be forged:
@@ -31,11 +31,12 @@ Both carry the same boot-relative stamp, so the merged file reads in
 order. A service's line is stamped when its FIRST fragment was written,
 not when `logd` drained it, which can be a second later.
 
-**A record is a write, not a line**, and several programs here build one
-line from several writes -- `cmd_fail_err()` sends five. `logd` joins
-fragments per tag until a record says it ended the line, so the file
-carries whole messages rather than the pieces they were sent in; a write
-carrying several lines becomes several, each with its tag.
+**A record can be a piece of a line**: several programs here build one
+line from several writes -- `cmd_fail_err()` sends five -- and a line
+longer than a record is split. `logd` joins fragments per tag until a
+record says it ended the line, so the file carries whole messages rather
+than the pieces they were sent in. A line past about 400 characters is
+filed as several, each with its tag.
 
 **A clean shutdown ends the file with `logd: stopping (SIGTERM) -- this
 boot's log ends here`.** init's SIGTERM makes `logd` drain both rings

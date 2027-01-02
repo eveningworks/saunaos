@@ -1095,7 +1095,6 @@ static const struct uargs_prog PROG = {
 int main(int argc, char **argv) {
     struct uargs a;
     if (uargs_parse(&a, &PROG, argc, argv)) return a.status;
-    setvbuf(stdout, NULL, _IOLBF, 0);   // the application log is a pipe: a line at a time
     g_app_pid = f_app ? atoi(f_app) : 0;
     g_weak = f_weak != 0;
     if (g_app_pid <= 0) return uargs_error(&PROG, "--app PID is required (the Web Browser starts it)");

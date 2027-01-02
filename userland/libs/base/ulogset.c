@@ -131,10 +131,11 @@ void ulogset_read_applog(struct ulogset *s) {
     if (sys_query_record(QUERY_APPLOG, 0, &a, sizeof a) <= 0) return;
     unsigned long long total = a.total, oldest = a.oldest;
     if (total < oldest) return;
-    // ONE WRITE IS ONE RECORD and a line is often several (api/applog.h),
-    // so fragments are joined PER TAG until one ends a line: two programs
-    // writing at once interleave, and joining in arrival order would
-    // splice one program's half-line onto another's.
+    // A line is often several records (api/applog.h), so fragments are
+    // joined PER TAG until one ends a line: two programs writing at once
+    // interleave, and joining in arrival order would splice one program's
+    // half-line onto another's. len < 0: the line is shown, cut at
+    // ULOG_TEXT_MAX, and the rest of it is skipped.
     struct { char tag[ULOG_SRC_MAX]; char text[ULOG_TEXT_MAX]; int len; unsigned cs; } frag[6];
     memset(frag, 0, sizeof frag);
     for (unsigned long long seq = oldest; seq <= total; seq++) {
@@ -144,7 +145,13 @@ void ulogset_read_applog(struct ulogset *s) {
             if (frag[k].len && strcmp(frag[k].tag, a.tag) == 0) { f = k; break; }
             if (!frag[k].len && free_slot < 0) free_slot = k;
         }
-        if (f < 0) f = free_slot >= 0 ? free_slot : 0;
+        if (f < 0) {
+            f = free_slot >= 0 ? free_slot : 0;
+            frag[f].len = 0;      // every slot busy: that half-line is given up
+        } else if (frag[f].len < 0) {
+            if (a.eol) frag[f].len = 0;
+            continue;
+        }
         if (!frag[f].len) {
             snprintf(frag[f].tag, sizeof frag[f].tag, "%s", a.tag);
             frag[f].cs = (unsigned)a.cs;
@@ -165,7 +172,7 @@ void ulogset_read_applog(struct ulogset *s) {
             put_text(l, frag[f].text, frag[f].len);
             find_subsys(l);
             if (l->cs > s->max_cs) s->max_cs = l->cs;
-            frag[f].len = 0;
+            frag[f].len = a.eol ? 0 : -1;
         }
     }
 }

@@ -324,7 +324,6 @@ static int wants_dhcp(const struct etc_config_buf *buf,
 int main(int argc, char **argv) {
     (void)argc; (void)argv;
     udhcp_log_to_kernel(1);
-    setvbuf(stdout, NULL, _IOLBF, 0);   // the application log is a pipe: a line at a time
 
     // Re-read every pass, so the last pass's document is freed first.
     struct etc_config_buf conf = {0};

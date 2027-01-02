@@ -169,9 +169,9 @@ reach the console it is typing on. So:
 Two properties worth knowing. The log is a **sentinel, not a pipe**
 (`abi/syscall_abi.h`'s `SPAWN_FD_LOG`): it needs no resource, cannot
 fill, and a service writing to it can never block on a stalled reader.
-And **one write is one line** -- `stdio` line-buffers, so an ordinary
-`printf` arrives whole; a program that writes half a line gets half a
-record.
+And **a line is out as soon as it ends** -- `stdio` line-buffers a log as
+it does a terminal, so a service needs no `fflush()` and a line printed
+just before a kill is kept.
 
 ## `Ready=` decides what "started" MEANS
 

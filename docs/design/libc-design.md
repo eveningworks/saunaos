@@ -268,8 +268,8 @@ the build enforces.
 `fgets`/`fputs`/`fputc`/`getc`/`ungetc`/`fseek`/`ftell`/`rewind`/
 `fflush`/`setvbuf`/`feof`/`ferror`/`fileno`, and the `printf` family
 over them (`userland/libs/libc/stdio.c`). Buffering is the standard policy:
-unbuffered `stderr` (a `printf()` to it still one `write()`), line-buffered on a terminal, fully buffered
-otherwise, with "is it a terminal" being Stage 0's `SYS_STAT_TTY` asked
+unbuffered `stderr` (a `printf()` to it still one `write()`), line-buffered on a terminal or a log, fully buffered
+otherwise, which it is being `fstat`'s `SYS_STAT_TTY` and `SYS_STAT_LOG`, asked
 once per stream on first use.
 
 **A FILE WAS A READER OR A WRITER, NEVER BOTH**, until stage 14: the

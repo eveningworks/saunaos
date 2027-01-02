@@ -36,9 +36,9 @@ extern "C" {
 // BUFFERING is the standard policy and it is the reason this layer
 // exists at all: an unbuffered printf() is one syscall per call, which
 // is worse than the sys_print()-shaped code it replaces. stderr is
-// unbuffered, a stream on a terminal is line buffered, everything else
-// is fully buffered. "Is it a terminal" is SYS_FSTAT's SYS_STAT_TTY
-// flag, asked once per stream.
+// unbuffered, a stream on a terminal or a log (a service's stdout) is
+// line buffered, everything else is fully buffered. Which one it is are
+// SYS_FSTAT's SYS_STAT_TTY and SYS_STAT_LOG flags, asked once per stream.
 //
 // THE TRAP THAT COMES WITH BUFFERING: output written but not yet
 // flushed is LOST if the process leaves without going through exit().

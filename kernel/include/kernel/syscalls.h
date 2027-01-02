@@ -163,6 +163,8 @@ struct fd_ops {
 // A CHARACTER DEVICE (kernel/devnodes.h): fstat() says S_IFCHR, as it
 // does for anything with a .tty. Seekable or not, it is not a file.
 #define FD_OPS_CHARDEV 0x4
+// A LOG: fstat() says SYS_STAT_LOG, and stdio writes it line by line.
+#define FD_OPS_LOG 0x8
 
 // Every kind there is, each defined by its owner.
 extern const struct fd_ops file_fd_ops;        // kernel/fs/fs_syscalls.c

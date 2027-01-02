@@ -1328,10 +1328,9 @@ a kernel line is already prefixed with its subsystem and nothing needs to
 attribute it afterwards (see the entry above). Application output is the
 opposite: the text is whatever the program printed and the useful fact is
 *who*. A tag per byte slice would be a lie the moment two processes wrote
-in the same slice, so the ring stores one record per write, each carrying
-its writer.
+in the same slice, so the ring stores records, each carrying its writer.
 
-**One write is one record, and the reader joins them.** The first cut of
+**A record is a line or a piece of one, and the reader joins them.** The first cut of
 this assumed `stdio` line-buffering made a record a line in practice.
 That was wrong, and real hardware showed it within a boot: `cmd_fail_err()`
 in `base/cmd.h` sends five separate writes, so `netd`'s one
@@ -1347,6 +1346,20 @@ it. The buffer lives in ring 3, where `logd` already reassembles the
 kernel's byte stream; the kernel would need one per open descriptor to
 hold the same state, which is what makes ring 3 the right side of the
 boundary for it.
+
+A write of several lines is a record each, and a line longer than a
+record takes several, joined the same way (journald splits its stream at
+newlines too). Until 2027-01-02 a write was ONE record cut at 199 bytes
+while `write()` answered that it took everything, so a full stdio buffer
+lost all but its first lines.
+
+**stdio line-buffers a log because the KERNEL says it is one**
+(`SYS_STAT_LOG`, beside `SYS_STAT_TTY`). On Linux a daemon's stdout is a
+pipe or a socket libc cannot tell from any other, so each program calls
+`setvbuf()` or its lines arrive late; here the descriptor knows, and one
+flag serves every service with nothing to remember. A handler whose
+stdout is a connection (`httpd -1`) keeps its full buffer, which a rule
+in init or in each service's `main()` would have taken from it.
 
 **Per TAG, not by arrival**: two processes interleave freely in one ring,
 so joining whatever arrived next would splice one program's line into

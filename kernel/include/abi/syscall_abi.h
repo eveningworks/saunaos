@@ -1662,6 +1662,10 @@ struct sys_statx {
 // A CHARACTER DEVICE: a name under /dev, or a descriptor on one -- a
 // terminal included. libc's S_IFCHR. Both calls set it.
 #define SYS_STAT_CHR      (1u << 7)
+// A LOG, kernel or application: read a line at a time and kept after the
+// writer is gone, so stdio line-buffers it as it does a terminal.
+// SYS_FSTAT only.
+#define SYS_STAT_LOG      (1u << 8)
 #define SYS_STAT_SEEKABLE (1u << 2) // SYS_LSEEK works on this fd. Set
                       // for a file, clear for a console, a pipe or a
                       // socket. A path always names something seekable,

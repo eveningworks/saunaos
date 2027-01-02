@@ -80,16 +80,44 @@ KTEST("applog", "a bare newline closes the SAME writer's fragment, not a strange
     KTEST_ASSERT_EQ((int)(applog_total() - before), 1);
 }
 
-KTEST("applog", "an over-long line is truncated and stays NUL-terminated") {
+KTEST("applog", "an over-long line is split, and only its last piece ends it") {
     char big[APPLOG_TEXT_MAX * 2];
-    for (unsigned i = 0; i < sizeof big; i++) big[i] = 'x';
+    for (unsigned i = 0; i < sizeof big; i++) big[i] = (char)('a' + i % 26);
+    big[sizeof big - 1] = '\n';
     uint64_t before = applog_total();
     applog_write("ktest", big, sizeof big);
 
-    struct applog_rec r;
-    KTEST_ASSERT(applog_get(before + 1, &r));
-    KTEST_ASSERT_EQ(r.len, APPLOG_TEXT_MAX - 1);
-    KTEST_ASSERT_EQ((int)k_strlen(r.text), APPLOG_TEXT_MAX - 1);
+    // Two full records and the one byte that is left.
+    KTEST_ASSERT_EQ((int)(applog_total() - before), 3);
+    unsigned at = 0;
+    for (int i = 1; i <= 3; i++) {
+        struct applog_rec r;
+        KTEST_ASSERT(applog_get(before + (uint64_t)i, &r));
+        KTEST_ASSERT_EQ((int)k_strlen(r.text), r.len);
+        KTEST_ASSERT(at + r.len < sizeof big);
+        KTEST_ASSERT_EQ(k_memcmp(r.text, big + at, r.len), 0);
+        KTEST_ASSERT_EQ(r.eol, i == 3);
+        at += r.len;
+    }
+    KTEST_ASSERT_EQ((int)at, (int)sizeof big - 1);
+}
+
+KTEST("applog", "a write of several lines is a record each") {
+    // The first newline closes the fragment before it; the blank line
+    // adds nothing; the last line is not ended yet.
+    uint64_t before = applog_total();
+    applog_write("ktest", "head", 4);
+    applog_write("ktest", "\none\n\ntwo\nthr", 13);
+    static const struct { const char *text; int eol; } want[] = {
+        { "head", 1 }, { "one", 1 }, { "two", 1 }, { "thr", 0 },
+    };
+    KTEST_ASSERT_EQ((int)(applog_total() - before), 4);
+    for (unsigned i = 0; i < 4; i++) {
+        struct applog_rec r;
+        KTEST_ASSERT(applog_get(before + 1 + i, &r));
+        KTEST_ASSERT_EQ(k_strcmp(r.text, want[i].text), 0);
+        KTEST_ASSERT_EQ(r.eol, want[i].eol);
+    }
 }
 
 KTEST("applog", "an aged-out sequence is refused, not answered wrongly") {

@@ -94,7 +94,6 @@ static uint32_t g_next_prompt = 1;
 
 static void logf1(const char *fmt, const char *a, int n) {
     printf(fmt, a, n);
-    fflush(stdout);
 }
 
 static int identify(int pid, struct who *w) {

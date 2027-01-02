@@ -1072,6 +1072,7 @@ static void fstat_record(struct open_file *f, struct sys_stat *out) {
     // window than on the console.
     if (f->ops->tty) out->flags |= SYS_STAT_TTY;
     if (f->ops->tty || (f->ops->flags & FD_OPS_CHARDEV)) out->flags |= SYS_STAT_CHR;
+    if (f->ops->flags & FD_OPS_LOG) out->flags |= SYS_STAT_LOG;
     // A pipe end or a socket has no stat op: no size, no position, no
     // timestamps. Zero is the honest answer rather than a lossy one.
     if (f->ops->stat) f->ops->stat(f, out);

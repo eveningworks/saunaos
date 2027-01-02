@@ -138,13 +138,15 @@ static struct pool_block g_pool;
 
 // --- policy ----------------------------------------------------------
 
-// Decides line-vs-full buffering the first time a stream is used. One
+// Decides line-vs-full buffering the first time a stream is used: by the
+// line on a terminal or a log, where a line held back is one nobody sees
+// until the buffer fills, or ever if the service is killed. One
 // syscall per stream, and only for streams that are actually touched.
 static void decide_buffering(FILE *f) {
     if (f->flags & F_MODESET) return;
     f->flags |= F_MODESET;
     struct sys_stat st;
-    if (sys_fstat(f->fd, &st) == 0 && (st.flags & SYS_STAT_TTY))
+    if (sys_fstat(f->fd, &st) == 0 && (st.flags & (SYS_STAT_TTY | SYS_STAT_LOG)))
         f->mode = _IOLBF;
     else
         f->mode = _IOFBF;

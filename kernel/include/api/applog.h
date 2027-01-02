@@ -9,7 +9,7 @@
 // kernel line is already prefixed with its subsystem and nothing needs
 // to attribute it later. Application output needs the opposite -- the
 // text is whatever the program printed and the useful fact is WHO -- so
-// this stores RECORDS, one per write, each carrying a tag.
+// this stores RECORDS, one per line of a write, each carrying a tag.
 //
 // SEPARATE FROM klog ON PURPOSE, and the reason is measured rather than
 // tidy: on 2026-09-06 a driver logging once a second flushed a laptop's
@@ -17,16 +17,17 @@
 // undiagnosable. A chatty PROGRAM must not be able to do that to kernel
 // evidence, and sharing one ring is exactly how it could.
 //
-// ONE WRITE IS ONE RECORD, AND `eol` IS WHAT MAKES THAT USABLE. Plenty
+// A RECORD NEVER HOLDS MORE THAN ONE LINE, AND MAY HOLD LESS. Plenty
 // of programs here build a line from several writes (`cmd_fail_err()` in
-// base/cmd.h sends five), so a record is a FRAGMENT as often as a line.
-// Each one records whether its write ended a line, and the reader joins
+// base/cmd.h sends five), and a line past APPLOG_TEXT_MAX takes several
+// records, so a record is a FRAGMENT as often as a line.
+// Each one records whether it ended a line, and the reader joins
 // fragments until it sees one that did -- ring 3 is where that buffer
 // belongs, since the kernel would need one per open descriptor to hold
 // the same state.
 
 #define APPLOG_TAG_MAX  16   // PROC_NAME_MAX-ish; a tag is a program name
-#define APPLOG_TEXT_MAX 200  // beyond this a line is truncated, not split
+#define APPLOG_TEXT_MAX 200  // beyond this a line is split, not truncated
 
 struct applog_rec {
     // Monotonic, from 1. A reader compares the sequence it wants
@@ -43,15 +44,16 @@ struct applog_rec {
     char     tag[APPLOG_TAG_MAX];
     char     text[APPLOG_TEXT_MAX];
     uint16_t len;
-    // The write ended with a newline, i.e. this record COMPLETES a line.
+    // A newline followed this text, i.e. this record COMPLETES a line.
     // Recorded because stripping the newline destroys the only evidence
     // of it, and a reader joining fragments has nothing else to stop on.
     uint8_t  eol;
 };
 
-// Append one record. `tag` is the writing program's name; a NULL or
-// empty one becomes "?" rather than being refused, because losing the
-// line would be worse than losing its attribution.
+// Append what one write said, a record per line. `tag` is the writing
+// program's name; a NULL or empty one becomes "?" rather than being
+// refused, because losing the line would be worse than losing its
+// attribution.
 void applog_write(const char *tag, const char *text, uint32_t len);
 
 // Records ever written, and the oldest sequence still held. A reader

@@ -219,7 +219,6 @@ static const struct uargs_prog PROG = {
 int main(int argc, char **argv) {
     struct uargs a;
     if (uargs_parse(&a, &PROG, argc, argv)) return a.status;
-    setvbuf(stdout, NULL, _IOLBF, 0);   // the application log is a pipe: a line at a time
     if (!f_app) return uargs_error(&PROG, "--app SERVICE is required");
     if (ubulk_client_open_from(&g_wc_app, f_app, app_pid(f_app)) != 0) {
         fprintf(stderr, "webcontent: no app at %s\n", f_app);

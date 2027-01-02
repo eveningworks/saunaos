@@ -65,9 +65,9 @@ static int applog_fd_write(struct syscall_ctx *c, struct open_file *f,
 // stream. It reaches the serial console and `dmesg`, so a
 // service or a GUI client can still say something a test can
 // read; journald is the same answer to the same question.
-const struct fd_ops klog_fd_ops = { .name = "klog", .write = klog_fd_write };
+const struct fd_ops klog_fd_ops = { .name = "klog", .write = klog_fd_write, .flags = FD_OPS_LOG };
 
 // The application log (api/applog.h), tagged with the writing program's
 // name. What a SERVICE's stdout is, so its ordinary output is captured
 // and attributed instead of landing on a console nobody is reading.
-const struct fd_ops applog_fd_ops = { .name = "log", .write = applog_fd_write };
+const struct fd_ops applog_fd_ops = { .name = "log", .write = applog_fd_write, .flags = FD_OPS_LOG };

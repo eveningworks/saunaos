@@ -54,8 +54,6 @@ it has exonerated one this session and convicted another.
 - [ ] **DELETING A LARGE FILE STILL STOPS THE MACHINE ~0.008 ms PER MiB.** -- details in bugs-details.md
 - [ ] **ON THE ASUS A DRAGGED WINDOW'S BOTTOM PART MOVES "LIKE JELLY", NOT AT THE SAME PACE AS THE TOP.** -- details in bugs-details.md
 
-- [ ] **MOST SERVICES' OWN MESSAGES REACH THE LOG LATE OR NEVER** (found 2027-01-02) -- details in bugs-details.md
-
 ## Intermittent -- a rate, not a verdict
 
 - [ ] **AFTER A REBOOT THE ASUS'S UE300 SOMETIMES CANNOT BE ADDRESSED, AND THE MACHINE COMES UP WITHOUT A NETWORK** (2 in ~75 restarts, 2027-01-01; the next restart now cuts the power: cured it 1 of 1; cause NOT established) -- details in bugs-details.md

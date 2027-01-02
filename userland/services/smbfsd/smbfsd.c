@@ -797,7 +797,6 @@ static int follow_session(void) {
     snprintf(g_account, sizeof g_account, "%s", now);
     unetmount_use_home(now[0] ? pw->pw_dir : NULL);
     printf("smbfsd: serving %s%s\n", now[0] ? now : "no one", now[0] ? "'s shares" : " -- no session");
-    fflush(stdout);
     return 1;
 }
 

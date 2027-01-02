@@ -393,7 +393,7 @@ connection's retransmission timers are left to the idle loop.
 
 `SPAWN_FD_LOG` (-2) in a spawn's `stdout_fd` gives the child a
 description with `applog_fd_ops`: everything it writes to fd 1 becomes
-one record in the APPLICATION ring (`api/applog.h`), tagged with the
+records in the APPLICATION ring (`api/applog.h`), a line each, tagged with the
 child's own name. `logd` drains that ring alongside the kernel's and
 writes both to `/var/log/saunaos.log`, so `log -u netd` is everything
 `/bin/netd` printed.
@@ -414,13 +414,18 @@ logged and nothing refused.
 whole value of `log -u`. It truncates `PROC_NAME_MAX` (24) to
 `APPLOG_TAG_MAX` (16).
 
-**A RECORD IS A WRITE, NOT A LINE, AND `eol` IS WHAT MAKES THAT USABLE.**
+**A RECORD IS A LINE OR A PIECE OF ONE, AND `eol` IS WHAT MAKES THAT USABLE.**
 Plenty of programs build one line from several writes (`cmd_fail_err()`
-sends five), so each record says whether its write ENDED a line and
+sends five), and a line past `APPLOG_TEXT_MAX` is split, so each record
+says whether it ENDED a line and
 `logd` joins fragments until one did -- per TAG, since two processes
 interleave freely and joining by arrival splices one program's line into
 another's. Assuming `stdio` buffering made this a non-issue is what
 shipped `netd`'s one DHCP failure as five log lines.
+
+**A SERVICE NEEDS NO `setvbuf()` AND NO `fflush()`**: `fstat()` says the
+descriptor is a log (`SYS_STAT_LOG`) and stdio line-buffers it, as it does
+a terminal, so a line is out before a kill can take it.
 
 **THE RING IS SEPARATE FROM klog ON PURPOSE**: a chatty program must not
 be able to evict kernel evidence, which is the failure `logd` exists

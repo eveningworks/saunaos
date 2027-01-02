@@ -297,11 +297,12 @@ static int drain_klog(void) {
 
 // The application ring, one record per pass.
 //
-// A RECORD IS A WRITE, NOT A LINE. Several programs here build one line
-// from several writes (`cmd_fail_err()` sends five), so fragments are
-// joined until a record says it ended the line -- per TAG, since two
-// processes interleave freely and joining by arrival would splice one
-// program's line into another's.
+// A RECORD IS A LINE OR A PIECE OF ONE. Several programs here build one
+// line from several writes (`cmd_fail_err()` sends five), and the kernel
+// splits one longer than a record, so fragments are joined until a record
+// says it ended the line -- per TAG, since two processes interleave
+// freely and joining by arrival would splice one program's line into
+// another's.
 #define FRAG_TAGS 4
 
 static struct {
@@ -311,19 +312,12 @@ static struct {
     unsigned long long cs;   // the stamp of the line's FIRST fragment
 } g_frag[FRAG_TAGS];
 
-// ONE FILE LINE PER LINE OF TEXT: a single write may carry several, and
-// a line after the first would otherwise reach the file with no tag.
 static void frag_flush(unsigned i) {
     if (!g_frag[i].len) return;
     char line[sizeof g_frag[0].text + 24];
-    for (char *p = g_frag[i].text; *p;) {
-        char *nl = strchr(p, '\n');
-        unsigned len = nl ? (unsigned)(nl - p) : (unsigned)strlen(p);
-        int n = snprintf(line, sizeof line, "[%llu.%02llu] %.*s",
-                         g_frag[i].cs / 100, g_frag[i].cs % 100, (int)len, p);
-        if (n > 0 && len) emit(g_frag[i].tag, line, (unsigned)n);
-        p += len + (nl ? 1 : 0);
-    }
+    int n = snprintf(line, sizeof line, "[%llu.%02llu] %s",
+                     g_frag[i].cs / 100, g_frag[i].cs % 100, g_frag[i].text);
+    if (n > 0) emit(g_frag[i].tag, line, (unsigned)n);
     g_frag[i].len = 0;
     g_frag[i].tag[0] = '\0';
 }
@@ -363,16 +357,19 @@ static int drain_applog(void) {
     // The stamp is prepended when the line is FLUSHED, from the first
     // fragment's time, because the kernel's own lines carry theirs
     // inside the bytes and the two have to come out looking the same.
-    unsigned i = frag_slot(a.tag);
-    if (!g_frag[i].len) g_frag[i].cs = a.cs;
-    unsigned room = sizeof g_frag[i].text - 1 - g_frag[i].len;
-    unsigned take = a.len < room ? a.len : room;
-    memcpy(g_frag[i].text + g_frag[i].len, a.text, take);
-    g_frag[i].len += take;
-    g_frag[i].text[g_frag[i].len] = '\0';
-    // A line longer than the buffer is flushed as it stands rather than
-    // growing without bound -- the same call feed() makes for the kernel.
-    if (a.eol || take < a.len) frag_flush(i);
+    for (unsigned done = 0; done < a.len;) {
+        unsigned i = frag_slot(a.tag);
+        if (!g_frag[i].len) g_frag[i].cs = a.cs;
+        unsigned room = sizeof g_frag[i].text - 1 - g_frag[i].len;
+        unsigned take = a.len - done < room ? a.len - done : room;
+        memcpy(g_frag[i].text + g_frag[i].len, a.text + done, take);
+        g_frag[i].len += take;
+        g_frag[i].text[g_frag[i].len] = '\0';
+        done += take;
+        // A line longer than the buffer goes out in pieces: a program's
+        // may be any length, where feed() knows the kernel's are short.
+        if (g_frag[i].len == sizeof g_frag[i].text - 1 || (a.eol && done == a.len)) frag_flush(i);
+    }
     g_seq = a.seq;
     return 1;
 }
