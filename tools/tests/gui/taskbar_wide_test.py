@@ -144,15 +144,17 @@ def main():
         def notepad():
             return dbg.window(NOTEPAD) or {}
 
-        def tray_group():
+        def tray_group(pred):
             # Volume and network share one tray button (a group), whose
-            # icons run ALONG a narrow column and ACROSS a packed row.
-            return dbg.json("gui volume --json")["tray"]
+            # icons run ALONG a narrow column and ACROSS a packed row. Its
+            # box is the SHELL'S, sent once it has drawn the strip anew: the
+            # WM can report the new band before it has the new boxes.
+            return wait_for(lambda: dbg.json("gui volume --json")["tray"], pred)
 
         # --- the narrow column, the control --------------------------
         tb = set_setting(dbg, "desktop.taskbar.position", "left", lambda t: t.get("position") == "left")
         narrow = tb["band"]["w"]
-        grp = tray_group()
+        grp = tray_group(lambda g: g["h"] > g["w"])
         res.check("a left strip starts as the icon column: narrow, no rows",
                   not tb["wide"] and not tb["rows"] and narrow == tb["btn_h"] + 2 * (tb["btn_x"] - tb["band"]["x"]),
                   f"wide {tb['wide']} rows {tb['rows']} band {tb['band']}")
@@ -188,7 +190,7 @@ def main():
         set_setting(dbg, "desktop.taskbar.buttons", None, lambda t: t.get("rows"))
 
         # --- the packed tray -----------------------------------------
-        grp = tray_group()
+        grp = tray_group(lambda g: g["w"] > g["h"] and g["h"] <= tb["btn_h"] + 16)
         res.check("the wide column packs the tray group's icons across one row",
                   grp["w"] > grp["h"] and grp["x"] + grp["w"] <= WIDE and grp["h"] <= tb["btn_h"] + 16,
                   f"group {grp}")

@@ -170,29 +170,38 @@ def dash_script(dbg, path, lines):
 _seen = []
 
 
-def entry_count(dbg):
-    """Rows in the registry, from the WM's own "N desktop entries" line
+def entry_count(dbg, who="wm"):
+    """Rows in `who`'s registry, from its own "N desktop entries" line
     after each reload -- `gui apps` stops printing at a couple of hundred
     rows, and the bulk entries are copies of About, so they cannot be
-    told apart by name."""
+    told apart by name. The WM and the desktop shell ("deskshell", whose
+    the Start menu is) each read the directory for themselves, and either
+    may be seconds behind the other."""
     _seen.extend(dbg.logs())   # consumed: each line is kept once, here
     for ln in reversed(_seen):
-        m = re.search(r"wm: (\d+) desktop entries from", ln)
+        m = re.search(rf"\b{who}: (\d+) desktop entries from", ln)
         if m:
             return int(m.group(1))
     return None
 
 
+def saw_slow_read():
+    return any(int(ms) > THRESHOLD_MS for ms in re.findall(r"read (\d+) ms on the worker", "\n".join(_seen)))
+
+
 def slow_reload(dbg, qmp):
     """One more reload, its files read cold from a disk held to RELOAD_IOPS:
-    a fast host reads two hundred of them in no time, or from its cache."""
+    a fast host reads two hundred of them in no time, or from its cache.
+    Nothing to do where the copies already made one slow, as under TCG."""
+    if saw_slow_read():
+        return
     dbg.send("sh config set kernel.drop_caches drop")
     qmp.throttle_disk(iops=RELOAD_IOPS)
     dbg.send(f"sh cp {ENTRY_DIR}/about.desktop {ENTRY_DIR}/zzbulkx.desktop")
     deadline = time.time() + 60
     while time.time() < deadline:
         entry_count(dbg)
-        if any(int(ms) > THRESHOLD_MS for ms in re.findall(r"read (\d+) ms on the worker", "\n".join(_seen))):
+        if saw_slow_read():
             return
         time.sleep(0.5)   # sleep-ok: the step of a poll
 
@@ -229,9 +238,11 @@ def bulk_check(dbg, qmp):
     check("...and no frame was slow in 'desktop_entries'", not slow, "; ".join(slow)[:300])
     dash_script(dbg, "/tmp/unbulk.sh", [f"for f in {ENTRY_DIR}/zzbulk*; do rm $f; done", "rm -r /tmp/bulk"])
     deadline = time.time() + 600
-    while time.time() < deadline and (entry_count(dbg) or 0) > before:
+    while time.time() < deadline and any(entry_count(dbg, who) != before for who in ("wm", "deskshell")):
         time.sleep(2)   # sleep-ok: as above
-    check("...and they go again", entry_count(dbg) == before)
+    left = [entry_count(dbg, who) for who in ("wm", "deskshell")]
+    check("...and they go again, from the WM and from the shell", left == [before, before],
+          f"{left}, {before} before")
     dbg.send("gui watchdog 150")   # the default back, for whatever runs next
 
 
