@@ -241,6 +241,7 @@ them by title.
 - [x] ~~A per-process memory limit~~ DONE 2026-10-16 -- `RLIMIT_DATA`; the Web Browser's engine holds to it
 - [x] ~~A service's sandbox from its descriptor -- `Sandbox=` in `services.d`, systemd's `SystemCallFilter=`; fontd pledges itself today~~ DONE 2026-12-11 -- with `User=` and `Rights=`, netd, ntpd, remoted and smbfsd off root (users stage E)
 - [x] ~~Lock in the Start menu's power row -- Super+L and lock-on-resume are built (users D2c)~~ DONE 2026-12-15 -- Lock, Exit to shell, Restart, Shutdown
+- [x] The login screen says when Caps Lock is on -- and every password field, by a mark inside it (2027-01-02)
 
 
 ## Phase 4 -- the userland runtime
@@ -708,6 +709,7 @@ them by title.
 - [x] Artwork visual styles -- a theme's `[parts]` draw the controls and the frame, from layers and nine-slice pictures
 - [x] ~~Task Manager on one bar~~ DONE 2026-12-26 -- an icons-only rail, a ≡ for the menus, 28 px rows, a details toggle, Force Quit in a dialog
 - [x] The standard scroll bar, a round handle in a pale round groove -- picked, B of three mockups
+- [x] A USB keyboard's Caps Lock light -- SET_REPORT from the controller's deferred work (2027-01-02)
 
 ### Taskbar and desktop shell
 

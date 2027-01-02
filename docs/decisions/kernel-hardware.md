@@ -723,7 +723,13 @@ Four decisions inside it:
   untouched and Caps+Shift types lowercase. Toggled on the press and not
   on a typematic repeat. The PS/2 keyboard's light follows through
   `input_source.set_leds` (0xED and the LED byte, advanced by the ACKs in
-  the interrupt, as Linux's atkbd does); a USB keyboard's does not yet.
+  the interrupt, as Linux's atkbd does), a USB keyboard's by a SET_REPORT
+  the controller's deferred work sends, since a key handler cannot wait
+  for one. **A PROGRAM ASKS FOR THE STATE (`QUERY_INPUT`'s `locks`); it is
+  not a modifier bit on every key**, as X11's LockMask and Wayland's
+  locked modifiers are: shortcuts here compare the modifiers exactly, so
+  a bit that stays on would make Ctrl+S fail with Caps Lock lit -- the
+  bug X11 programs mask it out to avoid.
   Scroll Lock still reports its press and changes nothing.
 
 Two scancode wrinkles worth knowing, both in `keyboard_feed_byte()`:
@@ -1465,8 +1471,8 @@ format is reports bytes nobody can decode, and a mouse whose axes are
 read from the wrong bits is a pointer flying across the screen -- worse
 than the missing button this was written to fix.
 
-**What it deliberately is not**: a general HID parser. No Feature or
-Output reports, no Push/Pop, no delimiters, no usages it has no use
+**What it deliberately is not**: a general HID parser. No Feature
+reports, of the Output ones a keyboard's lock LEDs alone, no Push/Pop, no delimiters, no usages it has no use
 for. Unrecognised fields still ADVANCE the bit offset, which is the one
 thing it must get right -- a field skipped without advancing moves
 everything after it.

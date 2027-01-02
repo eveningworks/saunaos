@@ -701,7 +701,7 @@ ask too -- `/bin/login` -- whenever no session is on or it is locked
 layout from its bottom-left Keyboard button, shows the network -- a
 Network button beside Restart opens its state and address -- every
 password field has an
-eye that shows what was typed, and signing in or out goes straight from
+eye that shows what was typed and a mark while Caps Lock is on, and signing in or out goes straight from
 one screen to the next without the text console flashing between.
 
 **Several people, one at a time.** An administrator adds and removes

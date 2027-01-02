@@ -2465,7 +2465,7 @@ report is ON only after `enter_gui()`").
   In `ondemand_sweep.py` (`usbmulti`), ~1 minute.
 - **`usb_test.py`** -- an xHCI controller and a HID boot keyboard and
   mouse (`vm.py --usb xhci` / `--usb xhci+mouse` / `--usb xhci+hub`, or
-  `make run USB=xhci+mouse`). Eight phases: keyboard, ring wrap, mouse,
+  `make run USB=xhci+mouse`). Its phases: keyboard, ring wrap, mouse,
   HOT-PLUG (QMP `device_add`/`device_del` on the running guest -- the
   only headless stand-in for a human plugging a mouse in, and the
   detach check must scope its lsdev assertion to the Input sources
@@ -2489,7 +2489,13 @@ report is ON only after `enter_gui()`").
   name with a lease, then five more distinct MACs in turn must each be
   leased -- netd's table of four used to fill with departed cards. The
   rule is put BEFORE the test opens the debug console, since `vm.py put`
-  drives that console itself and a second connection is refused).
+  drives that console itself and a second connection is refused), and
+  ASKED (three claimed devices asked for descriptors at once), and LIGHTS
+  (the Caps Lock light follows the key, read from QEMU itself: its VNC
+  server's LED-state message, in a guest with `i8042=off`, since QEMU
+  keeps one set of lights and the PS/2 driver's would pass for these; a
+  keyboard plugged in while it is on is lit too. Red with
+  `xhci_poll_source()`'s `usb_hid_leds_flush()` dropped).
 
   **It is self-controlling, and that was measured before a line of the
   driver was written.** QEMU activates a keyboard handler the moment

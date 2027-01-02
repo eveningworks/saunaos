@@ -1474,7 +1474,8 @@ from the default (a sound card, a USB mouse, `--reboot`).
   sets to `allow`. Positive control: make `wm_priv_poll()` answer 1
   before showing -- four checks go red. ALSO a password round (users D2a):
   the prompt asks for user's password, a wrong one comes back as "Wrong
-  password" with its dots gone, the right one and Allow bring Disks as
+  password" with its dots gone, Caps Lock by the real key is said beside
+  that, the right one and Allow bring Disks as
   root; red with privd's `pass_check()` always 1.
 - **`machine_settings_test.py`** -- a machine setting asks (users D3b,
   `docs/design/users-design.md`): `config set system.ntp.interval` from a process
@@ -1520,7 +1521,9 @@ from the default (a sound card, a USB mouse, `--reboot`).
   off -- then the Leave page's Sign out ends the session and the LOGIN
   SCREEN comes up (the greeter, drawn: the field white, its arrow in the
   accent), a wrong password is refused with the field emptied, and the
-  right one starts the session again as `user`. Puts the machine back
+  right one starts the session again as `user`. Caps Lock, by the real
+  key, is said in words and by the field's mark, also beside "Wrong
+  password"; Change password's three fields are one column. Puts the machine back
   (no password, automatic sign-in on). It types straight after its clicks,
   which the compositor keeps in order (1f3a50db2).
   Positive control: make privd's `pass_check()` always 1 -- the wrong

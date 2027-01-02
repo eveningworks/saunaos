@@ -556,8 +556,9 @@ telnetd runs `login(1)` as root, which drops to the account.
   fourth action. First-boot setup's Password step comes after Network,
   not after the computer's name as drawn: `ufbs`'s answered-pages bits
   are the first six steps in order. The new password asked twice is
-  `ui/uui_newpassword.h`, shared by both. The Caps Lock warning drawn on
-  the mockup is not built: ring 3 cannot read the lock state yet.
+  `ui/uui_newpassword.h`, shared by both. The Caps Lock warning came
+  2027-01-02: a mark inside every password field (`uui_textbox`), and in
+  words under it here, on the lock screen and in the administrator dialog.
   The console shell and the VT shells are `User=@session` too, so no
   Ctrl+Alt+F2 reaches a shell past the login screen; a session's end
   (Sign out, or its desktop given up on) stops them with it, and the next

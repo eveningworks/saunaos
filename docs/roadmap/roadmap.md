@@ -28,18 +28,18 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 |---|---:|---:|
 | [Phase 1 -- the system runs itself](#phase-1----the-system-runs-itself) | 3 | 102 |
 | [Phase 2 -- memory](#phase-2----memory) | 9 | 32 |
-| [Phase 3 -- the process model](#phase-3----the-process-model) | 22 | 56 |
+| [Phase 3 -- the process model](#phase-3----the-process-model) | 21 | 57 |
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 47 | 89 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 11 |
 | [Storage](#storage) | 98 | 88 |
-| [The GUI](#the-gui) | 275 | 480 |
+| [The GUI](#the-gui) | 274 | 481 |
 | [Hardware](#hardware) | 127 | 217 |
 | [Tooling and docs](#tooling-and-docs) | 60 | 114 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **710** | **1230** |
+| **Total** | **708** | **1232** |
 <!-- END at-a-glance -->
 
 
@@ -135,11 +135,10 @@ only expensive part of it.
 *14 done -- [roadmap-done.md](roadmap-done.md#forkexec-style-process-model)*
 
 ### Multi-user & file permissions
-**Status (2026-12-24; `users:`):** last shipped: `sudo`'s y/N after Exit to shell, and the desktop's prompt for an account's first password; before it remoted as its own account (19349a1b8). Next, not yet picked: several sessions at once and Switch user, a Caps Lock warning at sign-in. The Start menu's Lock shipped with the `start:` track (Taskbar and desktop shell).
+**Status (2027-01-02; `users:`):** last shipped: every password field says when Caps Lock is on, and a USB keyboard's light follows it; before it `sudo`'s y/N after Exit to shell, and the desktop's prompt for an account's first password. Next, not yet picked: several sessions at once and Switch user. The Start menu's Lock shipped with the `start:` track (Taskbar and desktop shell).
 
 - [ ] Several sessions at once, and Switch user -- the compositor role handed between paused compositors (logind's PauseDevice)
 - [ ] An account's picture and language on the login screen -- `/var/lib/accounts/<name>`, decided in stage D
-- [ ] The login screen says when Caps Lock is on -- ring 3 cannot read the lock state yet
 - [ ] Root windows on the person's desktop draw in the person's look -- First-boot setup, screen trial, elevated tools see the machine's
 - [ ] `open()`'s and `mkdir()`'s mode reach the kernel -- once every tool that writes a program sets its exec bit (stage C)
 - [ ] A setgid folder gives a new file its group (BSD's rule; Linux's with `g+s`)
@@ -160,7 +159,7 @@ only expensive part of it.
 - [ ] FAT32, exFAT and ISO 9660 as sandboxed userfs servers -- macOS's FSKit shape; the kernel would parse only partition tables and tfs3
 - [ ] A memory limit for the other parsers of untrusted input -- fontd, thumb, and `MemoryMax=` in `services.d`
 
-*42 done -- [roadmap-done.md](roadmap-done.md#multi-user--file-permissions)*
+*43 done -- [roadmap-done.md](roadmap-done.md#multi-user--file-permissions)*
 
 
 ## Phase 4 -- the userland runtime
@@ -604,7 +603,6 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] The calendar, the remote-activity flyout, taskbar peek and dropdown lists on the flyout card / glass
 - [ ] Remember where the floating on-screen keyboard was put, and whether it was docked
 - [ ] Close-all follow-ups: dialogs-first in close_batch, deferred close order, refusal logging, sweep skips
-- [ ] A USB keyboard's Caps Lock light -- the state and the PS/2 light work; USB needs a SET_REPORT output report
 - [ ] Virtual desktops -- Windows 11's Task View, KDE's; a window belongs to one, the taskbar shows the current one's
 - [ ] Night light: a warm tint on a schedule -- KDE's Night Color; the Intel pipe's gamma table, the compositor elsewhere
 - [ ] Migrate apps' `PAD`/`GAP`/size constants to the theme metrics (`utheme_pad/gap/indicator`), so chrome scales from one owner
@@ -612,7 +610,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Inflate straight into the output, libdeflate's shape -- a 1080p PNG is 142 ms on the ASUS (2026-11-02), Paeth and the byte sink left
 - [ ] The CRT effect fullscreen at 1080p: Classic 54 -> 32 ms a frame on the ASUS (2026-11-02); the warp gather and glow are left
 
-*53 done -- [roadmap-done.md](roadmap-done.md#desktop-visual-polish)*
+*54 done -- [roadmap-done.md](roadmap-done.md#desktop-visual-polish)*
 
 ### Taskbar and desktop shell
 

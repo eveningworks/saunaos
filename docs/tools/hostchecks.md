@@ -710,7 +710,9 @@ the rest in the sweep. Each stays a standalone script with its own
 
   **The fixtures are captured, not invented**: a Logitech G305
   receiver's mouse and keyboard interfaces (read with
-  GET_DESCRIPTOR(0x22) at bind time) and QEMU's usb-mouse and usb-kbd.
+  GET_DESCRIPTOR(0x22) at bind time) and QEMU's usb-mouse and usb-kbd --
+  and one INVENTED, for the LED layout no capture has (a report ID,
+  usages listed one by one, padding before them).
   A descriptor written by whoever wrote the parser proves only that the
   two agree with each other.
 
