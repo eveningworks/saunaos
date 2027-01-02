@@ -11,6 +11,7 @@
 #include "net/udhcp.h"
 #include "net/unetctl.h"
 #include "net/unetview.h"
+#include "net/uresolv.h"
 #include <stdlib.h>
 
 int network_open = 0;
@@ -61,10 +62,10 @@ static int shown_down(void) {
 static void read_files(void) {
     g_lease[0] = 0;
     if (g_view.have_device) {
-        char path[UDHCP_LEASE_PATH_MAX], secs[16], server[20];
-        uint32_t s = 0;
-        if (udhcp_lease_path(g_view.name, path, sizeof path) && uconf_get(path, "seconds", secs, sizeof secs) &&
-            k_parse_u32(secs, &s) && s && uconf_get(path, "server", server, sizeof server)) {
+        char server[20];
+        uint32_t ip = 0, s = 0;
+        if (uresolv_parse_ip(g_view.ip, &ip) &&
+            udhcp_lease_held(g_view.name, ip, &s, server, sizeof server)) {
             if (s % 3600 == 0) k_snprintf(g_lease, sizeof g_lease, "%u h, from %s", s / 3600, server);
             else k_snprintf(g_lease, sizeof g_lease, "%u s, from %s", s, server);
         }

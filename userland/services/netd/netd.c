@@ -323,7 +323,8 @@ static int wants_dhcp(const struct etc_config_buf *buf,
 
 int main(int argc, char **argv) {
     (void)argc; (void)argv;
-    udhcp_log_to_kernel(1);   // a service's fd 1 reaches nobody
+    udhcp_log_to_kernel(1);
+    setvbuf(stdout, NULL, _IOLBF, 0);   // the application log is a pipe: a line at a time
 
     // Re-read every pass, so the last pass's document is freed first.
     struct etc_config_buf conf = {0};
@@ -387,6 +388,14 @@ int main(int argc, char **argv) {
                 uint8_t mac[6];
                 for (int b = 0; b < 6; b++) mac[b] = (uint8_t)(d.mac >> (b * 8));
                 udhcp_init(&c->dhcp, c->name, mac);
+                // ONLY netd KNOWS A LEASE FROM AN ADDRESS SET BY HAND, and
+                // one that was restarted has forgotten: unresumed, the lease
+                // would run out unrenewed with its address still in use.
+                if (d.ip && wants_dhcp(&conf, &d, want_dhcp))
+                    printf("netd: %s: %s\n", c->name,
+                           udhcp_resume(&c->dhcp, &d, sys_monotonic_ns())
+                               ? "renewing the lease it holds"
+                               : "its address was set by hand, or is link-local");
             }
 
             if (have_conf) apply_link(c, &conf, &d);

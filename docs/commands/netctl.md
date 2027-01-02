@@ -11,8 +11,8 @@
 ## Options
 
 - `status [DEVICE]` (or nothing) -- every card, or one: its driver, MAC,
-  where it sits, its address, link, the lease netd holds for it, and the
-  traffic counters.
+  where it sits, its address, link, the lease that address came from
+  (none for one set by hand), and the traffic counters.
 - `address DEVICE ADDRESS [NETMASK [GATEWAY]]` -- set an address by
   hand. A field left out is left alone, so `netctl address net-718ebf
   10.0.2.20` moves an address without restating the netmask.

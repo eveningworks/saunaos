@@ -163,15 +163,11 @@ static void show_one(const struct query_netdev *d) {
         printf("    link %s\n", speed);
     }
 
-    // THE LEASE netd holds, from the file it keeps -- which survives a
-    // `down`, so it is the address `up` will ask for first.
-    char path[UDHCP_LEASE_PATH_MAX], secs[16], server[24];
-    if (udhcp_lease_path(d->name, path, sizeof path) && uconf_get(path, "seconds", secs, sizeof secs) && secs[0] &&
-        uconf_get(path, "server", server, sizeof server)) {
-        unsigned long s = 0;
-        for (const char *p = secs; *p >= '0' && *p <= '9'; p++) s = s * 10 + (unsigned long)(*p - '0');
-        if (s % 3600 == 0) printf("    lease %lu h from %s\n", s / 3600, server);
-        else               printf("    lease %lu s from %s\n", s, server);
+    uint32_t s;
+    char server[20];
+    if (udhcp_lease_held(d->name, (uint32_t)d->ip, &s, server, sizeof server)) {
+        if (s % 3600 == 0) printf("    lease %u h from %s\n", s / 3600, server);
+        else               printf("    lease %u s from %s\n", s, server);
     }
 
     if (d->link_caps) {

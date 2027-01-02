@@ -60,7 +60,8 @@ void arp_input(struct net_device *dev, const uint8_t *pkt, uint32_t len);
 
 // Look `ip` up in the cache. Returns 1 with `out_mac` filled, or 0
 // having SENT a request -- an unresolved address is not an error, it
-// is the first half of a resolution the caller retries.
+// is the first half of a resolution the caller retries. An old entry is
+// used and checked at the same time (arp.c).
 int arp_resolve(struct net_device *dev, uint32_t ip, uint8_t out_mac[NET_MAC_LEN]);
 
 // Cache contents, for `arp` and the KTESTs. `index` walks all entries.
@@ -68,6 +69,8 @@ struct arp_entry_view { uint32_t ip; uint8_t mac[NET_MAC_LEN]; const char *dev; 
 int arp_cache_count(void);
 int arp_cache_at(int index, struct arp_entry_view *out);
 void arp_cache_flush(void);
+// KTEST: this entry was confirmed, and last asked for, `ns` earlier.
+void arp_test_age(struct net_device *dev, uint32_t ip, uint64_t ns);
 
 // One device's entries, for net_unregister() -- see arp.c.
 void arp_flush_device(const struct net_device *dev);

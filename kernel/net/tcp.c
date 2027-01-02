@@ -27,14 +27,15 @@
 // no RTT estimate, no Nagle (every write goes out at once) and no
 // delayed ACK (every segment is acknowledged immediately).
 //
-// THE TIMERS RIDE THE BLOCKING RECEIVE. There is no softirq here and no
-// kernel thread, so nothing services a connection on its own. A socket
+// THE TIMERS RIDE THE BLOCKING RECEIVE. There is no softirq here, and no
+// thread of the stack's own. A socket
 // with something outstanding parks with a SHORT deadline instead
 // (tcp_next_deadline()), wakes, runs tcp_tick() inside net_poll(), and
 // blocks again -- so retransmission is driven by the process that cares
-// about it. The honest gap: a connection nobody is reading has nobody
-// to wake it, and its retransmits wait for the idle loop. That is
-// survivable for a client and is exactly what a server could not do.
+// about it. A connection nobody is reading is the idle loop's, which
+// gets its turn beside busy programs too: milliseconds, against timeouts
+// of TCP_RTO_MIN_MS and up (docs/decisions.md, "TCP's timers ride the
+// blocking receive").
 #include "net.h"
 #include "netdev.h"
 #include "clocksource.h"

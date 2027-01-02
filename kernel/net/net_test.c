@@ -400,6 +400,96 @@ KTEST("net", "an ARP request for our address is answered, and one for another is
     KTEST_ASSERT_EQ(wrongly_answered, 0);
 }
 
+// What the last captured frame asked, and of whom: an ARP request to one
+// machine, to everybody, or neither.
+enum arp_ask { ASKED_NOBODY, ASKED_ONE, ASKED_ALL };
+static enum arp_ask sent_arp_request(const uint8_t *mac) {
+    if (!g_sent_count || sent_ethertype() != ETH_TYPE_ARP || g_sent[ETH_HDR_LEN + 7] != 1)
+        return ASKED_NOBODY;
+    if (!k_memcmp(g_sent, ETH_BROADCAST, NET_MAC_LEN)) return ASKED_ALL;
+    return k_memcmp(g_sent, mac, NET_MAC_LEN) ? ASKED_NOBODY : ASKED_ONE;
+}
+
+#define ARP_AGED (60ull * 1000000000ull)   // past arp.c's ARP_STALE_NS
+
+KTEST("net", "an old ARP entry is used while its peer is asked, and given up on silence") {
+    struct net_device *dev = addressed_device();
+    if (!dev) KTEST_SKIP("no network device with an address");
+    uint8_t peer[NET_MAC_LEN], got[NET_MAC_LEN] = { 0 };
+    uint32_t ip = peer_ip(dev);
+
+    scheduler_preempt_disable();   // nobody else's ARP between the steps
+    capture_begin(dev);
+    eth_input(dev, g_frame, arp_request(dev, dev->ip, 0));   // it asks for us: known, just now
+    k_memcpy(peer, g_frame + 6, NET_MAC_LEN);
+
+    g_sent_count = 0;
+    int fresh = arp_resolve(dev, ip, got);
+    int fresh_sent = g_sent_count;
+
+    int used = 0, one = 0, repeats = 0;
+    for (int i = 0; i < 3; i++) {
+        arp_test_age(dev, ip, ARP_AGED);
+        g_sent_count = 0;
+        used += arp_resolve(dev, ip, got) && !k_memcmp(got, peer, NET_MAC_LEN);
+        one += sent_arp_request(peer) == ASKED_ONE;
+        g_sent_count = 0;
+        used += arp_resolve(dev, ip, got);   // the second packet of the same second
+        repeats += g_sent_count;
+    }
+    arp_test_age(dev, ip, ARP_AGED);
+    g_sent_count = 0;
+    int gone = arp_resolve(dev, ip, got);
+    enum arp_ask last = sent_arp_request(peer);
+    arp_flush_device(dev);
+    capture_end(dev);
+    scheduler_preempt_enable();
+
+    KTEST_ASSERT_EQ(fresh, 1);
+    KTEST_ASSERT_EQ(fresh_sent, 0);
+    KTEST_ASSERT_EQ(used, 6);
+    KTEST_ASSERT_EQ(one, 3);
+    KTEST_ASSERT_EQ(repeats, 0);
+    KTEST_ASSERT_EQ(gone, 0);
+    KTEST_ASSERT_EQ((int)last, (int)ASKED_ALL);
+}
+
+KTEST("net", "a peer that answers is asked no more, and one with a new MAC is followed") {
+    struct net_device *dev = addressed_device();
+    if (!dev) KTEST_SKIP("no network device with an address");
+    static const uint8_t moved[NET_MAC_LEN] = { 0x02, 0, 0, 0, 0, 0x77 };
+    uint8_t got[NET_MAC_LEN] = { 0 };
+    uint32_t ip = peer_ip(dev);
+
+    scheduler_preempt_disable();
+    capture_begin(dev);
+    arp_flush_device(dev);
+    // Its announcement to everybody, as a machine that took the address over
+    // sends: no news about a stranger is kept...
+    uint32_t len = arp_request(dev, ip, ETH_BROADCAST);
+    eth_input(dev, g_frame, len);
+    int strangers = arp_cache_count();
+
+    eth_input(dev, g_frame, arp_request(dev, dev->ip, 0));
+    arp_test_age(dev, ip, ARP_AGED);
+    arp_resolve(dev, ip, got);               // asks
+    // ...and about a known address it is believed, and counts as an answer.
+    len = arp_request(dev, ip, ETH_BROADCAST);
+    k_memcpy(g_frame + ETH_HDR_LEN + 8, moved, NET_MAC_LEN);
+    eth_input(dev, g_frame, len);
+    g_sent_count = 0;
+    int known = arp_resolve(dev, ip, got);
+    int asked_again = g_sent_count;
+    arp_flush_device(dev);
+    capture_end(dev);
+    scheduler_preempt_enable();
+
+    KTEST_ASSERT_EQ(strangers, 0);
+    KTEST_ASSERT_EQ(known, 1);
+    KTEST_ASSERT_EQ(k_memcmp(got, moved, NET_MAC_LEN), 0);
+    KTEST_ASSERT_EQ(asked_again, 0);
+}
+
 KTEST("net", "every frame reaches the driver under the preemption guard") {
     // The frame is a shared static: a sender switched out here would have
     // the next one's bytes in it (net_test.py's flood sees that happen).

@@ -10,10 +10,12 @@
 // different machines; a cache keyed on the address alone silently
 // sends one subnet's traffic at the other's gateway.
 //
-// NO RESOLVED ENTRY EXPIRES. Real stacks age entries out (Linux
-// revalidates after ~60s) because a machine's MAC can change under its
-// IP. Nothing here reaches the age of that mattering, and
-// arp_cache_flush() is the escape hatch -- a lever rather than a timer.
+// A RESOLVED ENTRY IS CHECKED ONCE IT IS OLD, AND ONLY WHEN IT IS USED:
+// the MAC behind an IP changes (a new router, a VM that moved). The old
+// answer stays in use while a unicast request asks that MAC whether it is
+// still there, so a check costs a sender nothing; ARP_PROBES unanswered
+// and the address is broadcast for again. RFC 4861's STALE and PROBE, as
+// Linux and Windows do for IPv4 too.
 //
 // AN UNRESOLVED ADDRESS IS ALSO AN ENTRY, and that is what rate-limits
 // the requests. Without it every caller retry emits a fresh broadcast:
@@ -30,6 +32,8 @@
 
 #define ARP_CACHE_MAX 16
 #define ARP_RETRY_NS  (1000ull * 1000ull * 1000ull)   // one request a second
+#define ARP_STALE_NS  (30ull * 1000ull * 1000ull * 1000ull)   // RFC 4861's REACHABLE_TIME
+#define ARP_PROBES    3                               // ...and MAX_UNICAST_SOLICIT
 
 // The packet, for Ethernet/IPv4 only -- the general form carries
 // variable-length addresses, and every field below assumes 6 and 4.
@@ -54,7 +58,9 @@ struct arp_entry {
     uint32_t ip;
     uint8_t mac[NET_MAC_LEN];
     uint8_t resolved;         // 0 = a request is outstanding, no MAC yet
+    uint8_t probes;           // unicast requests since it was last confirmed
     uint64_t asked_ns;        // when the last request went out
+    uint64_t confirmed_ns;    // when the peer last said so itself
 };
 
 // Read and changed under the preemption guard: a lookup switched out half
@@ -91,6 +97,17 @@ static void cache_insert(struct net_device *dev, uint32_t ip, const uint8_t *mac
     struct arp_entry *e = cache_slot(dev, ip);
     k_memcpy(e->mac, mac, NET_MAC_LEN);
     e->resolved = 1;
+    e->probes = 0;
+    e->confirmed_ns = clocksource_now_ns();
+    scheduler_preempt_enable();
+}
+
+// A peer announcing itself to somebody else (a gratuitous ARP): RFC 826
+// updates an address already known and adds none.
+static void cache_refresh(struct net_device *dev, uint32_t ip, const uint8_t *mac) {
+    scheduler_preempt_disable();
+    struct arp_entry *e = cache_find(dev, ip);
+    if (e && e->resolved) cache_insert(dev, ip, mac);
     scheduler_preempt_enable();
 }
 
@@ -124,6 +141,7 @@ void arp_input(struct net_device *dev, const uint8_t *pkt, uint32_t len) {
     // Learn from anything addressed to us, request or reply alike --
     // a host that asks for our address is one we are about to answer.
     if (sender && target == dev->ip) cache_insert(dev, sender, p.sender_mac);
+    else if (sender) cache_refresh(dev, sender, p.sender_mac);
 
     if (net_ntohs(p.op) == ARP_OP_REQUEST && dev->ip && target == dev->ip)
         send_packet(dev, ARP_OP_REPLY, sender, p.sender_mac, p.sender_mac);
@@ -132,18 +150,28 @@ void arp_input(struct net_device *dev, const uint8_t *pkt, uint32_t len) {
 }
 
 static int resolve_locked(struct net_device *dev, uint32_t ip, uint8_t out_mac[NET_MAC_LEN]) {
+    static const uint8_t unknown[NET_MAC_LEN] = { 0, 0, 0, 0, 0, 0 };
     struct arp_entry *e = cache_find(dev, ip);
-    if (e && e->resolved) {
-        k_memcpy(out_mac, e->mac, NET_MAC_LEN);
-        return 1;
-    }
-
     uint64_t now = clocksource_now_ns();
-    if (e && now - e->asked_ns < ARP_RETRY_NS) return 0;   // one is already in flight
+    int waiting = e && now - e->asked_ns < ARP_RETRY_NS;   // one is already in flight
+
+    if (e && e->resolved) {
+        int stale = now - e->confirmed_ns >= ARP_STALE_NS;
+        if (!stale || waiting || e->probes < ARP_PROBES) {
+            k_memcpy(out_mac, e->mac, NET_MAC_LEN);
+            if (stale && !waiting) {
+                e->probes++;
+                e->asked_ns = now;
+                send_packet(dev, ARP_OP_REQUEST, ip, unknown, e->mac);
+            }
+            return 1;
+        }
+        e->resolved = 0;   // nobody there: ask everybody, below
+    }
+    if (waiting) return 0;
 
     e = cache_slot(dev, ip);
     e->asked_ns = now;
-    static const uint8_t unknown[NET_MAC_LEN] = { 0, 0, 0, 0, 0, 0 };
     send_packet(dev, ARP_OP_REQUEST, ip, unknown, ETH_BROADCAST);
     return 0;
 }
@@ -174,6 +202,13 @@ int arp_cache_at(int index, struct arp_entry_view *out) {
         return 1;
     }
     return 0;
+}
+
+void arp_test_age(struct net_device *dev, uint32_t ip, uint64_t ns) {
+    struct arp_entry *e = cache_find(dev, ip);
+    if (!e) return;
+    e->confirmed_ns -= ns;
+    e->asked_ns -= ns;
 }
 
 void arp_cache_flush(void) {

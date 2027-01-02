@@ -43,6 +43,11 @@ with a DISCOVER; a lease or a link-local address REPLACES the card's
 address, netmask and gateway together, so a gateway from an earlier one
 cannot outlive it.
 
+**A restarted netd keeps the leases it had.** A card that holds the
+address in its own lease file is renewed at once and supervised from
+there. A card with any other address was given it by hand, and is left
+alone. `log -u netd` says which.
+
 **Cards come and go.** A card absent from a pass is forgotten (its
 lease stays on disk), so a fifth adapter is not refused because four
 others were once plugged in. One unplugged and put back quicker than a

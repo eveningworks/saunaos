@@ -1235,22 +1235,18 @@ write fails. Not measured on a machine without a controller -- none of
 the test machines lacks one.
 
 
-## A transmit the driver refuses is a DROPPED frame
+## A sender SPINS on a full transmit ring
 
-Measured 2026-09-09 on the RTL8156 bring-up: `net_device.transmit()`
-returns -ENOSPC when every transmit buffer is still on the wire, and
-the stack has no queue behind it, so the frame is simply gone --
-`ifconfig` counts it as `tx … dropped`. With four buffers a 2.5 Gb/s
-download refused a third of its own ACKs (654 of 2155 transmits for
-1 MB), the peer read that as loss and retransmitted 40% of the data,
-and a 16 MB fetch wedged. Sixteen buffers took the count to zero for
-that load, which is a bigger bucket, not a fix: a burst larger than the
-ring drops again, silently except for the counter. What a real stack
-does is queue -- Linux's `qdisc` in front of the driver, and the driver
-stopping the queue (`netif_stop_queue`) until a completion frees a
-slot. The shape for SaunaOS is a small per-device transmit queue in
-`net.c` drained on completion, so a refusal is a wait rather than a
-loss; `e1000` and `r8169` have the same seam.
+`net_tx()` waits up to 5 ms for a slot (e7ebc83ac), polling the driver
+with preemption off, because `eth_output()` builds the frame in one shared
+buffer. Nothing is lost: measured 2027-01-02 on the ASUS's r8153, sixteen
+buffers, seven 30 MB uploads (three alone, four at once) ran at 114 MB/s
+with no frame dropped, and 174,582 of their ~201,000 frames found the ring
+full -- 5 us a wait on average, 26 us at worst, 0.89 s of CPU in the
+~1.8 s they took. A slower link waits longer: a frame
+takes 120 us at 100 Mbit/s. Linux queues (the `qdisc`) and the driver
+stops the queue until a completion frees a slot; the shape here is a small
+per-device queue in `net.c` drained on completion.
 
 
 ## Protecting kernel memory from device DMA
@@ -1297,27 +1293,6 @@ above would have answered "is something scribbling on memory it does not
 own?" directly. Note the honest caveat: DMA overlap was suspected and
 then RULED OUT for that bug, so this is not its fix — it is the
 instrument whose absence made the question expensive to ask.
-
-
-## ARP entries that age out
-
-From the 2026-10-04 network review, still true on 2026-10-15: `arp.c`
-keeps every resolved entry ("NO RESOLVED ENTRY EXPIRES"), so a peer that
-changes its MAC under an IP -- a replaced router, a VM moved between
-hosts -- is unreachable until the cache is flushed by a reconfiguration.
-Linux ages an entry to STALE and revalidates on use (neighbour
-reachability); the smallest shape here is an age and one re-ARP before
-trusting an entry older than it. The remaining review items that were
-not fixed on 2026-10-15 are the four below and three entries in
-`docs/roadmap/bugs.md` (NET-05, NET-08, NET-09 in the review's numbering).
-
-
-## A network timer service
-
-`tcp.c`'s header says it: retransmission and orphan reclaim run from
-`tcp_tick()` inside `net_poll()`, which a blocked reader or the idle loop
-calls. A busy machine with nobody reading a connection delays both.
-Linux runs them from timers in softirq context. Not measured under load.
 
 
 ## A work budget for receive drains

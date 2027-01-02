@@ -13,8 +13,10 @@
 #define CMD_FAILS_TO_STDOUT   // `log -u`, not dmesg
 #include "base/cmd.h"
 #include "udhcp.h"
+#include "uresolv.h"
 #include "base/uconf.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <stdarg.h>
 #include <string.h>
 #include <unistd.h>
@@ -459,6 +461,16 @@ static void forget_lease(const char *dev) {
     if (udhcp_lease_path(dev, path, sizeof path)) uconf_set(path, "ip", "");
 }
 
+int udhcp_lease_held(const char *dev, uint32_t ip, uint32_t *seconds, char *server, unsigned cap) {
+    char path[UDHCP_LEASE_PATH_MAX], v[24];
+    uint32_t was = 0;
+    if (!ip || !udhcp_lease_path(dev, path, sizeof path)) return 0;
+    if (!uconf_get(path, "ip", v, sizeof v) || !uresolv_parse_ip(v, &was) || was != ip) return 0;
+    if (!uconf_get(path, "seconds", v, sizeof v)) return 0;
+    *seconds = (uint32_t)strtoul(v, 0, 10);
+    return *seconds && uconf_get(path, "server", server, cap);
+}
+
 static void save_lease(const char *dev, const uint8_t *mac,
                        const struct udhcp_lease *l) {
     if (!l->ip || !l->seconds) return;
@@ -509,31 +521,9 @@ static uint32_t remembered_ip(const char *dev, const uint8_t *mac) {
     if (strcmp(got, want)) return 0;
     if (!uconf_get(LEASE_FILE, "device", got, sizeof got)) return 0;
     if (strcmp(got, dev)) return 0;
-    if (!uconf_get(LEASE_FILE, "ip", got, sizeof got)) return 0;
-
-    uint32_t ip = 0, part = 0;
-    int n = 0, seen = 0;
-    for (const char *c = got; ; c++) {
-        // Bounded AS IT ACCUMULATES, not at the delimiter: uconf_get()
-        // truncates into a fixed buffer, so a corrupt file can present a
-        // digit run long enough to overflow -- and an overflow that -O2
-        // is entitled to assume cannot happen takes the range check with
-        // it.
-        if (*c >= '0' && *c <= '9') {
-            part = part * 10 + (uint32_t)(*c - '0');
-            if (part > 255) return 0;
-            seen = 1;
-        }
-        else if (*c == '.' || *c == '\0') {
-            if (!seen || n > 3) return 0;
-            ip = (ip << 8) | part;
-            part = 0; seen = 0; n++;
-            if (!*c) break;
-        } else return 0;
-    }
-    return n == 4 ? ip : 0;
+    uint32_t ip = 0;
+    return uconf_get(LEASE_FILE, "ip", got, sizeof got) && uresolv_parse_ip(got, &ip) ? ip : 0;
 }
-
 
 // The FILE is Unix's name and the FORMAT is this repo's `key=value` --
 // there is one config parser here and a second one for four bytes would
@@ -796,6 +786,30 @@ void udhcp_init(struct udhcp *u, const char *dev, const uint8_t *mac) {
     u->state = UDHCP_INIT;
     u->backoff_ms = RETRY_MIN_MS;
     u->due_ns = 0;                 // due immediately
+}
+
+// THE ADDRESS ON THE CARD IS WHAT DATES THE FILE, which outlives a restart
+// of the machine: a card starts every boot without one, so an address equal
+// to the file's was put there in this boot. Read under `d`'s name, the one
+// the lease was written under: netd may just have given the card another.
+int udhcp_resume(struct udhcp *u, const struct query_netdev *d, uint64_t now_ns) {
+    char path[UDHCP_LEASE_PATH_MAX], v[24];
+    struct udhcp_lease l = { .ip = (uint32_t)d->ip, .mask = (uint32_t)d->netmask,
+                             .router = (uint32_t)d->gateway };
+    if (!l.ip || remembered_ip(d->name, u->mac) != l.ip) return 0;
+    if (!udhcp_lease_held(d->name, l.ip, &l.seconds, v, sizeof v)) return 0;
+    uresolv_parse_ip(v, &l.server);
+    if (!udhcp_lease_path(d->name, path, sizeof path)) return 0;
+    if (!uconf_get(path, "acked", v, sizeof v)) return 0;
+    uint64_t acked_ns = strtoull(v, 0, 10) * 1000000ull;
+    if (acked_ns > now_ns) return 0;   // written in an earlier boot
+    l.t2 = l.seconds - l.seconds / 8;   // T1 is 0: renewed on the first step
+
+    u->lease = l;
+    u->acked_ns = acked_ns;
+    u->state = UDHCP_BOUND;
+    u->due_ns = now_ns;
+    return 1;
 }
 
 uint64_t udhcp_due(const struct udhcp *u) { return u->due_ns; }

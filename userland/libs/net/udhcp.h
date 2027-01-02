@@ -65,6 +65,12 @@ void udhcp_log_to_kernel(int yes);
 // had rather than a DISCOVER for whatever is free.
 void udhcp_init(struct udhcp *u, const char *dev, const uint8_t *mac);
 
+// Take back the lease behind the address `d` already holds: one an earlier
+// netd, or `dhcp` by hand, left on the card. Due at once, so the server
+// confirms it. 0 when the card's address is not its remembered lease's,
+// which makes it one set by hand. After udhcp_init().
+int udhcp_resume(struct udhcp *u, const struct query_netdev *d, uint64_t now_ns);
+
 // Do whatever this interface is due for and return when to come back.
 // Calling it early is harmless -- it returns the same deadline again.
 uint64_t udhcp_step(struct udhcp *u, uint64_t now_ns);
@@ -111,6 +117,11 @@ void udhcp_release(struct udhcp *u);
 // runs as its own account. 1 when the path fit `cap`, 0 when it did not.
 #define UDHCP_LEASE_PATH_MAX 64
 int udhcp_lease_path(const char *dev, char *out, unsigned cap);
+
+// The lease `dev`'s address `ip` came from: how long it is and who granted
+// it (`server`, 20 bytes of text). 0 when that address is not a lease --
+// set by hand, link-local, or none.
+int udhcp_lease_held(const char *dev, uint32_t ip, uint32_t *seconds, char *server, unsigned cap);
 
 #ifdef __cplusplus
 }

@@ -116,6 +116,8 @@ THE PHASES, and what a broken build would still pass
      with its own letter; every one must be on the wire once and whole. A
      kernel that lets one sender be switched out half way through a shared
      packet buffer puts another's bytes in it, or sends one packet twice.
+ 19. AN OLD ARP ENTRY. Half a minute of pings and more: the capture must show the
+     gateway asked directly once the entry is old, and no ping waiting.
 
     python3 tools/tests/sweep/net_test.py
     echo $?
@@ -150,7 +152,7 @@ from qmp_test import guarded_boot_args  # noqa: E402
 # The TFS3 volume is found by LOOKING, never by assuming partition 1 --
 # a bootable image puts GRUB's core.img in front of it.
 from mkpart_test import volume_of  # noqa: E402
-from harness import Results, copy_disk  # noqa: E402
+from harness import Results, copy_disk, poll  # noqa: E402
 
 PROMPT = "dbg> "
 BOOT_TIMEOUT_S = 60.0
@@ -361,6 +363,7 @@ def decode(frames):
             op = struct.unpack(">H", f[20:22])[0]
             arps.append({
                 "op": op,
+                "dst": f[0:6],
                 "sender_mac": f[22:28],
                 "sender_ip": struct.unpack(">I", f[28:32])[0],
                 "target_ip": struct.unpack(">I", f[38:42])[0],
@@ -838,6 +841,33 @@ def phase_arp_rate(r, disk, tmp):
         sh.close()
 
 
+def phase_arp_age(r, disk, tmp):
+    """An entry half a minute old is checked while it stays in use.
+
+    The guest pings five times a second for 36 s, past arp.c's ARP_STALE_NS. On
+    the wire: the gateway is asked for by broadcast once, then asked
+    DIRECTLY, and it answers; no ping waits for it."""
+    pcap = os.path.abspath(os.path.join(tmp, "net_age.pcap"))
+    sh, pidfile = launch(disk, tmp, "age", "e1000", pcap)
+    try:
+        wait_for_addr(sh, GUEST_IP)
+        out = sh.run(f"ping -c 180 {GATEWAY}", timeout=90.0)
+        r.check("[arp age] no ping is lost over the check", "0% packet loss" in out,
+                out.strip()[-300:])
+    finally:
+        kill(pidfile)
+        sh.close()
+        time.sleep(1.0)   # sleep-ok: QEMU flushes the dump as it exits
+    arps, echoes, _, _ = decode(read_pcap(pcap))
+    asks = [a for a in arps if a["op"] == 1 and a["sender_ip"] == ipv4(GUEST_IP)
+            and a["target_ip"] == ipv4(GATEWAY)]
+    direct = [a for a in asks if a["dst"] != b"\xff" * 6]
+    r.check("[arp age] the gateway is asked directly, once or twice in 36 s",
+            1 <= len(direct) <= 2, f"{len(direct)} direct of {len(asks)}, {len(echoes)} echoes")
+    r.check("[arp age] and by broadcast only to find it", len(asks) - len(direct) <= 1,
+            f"{len(asks) - len(direct)} broadcasts")
+
+
 UDP_ECHO_PORT = 19999
 
 
@@ -1075,6 +1105,28 @@ def phase_dhcp(r, disk, tmp):
                 lease.strip()[-400:])
         r.check("[dhcp] with the server that granted it, for a unicast renewal",
                 "server=192.168.76.2" in lease, lease.strip()[-400:])
+
+        # A RESTARTED netd HAS FORGOTTEN WHOSE THE ADDRESS IS. `acked` is the
+        # evidence: only an ACK from the server writes a new one.
+        def acked():
+            m = re.search(r"acked=(\d+)", sh.run(f"cat /var/lib/netd/dhcp-{dev}.lease"))
+            return int(m.group(1)) if m else 0
+        before = acked()
+        sh.run("killall netd")
+        poll(lambda: acked() > before, 30.0, step=0.5)
+        r.check("[dhcp] a restarted netd renews the lease its card holds",
+                before and acked() > before, f"acked {before} -> {acked()}")
+
+        # ...and an address set by hand is still nobody's lease.
+        sh.run("service stop netd")
+        sh.run(f"netctl address {dev} 192.168.76.99")
+        held = acked()
+        sh.run("service start netd")
+        by_hand = f"{dev}: its address was set by hand"
+        poll(lambda: by_hand in sh.run("log -u netd"), 30.0, step=0.5)
+        cfg = sh.run("netctl")
+        r.check("[dhcp] and leaves an address set by hand alone",
+                by_hand in sh.run("log -u netd") and "192.168.76.99" in cfg and acked() == held, cfg.strip()[-400:])
     finally:
         kill(pidfile)
         sh.close()
@@ -2088,6 +2140,7 @@ PHASES = [
     ("dhcp -k, with two cards and no server", phase_dhcp_keep),
     ("two cards on ONE subnet, each answering for itself", phase_same_subnet),
     ("many senders at once, on four cores", phase_flood),
+    ("an old ARP entry, checked while it is used", phase_arp_age),
 ]
 
 
