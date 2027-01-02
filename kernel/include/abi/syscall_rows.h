@@ -199,6 +199,7 @@ SYSCALL_ROW(SYS_RECVFROM, "recvfrom", sys_recvfrom, A_FD, A_HEX, A_END, R_DEC, P
 SYSCALL_ROW(SYS_NET_CONFIG, "net_config", sys_net_config, A_HEX, A_END, A_END, R_DEC, PROMISE_ADMIN)
 SYSCALL_ROW(SYS_NET_RENAME, "net_rename", sys_net_rename, A_HEX, A_END, A_END, R_DEC, PROMISE_ADMIN)
 SYSCALL_ROW(SYS_NET_ARP_PROBE, "net_arp_probe", sys_net_arp_probe, A_HEX, A_END, A_END, R_DEC, PROMISE_ADMIN)
+SYSCALL_ROW(SYS_NET_ARP_DEL, "net_arp_del", sys_net_arp_del, A_HEX, A_END, A_END, R_DEC, PROMISE_ADMIN)
 SYSCALL_ROW(SYS_NET_RESOLVED, "net_resolved", sys_net_resolved, A_HEX, A_END, A_END, R_DEC, PROMISE_INET)
 SYSCALL_ROW(SYS_BIND, "bind", sys_bind, A_FD, A_HEX, A_END, R_DEC, PROMISE_INET)
 SYSCALL_ROW(SYS_CONNECT, "connect", sys_connect, A_FD, A_HEX, A_END, R_DEC, PROMISE_INET)

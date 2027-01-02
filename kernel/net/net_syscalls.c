@@ -66,13 +66,108 @@ static int stream_read(struct syscall_ctx *c, int sock, uint64_t ubuf,
     return 0;
 }
 
+// Park a datagram receive, or end it: 1 when parked, else 0 with the
+// result written. `timeout_ms` 0 waits for ever.
+//
+// THE DEADLINE IS THE SOCKET'S, NOT THIS FRAME'S. A blocking syscall here
+// is RE-RUN rather than resumed (SYS_RETRY, and a signal rewinds it), so a
+// deadline computed from `timeout_ms` on every entry would restart the
+// clock on every wake and a repeatedly-woken receive would never time out.
+static int dgram_wait(struct syscall_ctx *c, int sock, uint32_t timeout_ms, int nonblock) {
+    uint64_t deadline = net_sock_deadline(sock);
+    uint64_t now = clocksource_now_ns();
+    if (!nonblock && !deadline && timeout_ms) {
+        deadline = now + (uint64_t)timeout_ms * 1000000ull;
+        net_sock_set_deadline(sock, deadline);
+    }
+    if (!nonblock && !(deadline && now >= deadline) &&
+        scheduler_block_current_until(c->regs, net_wait_chan(), SCHED_WAIT_NET, deadline))
+        return 1;   // parked: do NOT write a return value
+
+    // Asked not to wait, waited as asked, or no scheduler slot -- the
+    // legacy loader, which cannot block.
+    net_sock_set_deadline(sock, 0);
+    c->regs[14] = (uint64_t)(int64_t)-EAGAIN;
+    return 0;
+}
+
+// ONE DATAGRAM, for SYS_RECVFROM and a connected socket's SYS_READ: `m`'s
+// buffer and timeout, and, unless `umsg` is 0, its sender written back
+// there. Returns as dgram_wait() does.
+static int dgram_recv(struct syscall_ctx *c, int sock, struct net_msg *m, uint64_t umsg,
+                      int nonblock) {
+    if (m->len > SYS_NET_MSG_MAX) m->len = SYS_NET_MSG_MAX;
+
+    // Run the stack before looking: a reply that arrived while this
+    // process was not scheduled is sitting in the receive queue, and a
+    // process woken by net_rx() is here precisely to do this -- the
+    // interrupt only queued a frame and woke everybody, so the parsing
+    // happens HERE, in a process context, and not in the driver's ISR.
+    net_poll();
+
+    uint8_t *payload = kmalloc(m->len ? m->len : 1);
+    if (!payload) { c->regs[14] = (uint64_t)(int64_t)-ENOMEM; return 0; }
+    uint32_t src = 0, local = 0;
+    uint16_t port = 0;
+    int rc = net_sock_recvfrom(sock, payload, m->len, &src, &port, &local);
+
+    // NOTHING QUEUED is -EAGAIN, never 0: 0 is an empty datagram, which
+    // has a sender and must reach the caller (POSIX's recvfrom()).
+    if (rc == -EAGAIN) {
+        kfree(payload);
+        return dgram_wait(c, sock, m->timeout_ms, nonblock);
+    }
+
+    if (rc > 0 && !vmm_copy_to_user(c->pml4, m->buf, payload, (uint64_t)rc)) rc = -EFAULT;
+    kfree(payload);
+    m->addr = src;        // for a network error, who reported it --
+    m->port = port;       // -- and what (net_abi.h)
+    m->local = local;
+    m->len = rc > 0 ? (uint32_t)rc : 0;
+    if (umsg && !vmm_copy_to_user(c->pml4, umsg, m, sizeof *m)) rc = -EFAULT;
+    net_sock_set_deadline(sock, 0);   // this wait is over, however it ended
+    c->regs[14] = (uint64_t)(int64_t)rc;
+    return 0;
+}
+
+// One datagram out, its payload still in user memory at `m->buf`. The
+// result: bytes, or -errno.
+//
+// Bounced through the kernel's own buffer: the stack builds a frame
+// around this and hands the result to a driver, so a user page that
+// could be unmapped mid-transmit must not be the thing being sent.
+// From the heap and at the EXACT size -- fd_bounce_alloc() shrinks on
+// a fragmented heap, which is right for a byte stream and wrong for
+// a datagram, where a short buffer is a different message.
+static int dgram_send(struct syscall_ctx *c, int sock, const struct net_msg *m) {
+    if (m->len > SYS_NET_MSG_MAX) return -EINVAL;
+    uint8_t *payload = m->len ? kmalloc(m->len) : (uint8_t *)"";
+    if (!payload) return -ENOMEM;
+    int rc = -EFAULT;
+    if (!m->len || vmm_copy_from_user(c->pml4, payload, m->buf, m->len)) {
+        net_poll();   // answer anything outstanding first, so ARP resolves
+        rc = net_sock_sendto(sock, m->local, m->addr, m->port, payload, m->len);
+    }
+    if (m->len) kfree(payload);
+    return rc;
+}
+
 static int socket_fd_read(struct syscall_ctx *c, struct open_file *f,
                           uint64_t buf_ptr, uint64_t len) {
     // A CONNECTED STREAM IS A STREAM. POSIX guarantees read() and write()
     // work on one, and honouring that is what lets code written against
     // descriptors -- a pager, a copy loop, anything taking an fd -- use a
-    // socket without knowing it has one. A DATAGRAM socket still refuses:
-    // a read that cannot say who sent it is not a datagram interface.
+    // socket without knowing it has one. A CONNECTED DATAGRAM socket reads
+    // one datagram a call; any other still refuses: a read that cannot say
+    // who sent it is not a datagram interface.
+    if (net_sock_has_peer(f->socket.idx)) {
+        scheduler_wait_arm(net_wait_chan());   // stream_read() says why
+        struct net_msg m;
+        k_memset(&m, 0, sizeof m);
+        m.buf = buf_ptr;
+        m.len = len > SYS_NET_MSG_MAX ? SYS_NET_MSG_MAX : (uint32_t)len;
+        return dgram_recv(c, f->socket.idx, &m, 0, f->nonblock);
+    }
     if (!net_sock_is_stream(f->socket.idx)) {
         klog_write(KLOG_ERR "syscall: read() rejected -- a datagram socket needs recvfrom()\n");
         c->regs[14] = (uint64_t)(int64_t)-EBADF;
@@ -88,6 +183,24 @@ static int socket_fd_write(struct syscall_ctx *c, struct open_file *f,
     // convention, and libsys loops. Only a FULL buffer parks, as POSIX's
     // blocking write does: an ACK arriving is a frame, and net_rx()
     // wakes the channel; the re-run write then finds room.
+    if (net_sock_has_peer(f->socket.idx)) {   // one datagram, whole or refused
+        struct net_msg m;
+        k_memset(&m, 0, sizeof m);
+        m.buf = buf_ptr;
+        m.len = len > SYS_NET_MSG_MAX ? SYS_NET_MSG_MAX + 1 : (uint32_t)len;
+        scheduler_wait_arm(net_wait_chan());
+        int rc = dgram_send(c, f->socket.idx, &m);
+        // -EAGAIN IS ARP ASKING, and a blocking write waits for it, unlike
+        // SYS_SENDTO, whose callers pace their own. The answer is a frame
+        // and wakes this; without one the re-run is what asks again, and
+        // the third silence is -EHOSTUNREACH.
+        if (rc == -EAGAIN && !f->nonblock &&
+            scheduler_block_current_until(c->regs, net_wait_chan(), SCHED_WAIT_NET,
+                                          clocksource_now_ns() + 1000000000ull))
+            return 1;
+        c->regs[14] = (uint64_t)(int64_t)rc;
+        return 0;
+    }
     if (!net_sock_is_stream(f->socket.idx)) {
         klog_write(KLOG_ERR "syscall: write() rejected -- a datagram socket needs sendto()\n");
         c->regs[14] = (uint64_t)(int64_t)-EBADF;
@@ -194,26 +307,7 @@ int sys_sendto(struct syscall_ctx *c) {
         c->regs[14] = (uint64_t)(int64_t)-EFAULT;
         return 0;
     }
-    if (m.len > SYS_NET_MSG_MAX) { c->regs[14] = (uint64_t)(int64_t)-EINVAL; return 0; }
-
-    // Bounce through the kernel's own buffer: the stack builds a frame
-    // around this and hands the result to a driver, so a user page that
-    // could be unmapped mid-transmit must not be the thing being sent.
-    // From the heap and at the EXACT size -- fd_bounce_alloc() shrinks on
-    // a fragmented heap, which is right for a byte stream and wrong for
-    // a datagram, where a short buffer is a different message.
-    uint8_t *payload = m.len ? kmalloc(m.len) : (uint8_t *)"";
-    if (!payload) { c->regs[14] = (uint64_t)(int64_t)-ENOMEM; return 0; }
-    if (m.len && !vmm_copy_from_user(c->pml4, payload, m.buf, m.len)) {
-        kfree(payload);
-        c->regs[14] = (uint64_t)(int64_t)-EFAULT;
-        return 0;
-    }
-
-    net_poll();   // answer anything outstanding first, so ARP resolves
-    int rc = net_sock_sendto(sock, m.local, m.addr, m.port, payload, m.len);
-    if (m.len) kfree(payload);
-    c->regs[14] = (uint64_t)(int64_t)rc;
+    c->regs[14] = (uint64_t)(int64_t)dgram_send(c, sock, &m);
     return 0;
 }
 
@@ -227,86 +321,11 @@ int sys_recvfrom(struct syscall_ctx *c) {
         c->regs[14] = (uint64_t)(int64_t)-EFAULT;
         return 0;
     }
-    if (m.len > SYS_NET_MSG_MAX) m.len = SYS_NET_MSG_MAX;
-
-    if (net_sock_is_stream(sock)) {
-        struct open_file *sf = fd_get(c->pml4, (int)c->a0);
-        return stream_read(c, sock, m.buf, m.len, m.timeout_ms, sf && sf->nonblock);
-    }
-
-    // Run the stack before looking: a reply that arrived while this
-    // process was not scheduled is sitting in the receive queue, and a
-    // process woken by net_rx() is here precisely to do this -- the
-    // interrupt only queued a frame and woke everybody, so the parsing
-    // happens HERE, in a process context, and not in the driver's ISR.
-    net_poll();
-
-    uint8_t *payload = kmalloc(m.len ? m.len : 1);
-    if (!payload) { c->regs[14] = (uint64_t)(int64_t)-ENOMEM; return 0; }
-    uint32_t src = 0;
-    uint16_t port = 0;
-    uint32_t local = 0;
-    int rc = net_sock_recvfrom(sock, payload, m.len, &src, &port, &local);
-
-    // NOTHING QUEUED is -EAGAIN, never 0: 0 is an empty datagram, which
-    // has a sender and must reach the caller (POSIX's recvfrom()).
-    if (rc == -EAGAIN) {
-        struct open_file *f = fd_get(c->pml4, (int)c->a0);
-        if (f && f->nonblock) {
-            kfree(payload);
-            net_sock_set_deadline(sock, 0);
-            c->regs[14] = (uint64_t)(int64_t)-EAGAIN;
-            return 0;
-        }
-
-        // THE DEADLINE IS THE SOCKET'S, NOT THIS FRAME'S. A blocking
-        // syscall here is RE-RUN rather than resumed (SYS_RETRY, and a
-        // signal rewinds it), so a deadline computed from `timeout_ms`
-        // on every entry would restart the clock on every wake and a
-        // repeatedly-woken receive would never time out.
-        uint64_t deadline = net_sock_deadline(sock);
-        uint64_t now = clocksource_now_ns();
-        if (!deadline && m.timeout_ms) {
-            deadline = now + (uint64_t)m.timeout_ms * 1000000ull;
-            net_sock_set_deadline(sock, deadline);
-        }
-
-        if (deadline && now >= deadline) {
-            kfree(payload);
-            net_sock_set_deadline(sock, 0);
-            c->regs[14] = (uint64_t)(int64_t)-EAGAIN;   // waited as asked, and nothing came
-            return 0;
-        }
-
-        kfree(payload);
-        if (scheduler_block_current_until(c->regs, net_wait_chan(),
-                                          SCHED_WAIT_NET, deadline))
-            return 1;   // parked: do NOT write a return value
-
-        // No scheduler slot -- the legacy loader. It cannot block, so
-        // it gets the old non-blocking answer rather than a hang.
-        net_sock_set_deadline(sock, 0);
-        c->regs[14] = (uint64_t)(int64_t)-EAGAIN;
-        return 0;
-    }
-
-    if (rc >= 0) {
-        m.addr = src;
-        m.port = port;
-        m.local = local;
-        m.len = (uint32_t)rc;
-        if ((rc > 0 && !vmm_copy_to_user(c->pml4, m.buf, payload, (uint64_t)rc)) ||
-            !vmm_copy_to_user(c->pml4, c->a1, &m, sizeof m)) {
-            kfree(payload);
-            net_sock_set_deadline(sock, 0);
-            c->regs[14] = (uint64_t)(int64_t)-EFAULT;
-            return 0;
-        }
-    }
-    kfree(payload);
-    net_sock_set_deadline(sock, 0);   // this wait is over, however it ended
-    c->regs[14] = (uint64_t)(int64_t)rc;
-    return 0;
+    struct open_file *f = fd_get(c->pml4, (int)c->a0);
+    int nonblock = f && f->nonblock;
+    if (net_sock_is_stream(sock))
+        return stream_read(c, sock, m.buf, m.len, m.timeout_ms, nonblock);
+    return dgram_recv(c, sock, &m, c->a1, nonblock);
 }
 
 int sys_bind(struct syscall_ctx *c) {
@@ -331,6 +350,11 @@ int sys_connect(struct syscall_ctx *c) {
     struct net_msg m;
     if (!vmm_copy_from_user(c->pml4, &m, c->a1, sizeof m)) {
         c->regs[14] = (uint64_t)(int64_t)-EFAULT;
+        return 0;
+    }
+
+    if (!net_sock_is_stream(sock)) {   // names the peer, and sends nothing
+        c->regs[14] = (uint64_t)(int64_t)net_sock_connect(sock, m.addr, m.port);
         return 0;
     }
 
@@ -361,7 +385,7 @@ int sys_connect(struct syscall_ctx *c) {
     }
     if (now >= deadline) {
         net_sock_set_deadline(sock, 0);
-        c->regs[14] = (uint64_t)(int64_t)-ECONNRESET;   // nobody answered
+        c->regs[14] = (uint64_t)(int64_t)-ETIMEDOUT;
         return 0;
     }
     if (scheduler_block_current_until(c->regs, net_wait_chan(),
@@ -577,6 +601,19 @@ int sys_net_arp_probe(struct syscall_ctx *c) {
     net_poll();
 
     uint8_t mac[NET_MAC_LEN];
-    c->regs[14] = (uint64_t)(int64_t)(arp_resolve(d, req.ip, mac) ? 1 : 0);
+    c->regs[14] = (uint64_t)(int64_t)(arp_resolve(d, req.ip, mac) > 0);
+    return 0;
+}
+
+// `arp -d`: forget who answers for an address. The next packet to it asks.
+int sys_net_arp_del(struct syscall_ctx *c) {
+    struct net_arp_probe req;
+    if (!vmm_copy_from_user(c->pml4, &req, c->a0, sizeof req)) {
+        c->regs[14] = (uint64_t)(int64_t)-EFAULT;
+        return 0;
+    }
+    req.name[sizeof req.name - 1] = 0;
+    struct net_device *d = net_device_by_name(req.name);
+    c->regs[14] = (uint64_t)(int64_t)(!d ? -ENODEV : arp_forget(d, req.ip) ? 0 : -ENOENT);
     return 0;
 }

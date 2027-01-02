@@ -191,7 +191,7 @@ KTEST("tcp", "keepalive probes a silent peer, forgets it when heard, and gives u
     KTEST_ASSERT_EQ(last.ka_probes, 2);
     KTEST_ASSERT_EQ(state_last, TCP_STATE_ESTABLISHED);   // asked twice, not over yet
     KTEST_ASSERT_EQ(err_last, -EAGAIN);
-    KTEST_ASSERT_EQ(err_gone, -ECONNRESET);               // a blocked read ends
+    KTEST_ASSERT_EQ(err_gone, -ETIMEDOUT);                // a blocked read ends
 }
 
 // --- two cards on one subnet ---------------------------------------------

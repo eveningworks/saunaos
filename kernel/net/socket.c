@@ -60,6 +60,14 @@ struct socket {
     struct tcp_keepalive ka; // a stream's; kept here so it may be set before connect()
     uint32_t local_addr;    // what bind() was given; 0 means any
     uint16_t local_port;    // 0 means unbound
+    uint32_t peer_ip;       // UDP: what connect() named, 0 when it has not; ICMP: last asked
+    uint16_t peer_port;
+    // A network error not told yet: an errno, who reported it, and its
+    // ICMP type << 8 | code. ONE, not Linux's queue: the last is what a
+    // program acts on.
+    int      err;
+    uint32_t err_by;
+    uint16_t err_what;
     // The destination this socket last made a connection-log record
     // for. ONE SLOT, not a set: it turns a datagram stream into one
     // record per destination, which is what makes a UDP flow look like
@@ -140,6 +148,18 @@ static int queue_pop(struct socket *s, void *buf, uint32_t cap,
     return (int)n;
 }
 
+// The pending network error, told once: an errno, or 0. Guarded as the
+// queue is, and for the same reason.
+static int take_error(struct socket *s, uint32_t *out_by, uint16_t *out_what) {
+    scheduler_preempt_disable();
+    int err = s->err;
+    if (err && out_by) *out_by = s->err_by;
+    if (err && out_what) *out_what = s->err_what;
+    s->err = 0;
+    scheduler_preempt_enable();
+    return err;
+}
+
 static void queue_drain(struct socket *s) {
     while (s->head) queue_pop(s, 0, 0, 0, 0, 0);
 }
@@ -215,9 +235,29 @@ int net_sock_is_stream(int sock) {
     return s && s->proto == IP_PROTO_TCP;
 }
 
+static int connect_udp(struct socket *s, int sock, uint32_t ip, uint16_t port) {
+    if (!ip != !port) return -EINVAL;
+    if (ip && !s->local_port) {
+        s->local_port = ephemeral_port(s->proto, sock);
+        if (!s->local_port) return -ENOSPC;
+    }
+    scheduler_preempt_disable();   // net_poll() matches on both
+    s->peer_ip = ip;
+    s->peer_port = port;
+    s->err = 0;                    // it was about the last peer
+    scheduler_preempt_enable();
+    return 0;
+}
+
+int net_sock_has_peer(int sock) {
+    struct socket *s = sock_at(sock);
+    return s && s->proto == IP_PROTO_UDP && s->peer_ip;
+}
+
 int net_sock_connect(int sock, uint32_t ip, uint16_t port) {
     struct socket *s = sock_at(sock);
     if (!s) return -EBADF;
+    if (s->proto == IP_PROTO_UDP) return connect_udp(s, sock, ip, port);
     if (s->proto != IP_PROTO_TCP) return -EINVAL;
     if (s->tcp >= 0) return -EBUSY;
     if (!ip || !port) return -EINVAL;
@@ -417,6 +457,8 @@ static int send_icmp(struct socket *s, uint32_t src_ip, uint32_t dst_ip, const v
     if (len) k_memcpy(out + sizeof *h, buf, len);
     h->checksum = net_htons(net_checksum(out, total));
 
+    take_error(s, 0, 0);   // about an earlier echo; the next receive is this one's
+    s->peer_ip = dst_ip;   // before it leaves: a report may be back before this is
     int rc = ipv4_output(0, src_ip, dst_ip, IP_PROTO_ICMP, out, total);
     kfree(out);
     if (rc < 0) return rc;
@@ -430,6 +472,11 @@ int net_sock_sendto(int sock, uint32_t src_ip, uint32_t dst_ip, uint16_t dst_por
     struct socket *s = sock_at(sock);
     if (!s) return -EBADF;
     if (len > SOCK_MSG_MAX) return -EINVAL;
+    if (!dst_ip && s->proto == IP_PROTO_UDP) {
+        if (!s->peer_ip) return -EDESTADDRREQ;
+        dst_ip = s->peer_ip;
+        dst_port = s->peer_port;
+    }
     if (!dst_ip) return -EINVAL;
     // bind()'s rule, or a program could send as somebody else.
     if (src_ip && !net_addr_is_local(src_ip)) return -EADDRNOTAVAIL;
@@ -437,6 +484,8 @@ int net_sock_sendto(int sock, uint32_t src_ip, uint32_t dst_ip, uint16_t dst_por
     if (s->proto == IP_PROTO_ICMP) return send_icmp(s, src_ip, dst_ip, buf, len);
 
     if (!dst_port) return -EINVAL;
+    int err = take_error(s, 0, 0);   // about an earlier one; this one is not sent
+    if (err) return -err;
     // An unbound sender gets a port here rather than at open time, so a
     // client never has to call bind at all -- which is what keeps the
     // DHCP and DNS clients short. A server binds explicitly because it
@@ -461,7 +510,38 @@ int net_sock_recvfrom(int sock, void *buf, uint32_t cap,
                       uint32_t *out_src, uint16_t *out_port, uint32_t *out_local) {
     struct socket *s = sock_at(sock);
     if (!s) return -EBADF;
+    int err = take_error(s, out_src, out_port);   // before the data, as Linux does
+    if (err) return -err;
     return queue_pop(s, buf, cap, out_src, out_port, out_local);   // never blocks
+}
+
+// Whose packet was it? A UDP socket hears of it only when CONNECTED: one
+// that serves many peers would have its next receive fail over a client
+// that left (Linux's rule, and BSD's; Windows tells it, and its servers
+// have to ignore that). A ping socket's peer is whoever it asked last.
+static int sent_by(const struct socket *s, const struct net_unreach *u) {
+    if (s->proto != u->proto) return 0;
+    if (s->proto == IP_PROTO_ICMP)
+        return s->id == u->local_port && s->peer_ip == u->remote_ip &&
+               // `seq` moves once the send returns, which may be after this.
+               (uint16_t)(u->remote_port - s->seq) <= 1;
+    return s->proto == IP_PROTO_UDP && s->peer_ip == u->remote_ip &&
+           s->peer_port == u->remote_port && s->local_port == u->local_port &&
+           (!s->local_addr || s->local_addr == u->local_ip);
+}
+
+void net_sock_unreachable(const struct net_unreach *u) {
+    if (!u->remote_ip) return;   // what an unconnected socket's peer is
+    scheduler_preempt_disable();
+    for (int i = 0; i < kslots_cap(&g_socks); i++) {
+        struct socket *s = sock_at(i);
+        if (!s || !sent_by(s, u)) continue;
+        s->err = u->err;
+        s->err_by = u->by;
+        s->err_what = u->what;
+        break;
+    }
+    scheduler_preempt_enable();
 }
 
 uint64_t net_wait_deadline(uint64_t caller_deadline) {
@@ -506,6 +586,8 @@ int net_sock_deliver_udp(struct net_device *dev, uint32_t src_ip, uint16_t src_p
         // Bound to one address, it hears that address alone -- not the
         // segment's broadcasts either, as on Linux.
         if (s->local_addr && s->local_addr != dst_ip) continue;
+        // Connected, it hears its peer alone.
+        if (s->peer_ip && (s->peer_ip != src_ip || s->peer_port != src_port)) continue;
         // A socket bound to one card does not hear another's traffic --
         // which is the point of binding to a device, and what keeps two
         // DHCP clients on two cards from answering each other's offers.

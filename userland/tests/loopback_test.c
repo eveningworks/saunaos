@@ -102,8 +102,8 @@ static void transfer(uint32_t ip, uint16_t port, uint32_t total, unsigned pause_
 static void refused(uint32_t ip, const char *what) {
     int fd = tcp_socket();
     int rc = sys_connect(fd, ip, 9, WAIT_MS);
-    // A connect nobody answers ends in ECONNRESET when its time is up, so
-    // this errno can only be the reset.
+    // A connect nobody answers ends in ETIMEDOUT, so this errno can only be
+    // the reset.
     utest_checkf(rc < 0 && sys_errno() == ECONNREFUSED, "%s (errno %d)", what, sys_errno());
     sys_close(fd);
 }

@@ -963,6 +963,24 @@ struct query_connlog {
     char     host[QUERY_CONNLOG_HOST_MAX];
 };
 
+// WHO ANSWERS FOR WHICH ADDRESS on the local networks: the ARP cache, one
+// record per entry, the unanswered ones too. LIST. `arp` prints it.
+#define QUERY_ARP 76
+
+#define QUERY_ARP_ASKING 0 // asked, no answer yet
+#define QUERY_ARP_KNOWN  1 // `mac` is it
+#define QUERY_ARP_FAILED 2 // asked three times and nobody answered
+
+struct query_arp {
+    uint64_t ip;         // host byte order
+    uint64_t state;      // QUERY_ARP_*
+    uint64_t checking;   // KNOWN, old, and being asked about right now
+    uint64_t age_ms;     // since it was confirmed; not KNOWN: since it was last asked for
+    uint8_t  mac[6];     // zero unless KNOWN
+    uint8_t  pad[2];
+    char     dev[16];    // the card's name (NET_ABI_NAME_MAX)
+};
+
 struct query_clock {
     uint64_t utc;         // seconds since 1970-01-01 00:00:00 UTC
     uint64_t utc_ns;      // the same instant, to the clocksource's resolution

@@ -175,8 +175,9 @@ struct tcp_conn {
     uint8_t orphan;        // the application let go; the block is the stack's now
     uint64_t linger_at_ns; // when to reclaim an orphan regardless
     uint8_t linger_long;   // one of the TCP_LINGER_DATA_MAX
-    uint8_t reset;         // the peer aborted, or the stack gave up
-    uint8_t refused;       // the RST answered our SYN: nothing is there
+    uint8_t syn_out;       // our SYN has left; until then ARP is still asking
+    int err;               // why it ended, an errno; 0 while it has not
+    int soft_err;          // what ICMP said of it since the peer was last heard
 };
 
 // GROWN ON DEMAND (kslots.h). A released block's memory stays valid --
@@ -426,7 +427,9 @@ static int send_segment(struct tcp_conn *c, uint8_t flags, uint32_t seq,
     h->checksum = net_htons(sum ? sum : 0xFFFF);
 
     if (flags & TH_RST) g_out_rsts++;
-    return ipv4_output(0, c->local_ip, c->remote_ip, IP_PROTO_TCP, g_seg, total);
+    int rc = ipv4_output(0, c->local_ip, c->remote_ip, IP_PROTO_TCP, g_seg, total);
+    if (rc == -EHOSTUNREACH) c->soft_err = EHOSTUNREACH;
+    return rc;
 }
 
 // Arm the retransmit timer if anything is outstanding, disarm it if
@@ -460,6 +463,27 @@ static void arm_persist(struct tcp_conn *c) {
     c->persist_at_ns = clocksource_now_ns() + (uint64_t)c->persist_ms * 1000000ull;
 }
 
+// Over, and why. No timer survives it: a closed connection has nothing to
+// say to its peer.
+static void conn_fail(struct tcp_conn *c, int err) {
+    c->err = err;
+    c->state = TCP_STATE_CLOSED;
+    c->rto_at_ns = c->persist_at_ns = c->ka_at_ns = 0;
+}
+
+// What a peer that stopped answering is reported as: what the network said
+// about it, if anything (RFC 5461), or only that it did not answer.
+static int silence(const struct tcp_conn *c) { return c->soft_err ? c->soft_err : ETIMEDOUT; }
+
+// Our SYN. Nobody answering for the address ends the attempt; -EAGAIN is
+// ARP still asking, and the timer comes back.
+static int send_syn(struct tcp_conn *c) {
+    int rc = send_segment(c, TH_SYN, c->iss, 0, 0);
+    if (!rc) c->syn_out = 1;
+    else if (rc == -EHOSTUNREACH) conn_fail(c, EHOSTUNREACH);
+    return rc;
+}
+
 // The peer was heard, or keepalive was just asked for: silence counts
 // from here.
 static void ka_restart(struct tcp_conn *c) {
@@ -483,9 +507,7 @@ static void ka_tick(struct tcp_conn *c, uint64_t now) {
     if (c->snd_nxt != c->snd_una) { ka_restart(c); return; }
     if (c->ka_probes >= c->ka.cnt) {
         send_segment(c, TH_RST | TH_ACK, c->snd_nxt, 0, 0);   // it may only be slow
-        c->reset = 1;
-        c->state = TCP_STATE_CLOSED;
-        c->ka_at_ns = c->rto_at_ns = c->persist_at_ns = 0;
+        conn_fail(c, silence(c));
         return;
     }
     c->ka_probes++;
@@ -609,9 +631,7 @@ int tcp_connected(int idx) {
 
 int tcp_error(int idx) {
     if (!conn_at(idx)) return -EBADF;
-    if (conn_at(idx)->refused) return -ECONNREFUSED;
-    if (conn_at(idx)->reset) return -ECONNRESET;
-    return 0;
+    return -conn_at(idx)->err;
 }
 
 static int tcp_connect_locked(int idx, uint32_t ip, uint16_t port) {
@@ -641,7 +661,7 @@ static int tcp_connect_locked(int idx, uint32_t ip, uint16_t port) {
     c->rto_ms = TCP_RTO_MIN_MS;
     c->rto_at_ns = 0;
 
-    int rc = send_segment(c, TH_SYN, c->iss, 0, 0);
+    int rc = send_syn(c);
     if (rc < 0 && rc != -EAGAIN) {   // -EAGAIN is ARP; the timer retries
         c->state = TCP_STATE_CLOSED;
         return rc;
@@ -682,8 +702,7 @@ static int tcp_accept_locked(int idx) {
 static int tcp_send_locked(int idx, const void *buf, uint32_t len) {
     if (!conn_at(idx)) return -EBADF;
     struct tcp_conn *c = conn_at(idx);
-    if (c->refused) return -ECONNREFUSED;
-    if (c->reset) return -ECONNRESET;
+    if (c->err) return -c->err;
     if (c->state != TCP_STATE_ESTABLISHED && c->state != TCP_STATE_CLOSE_WAIT)
         return -ENOTCONN;
     if (c->fin_queued) return -EPIPE;
@@ -713,12 +732,11 @@ static int tcp_recv_locked(int idx, void *buf, uint32_t cap) {
         send_segment(c, TH_ACK, c->snd_nxt, 0, 0);
         return (int)n;
     }
-    if (c->refused) return -ECONNREFUSED;
-    // BEFORE `reset`: the peer said it was done and every byte arrived, so
+    // BEFORE `err`: the peer said it was done and every byte arrived, so
     // a reset after that -- its block gone, our ACK to it refused -- took
     // nothing from this reader. Linux's SOCK_DONE, tested first too.
     if (c->peer_fin) return 0;          // orderly end of stream
-    if (c->reset) return -ECONNRESET;
+    if (c->err) return -c->err;
     if (c->state == TCP_STATE_CLOSED) return -ENOTCONN;
     return -EAGAIN;                     // nothing yet -- the caller waits
 }
@@ -834,11 +852,20 @@ static void tcp_tick_locked(void) {
             continue;
         }
 
+        // A SYN THAT NEVER LEFT IS NOT A LOST ONE: no retry is spent and
+        // nothing backs off while ARP is asking.
+        if (c->state == TCP_STATE_SYN_SENT && !c->syn_out) {
+            int rc = send_syn(c);
+            if (c->state == TCP_STATE_CLOSED) continue;
+            if (!rc || rc == -EAGAIN) {
+                c->rto_at_ns = now + (uint64_t)c->rto_ms * 1000000ull;
+                continue;
+            }
+        }
+
         if (++c->retries > TCP_MAX_RETRIES) {
             if (c->pending) { tcp_release_locked(i); continue; }   // see backlog_depth()
-            c->reset = 1;                  // gave up: report it like a reset
-            c->state = TCP_STATE_CLOSED;
-            c->rto_at_ns = 0;
+            conn_fail(c, silence(c));
             continue;
         }
         // Exponential backoff, capped. No RTT estimate: measuring one
@@ -849,7 +876,7 @@ static void tcp_tick_locked(void) {
 
         switch (c->state) {   // dispatch-ok: bounded by the state machine
         case TCP_STATE_SYN_SENT:
-            send_segment(c, TH_SYN, c->iss, 0, 0);
+            send_syn(c);
             break;
         case TCP_STATE_SYN_RCVD:
             send_segment(c, TH_SYN | TH_ACK, c->iss, 0, 0);
@@ -1050,20 +1077,20 @@ static int tcp_input_locked(struct net_device *dev, uint32_t src_ip, uint32_t ds
         // expected. (RFC 5961 accepts a window and challenges the rest;
         // that needs a challenge-ACK rate limit, which is a mechanism
         // this stack has no other use for.)
+        int err = ECONNRESET;
         if (c->state == TCP_STATE_SYN_SENT) {
             if (!(h.flags & TH_ACK) || ack != c->snd_nxt) return 1;
-            c->refused = 1;
+            err = ECONNREFUSED;
         } else if (seq_in != c->rcv_nxt) {
             return 1;
         }
-        c->reset = 1;
-        c->state = TCP_STATE_CLOSED;
-        c->rto_at_ns = 0;
+        conn_fail(c, err);
         if (c->pending) tcp_release_locked(c->idx);   // see backlog_depth()
         return 1;
     }
 
     if (c->ka_at_ns) ka_restart(c);
+    c->soft_err = 0;
 
     if (c->state == TCP_STATE_SYN_SENT) {
         // AN ACK FOR SOMETHING WE NEVER SENT IS ANSWERED WITH A RESET at
@@ -1284,6 +1311,17 @@ static int tcp_input_locked(struct net_device *dev, uint32_t src_ip, uint32_t ds
 // half-finished call that is a use-after-free, not merely a torn byte
 // count. One core, so the guard is the whole lock; nothing here sleeps.
 
+void tcp_unreachable(const struct net_unreach *u) {
+    scheduler_preempt_disable();
+    struct tcp_conn *c = find_conn(u->remote_ip, u->remote_port, u->local_ip, u->local_port);
+    if (c && c->state == TCP_STATE_SYN_SENT) {
+        if (u->seq == c->iss) conn_fail(c, u->err);
+    } else if (c && seq_le(c->snd_una, u->seq) && seq_lt(u->seq, c->snd_nxt)) {
+        c->soft_err = u->err;
+    }
+    scheduler_preempt_enable();
+}
+
 int tcp_open(uint32_t local_ip, uint16_t local_port) {
     scheduler_preempt_disable();
     int r = tcp_open_locked(local_ip, local_port);
@@ -1337,11 +1375,17 @@ void tcp_test_view(int idx, struct tcp_test_view *out) {
     out->ka_armed = c->ka_at_ns != 0;
     out->ka_probes = c->ka_probes;
     out->linger_long = c->linger_long;
+    out->soft_err = c->soft_err;
 }
 
 void tcp_test_age_keepalive(int idx, uint64_t ns) {
     struct tcp_conn *c = conn_at(idx);
     if (c && c->ka_at_ns) c->ka_at_ns = c->ka_at_ns > ns ? c->ka_at_ns - ns : 1;
+}
+
+void tcp_test_age_rto(int idx, uint64_t ns) {
+    struct tcp_conn *c = conn_at(idx);
+    if (c && c->rto_at_ns) c->rto_at_ns = c->rto_at_ns > ns ? c->rto_at_ns - ns : 1;
 }
 
 int tcp_send(int idx, const void *buf, uint32_t len) {

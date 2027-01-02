@@ -329,8 +329,7 @@ static uint32_t ll_candidate(const uint8_t *mac, int attempt) {
 //
 // One probe more than the RFC's three, because the syscall is
 // edge-triggered: a reply is visible only to the call AFTER the one
-// that provoked it, so the last iteration is a read. The extra frame is
-// a probe like the others.
+// that provoked it, so the last iteration is a read.
 static int ll_taken(const char *dev, uint32_t ip) {
     for (int i = 0; i <= LL_PROBES; i++) {
         int r = sys_net_arp_probe(dev, ip);

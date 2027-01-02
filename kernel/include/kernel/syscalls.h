@@ -392,6 +392,7 @@ int sys_net_link(struct syscall_ctx *c);
 int sys_input_inject(struct syscall_ctx *c);
 int sys_net_resolved(struct syscall_ctx *c);
 int sys_net_arp_probe(struct syscall_ctx *c);
+int sys_net_arp_del(struct syscall_ctx *c);
 
 // kernel/proc/pipe.c
 int sys_pipe(struct syscall_ctx *c);

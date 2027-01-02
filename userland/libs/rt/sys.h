@@ -425,6 +425,10 @@ int64_t sys_sendto_from(int fd, const void *buf, size_t len, uint32_t src_ip,
 // otherwise it is a ceiling, and -1 with errno EAGAIN comes back when it
 // expires, as POSIX's SO_RCVTIMEO does. 0 is an EMPTY DATAGRAM, with its
 // sender in *out_src and *out_port like any other.
+// -1 WITH A NETWORK ERROR (ECONNREFUSED, EHOSTUNREACH, ENETUNREACH) is a
+// report about a datagram this socket sent: *out_src is who reported it and
+// *out_port its ICMP type << 8 | code. A ping socket hears them, and a UDP
+// one that sys_connect() gave a peer.
 // Interruptible: a signal rewinds the call, so Ctrl-C reaches a
 // program parked here. sys_set_nonblock() makes it a poll: EAGAIN when
 // nothing is queued.
@@ -437,7 +441,9 @@ int64_t sys_recvfrom_at(int fd, void *buf, size_t cap, uint32_t *out_src,
 // Connect a STREAM socket. Blocks until the handshake finishes;
 // `timeout_ms` of 0 uses the kernel's default. Afterwards read() and
 // write() work on the fd, as POSIX guarantees -- so code taking a
-// descriptor can be handed one.
+// descriptor can be handed one. ETIMEDOUT when nothing answered.
+// A UDP socket's names its peer and returns at once: it hears that peer
+// alone, read() and write() work, and it is told of network errors.
 int sys_connect(int fd, uint32_t ip, uint16_t port, unsigned timeout_ms);
 // Make a BOUND stream socket a listener holding up to `backlog`
 // handshaken, unaccepted connections (clamped to [1, 128], Linux's
@@ -486,6 +492,8 @@ int sys_net_rename(const char *dev, const char *to);
 // in the kernel. On a device with no address the frame is an ARP Probe;
 // on one that has an address it is an ARP Announcement.
 int sys_net_arp_probe(const char *dev, uint32_t ip);
+// Forget who answers for `ip` on that card. -1 with ENOENT when nothing is kept.
+int sys_net_arp_del(const char *dev, uint32_t ip);
 
 // Tell the kernel that `name` resolved to `ip`, so the connection log
 // (QUERY_CONNLOG, `/bin/netlog`) can print a name beside the address.

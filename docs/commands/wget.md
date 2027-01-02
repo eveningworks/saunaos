@@ -195,7 +195,10 @@ is. Other failures:
 | `no nameserver configured` | run `netd`, or set one in `/etc/resolv.conf` |
 | `not found` | DNS answered, and the name does not exist |
 | `cannot connect to <host> port <n>: connection refused` | the host answered, and nothing is listening on that port |
-| `cannot connect to <host> port <n>: <other reason>` | no answer at all -- the host is down or filtered, or the interface has no address yet |
+| `cannot connect to <host> port <n>: no route to host` | no machine answers at that address (`arp` shows it), or a router said it cannot be reached |
+| `cannot connect to <host> port <n>: timed out` | no answer at all -- the host is down or filtered |
+| `cannot connect to <host> port <n>: <other reason>` | the interface has no address yet, for one |
+| `cannot look up <host>: nameserver: <reason>` | the name server did not answer, so nothing is known about the name |
 | `cannot parse '<url>' as a URL` | a scheme this does not speak, or a host/path too long to hold |
 
 ## See also

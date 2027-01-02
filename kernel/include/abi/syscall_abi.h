@@ -407,8 +407,12 @@ struct listdir_request {
                        // call. Returns the byte count sent, or -errno.
                        // -EAGAIN means the next hop's MAC is not
                        // cached yet and the ARP request is already on
-                       // the wire: a RETRY, not a failure. -ENODEV
-                       // means no device has an address. `local` is the
+                       // the wire: a RETRY, not a failure -- and
+                       // -EHOSTUNREACH that nobody answered three of
+                       // them. -ENODEV means no device has an address.
+                       // `addr` 0 is a connected socket's peer. A
+                       // connected socket's send returns an error about
+                       // an EARLIER datagram, once, and sends nothing. `local` is the
                        // address of ours to send from, 0 for the
                        // socket's own; -EADDRNOTAVAIL if no card holds it.
 #define SYS_RECVFROM 83 // RDI = fd, RSI = a `struct net_msg *`: `buf`
@@ -420,7 +424,11 @@ struct listdir_request {
                        // and -EAGAIN comes back when it expires, as
                        // POSIX's SO_RCVTIMEO does: 0 is an EMPTY
                        // DATAGRAM, which has a sender and is returned
-                       // like any other.
+                       // like any other. -ECONNREFUSED, -EHOSTUNREACH
+                       // and -ENETUNREACH are reports about a datagram
+                       // this socket sent (connected UDP, and ping):
+                       // `addr` is then who reported it and `port` its
+                       // ICMP type << 8 | code.
                        // Returns SYS_RETRY when woken, so the CALLER
                        // re-runs it (libsys loops); the deadline lives
                        // on the socket, so a re-run does not restart
@@ -447,9 +455,16 @@ struct listdir_request {
                        // handshake completes, `timeout_ms` bounds it
                        // (0 uses a default), and 0 comes back on
                        // success. -ECONNREFUSED when a RST answered the
-                       // SYN, -ECONNRESET when nobody answered at all,
-                       // -ETIMEDOUT is deliberately NOT distinguished
-                       // from the latter. Stream sockets only.
+                       // SYN, -ETIMEDOUT when nothing did, -EHOSTUNREACH
+                       // when nobody on our own network answers for the
+                       // address, and that or -ENETUNREACH when a router
+                       // said so (Linux's answers).
+                       //
+                       // A UDP SOCKET'S names its peer, sends nothing and
+                       // returns at once: it then hears that peer alone,
+                       // SYS_READ and SYS_WRITE work on it, and it is told
+                       // of network errors, which an unconnected one is
+                       // not. `addr` and `port` both 0 undo it.
                        //
                        // Once connected, SYS_READ and SYS_WRITE work on
                        // the fd, which is what POSIX guarantees and what
@@ -2352,6 +2367,11 @@ struct sys_statx {
 // value out of its range, -EBADF for no socket.
 #define SYS_SOCK_SETOPT 182
 #define SYS_SOCK_GETOPT 183
+
+// SYS_NET_ARP_DEL -- RDI = a `struct net_arp_probe *` (abi/net_abi.h): a
+// card, and an address whose ARP entry to forget. 0, -ENOENT when the card
+// has none, -ENODEV, -EPERM. QUERY_ARP is the list.
+#define SYS_NET_ARP_DEL 184
 
 #define ACPI_EVAL_PATH_MAX 64
 #define ACPI_EVAL_ARGS_MAX 7     // ACPI's own limit on a method's arguments

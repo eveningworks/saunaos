@@ -1819,13 +1819,16 @@ KTEST("tcp", "a RST answering the SYN is refused, not merely reset") {
     net_sock_close(sock);
 }
 
-KTEST("tcp", "a stream socket refuses the wrong protocol, and a datagram refuses connect") {
+KTEST("tcp", "a stream socket refuses the wrong protocol, and a ping socket refuses connect") {
     KTEST_ASSERT(net_sock_open(NET_AF_INET, NET_SOCK_STREAM, IP_PROTO_UDP) < 0);
     int udp = net_sock_open(NET_AF_INET, NET_SOCK_DGRAM, IP_PROTO_UDP);
     KTEST_ASSERT(udp >= 0);
-    KTEST_ASSERT(net_sock_connect(udp, NET_IPV4(10, 0, 2, 2), 80) < 0);
     KTEST_ASSERT(!net_sock_is_stream(udp));
     net_sock_close(udp);
+    int ping = net_sock_open(NET_AF_INET, NET_SOCK_DGRAM, IP_PROTO_ICMP);
+    KTEST_ASSERT(ping >= 0);
+    KTEST_ASSERT(net_sock_connect(ping, NET_IPV4(10, 0, 2, 2), 80) < 0);
+    net_sock_close(ping);
 }
 
 

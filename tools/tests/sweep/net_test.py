@@ -642,7 +642,12 @@ class LinkPeer:
                         and struct.unpack(">H", frame[20:22])[0] == 1
                         and frame[38:42] == self.answer_for):
                     self._reply(sock, frame)
+                else:
+                    self.on_frame(sock, frame)
         sock.close()
+
+    def on_frame(self, sock, frame):
+        """Any frame that was not an ARP request for `answer_for`."""
 
 
 def kill(pidfile):
@@ -836,6 +841,22 @@ def phase_arp_rate(r, disk, tmp):
         sent = (tx_of(after, dev) or 0) - (tx_of(before, dev) or 0)
         r.check("[arp] the requests are rate limited, not one per retry",
                 sent <= 12, f"{sent} frames sent for two pings (was 104 unlimited)")
+        out = sh.run(f"wget -O /tmp/x http://{UNANSWERED}/", timeout=40.0)
+        r.check("[arp] a connect to it ends as unreachable, before its own timeout",
+                "no route to host" in out, out.strip()[-300:])
+        for where, words in ((UNANSWERED, "no route to host"), (GATEWAY, "1 byte written")):
+            sh.run(f"arp -d {where}")
+            out = sh.run(f"/tests/udp_test write {where} 9", timeout=20.0)
+            r.check(f"[arp] a blocking write() to {where} waits for ARP: {words}", words in out,
+                    out.strip()[-300:])
+        out = sh.run("arp")
+        r.check("[arp] and arp lists it as unanswered",
+                re.search(rf"^{re.escape(UNANSWERED)} +- .*no answer", out, re.M) is not None,
+                out.strip()[-300:])
+        sh.run(f"arp -d {UNANSWERED}")
+        out = sh.run("arp")
+        r.check("[arp] arp -d forgets it", ("State" in out or "no addresses known" in out)
+                and UNANSWERED not in out, out.strip()[-300:])
     finally:
         kill(pidfile)
         sh.close()
@@ -1026,6 +1047,70 @@ def phase_port_unreachable(r, disk, tmp):
     r.check("[unreach] and quotes the offending datagram's header",
             all(len(i) >= 8 + 20 + 8 for i in unreachable),
             str([len(i) for i in unreachable]))
+
+
+UNREACH_PORT = 19531
+UNREACH_ROUTER = "10.9.0.1"
+
+
+class ReportingRouter(LinkPeer):
+    """A router that forwards nothing and says why, by destination.
+
+    192.0.2.1 and .2 get a truthful report. 192.0.2.3's quotes a port the
+    guest never used: a forgery, which has to change nothing."""
+    SAYS = {1: (3, 1), 2: (11, 0), 3: (3, 1)}
+
+    def on_frame(self, sock, frame):
+        if len(frame) < 42 or frame[12:14] != b"\x08\x00" or frame[30:33] != b"\xc0\x00\x02":
+            return
+        ihl = (frame[14] & 15) * 4
+        quote = bytearray(frame[14:14 + ihl + 8])
+        says = self.SAYS.get(frame[33])
+        if not says:
+            return
+        if frame[33] == 3:
+            quote[ihl] ^= 0x10
+        icmp = struct.pack(">BBHI", *says, 0, 0) + bytes(quote)
+        icmp = icmp[:2] + struct.pack(">H", checksum(icmp)) + icmp[4:]
+        ip = struct.pack(">BBHHHBBH4s4s", 0x45, 0, 20 + len(icmp), 1, 0, 64, 1, 0,
+                         self.answer_for, frame[26:30])
+        ip = ip[:10] + struct.pack(">H", checksum(ip)) + ip[12:]
+        out = frame[6:12] + self.mac + b"\x08\x00" + ip + icmp
+        out += b"\x00" * (60 - len(out))
+        sock.sendall(struct.pack(">I", len(out)) + out)
+
+
+def phase_reports(r, disk, tmp):
+    """A router's ICMP report reaches the program that caused it."""
+    router = ReportingRouter(UNREACH_PORT, answer_for=socket.inet_aton(UNREACH_ROUTER))
+    router.start()
+    sh, pidfile = launch(disk, tmp, "reports", "quiet", quiet_port=UNREACH_PORT)
+    try:
+        dev = (iface_names(wait_for_addr(sh, "169.254.", timeout=60.0)) + ["en?"])[0]
+        sh.run(f"netctl address {dev} 10.9.0.15 255.255.255.0 {UNREACH_ROUTER}")
+        for last, words in ((1, "host unreachable"), (2, "too many routers")):
+            out = sh.run(f"ping -c 1 192.0.2.{last}", timeout=20.0)
+            r.check(f"[reports] ping prints the router's own words: {words}",
+                    f"from {UNREACH_ROUTER}: icmp_seq=1" in out and words in out, out.strip()[-300:])
+        start = time.time()
+        out = sh.run("wget -O /tmp/x http://192.0.2.1/", timeout=30.0)
+        took = time.time() - start
+        r.check("[reports] a connect ends with the report, not with its own timeout",
+                "no route to host" in out, f"{took:.1f} s: {out.strip()[-300:]}")
+        out = sh.run("host example.test 192.0.2.1", timeout=20.0)
+        r.check("[reports] a name lookup says the nameserver cannot be reached",
+                "nameserver 192.0.2.1: no route to host" in out, out.strip()[-300:])
+        out = sh.run("wget -O /tmp/x http://192.0.2.3/", timeout=30.0)
+        r.check("[reports] a report about a packet never sent is ignored, and silence is a timeout",
+                "timed out" in out, out.strip()[-300:])
+        out = sh.run("arp")
+        r.check("[reports] arp lists the router, with its hardware address",
+                re.search(rf"^{re.escape(UNREACH_ROUTER)} +52:54:00:aa:bb:cc +{dev} +confirmed", out, re.M)
+                is not None, out.strip()[-300:])
+    finally:
+        kill(pidfile)
+        sh.close()
+        router.stop()
 
 
 def phase_dhcp(r, disk, tmp):
@@ -2141,6 +2226,7 @@ PHASES = [
     ("two cards on ONE subnet, each answering for itself", phase_same_subnet),
     ("many senders at once, on four cores", phase_flood),
     ("an old ARP entry, checked while it is used", phase_arp_age),
+    ("a router's ICMP reports, and a forged one", phase_reports),
 ]
 
 

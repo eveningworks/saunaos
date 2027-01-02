@@ -60,19 +60,16 @@ int *__errno_location(void);
 #define EBADMSG         74
 #define EOVERFLOW       75  // a value too large for its type
 #define ENOTSOCK        88
-#define EDESTADDRREQ    89
 #define EMSGSIZE        90
 #define EPROTOTYPE      91
 #define EPROTONOSUPPORT 93
 #define EOPNOTSUPP      ENOTSUP
 #define EADDRINUSE      98
 #define EADDRNOTAVAIL   99
-#define ENETUNREACH    101
 #define ENETRESET      102
 #define ECONNABORTED   103
 #define ENOBUFS        105
 #define EISCONN        106
-#define EHOSTUNREACH   113
 #define EALREADY       114
 #define EINPROGRESS    115
 #define EOWNERDEAD     130

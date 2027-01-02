@@ -1,13 +1,12 @@
-// ICMP: echo request answered, echo reply delivered to a socket, and
-// error reports sent -- "nothing is listening there" when UDP has
-// nobody to deliver to, "gave up reassembling" when fragments stall.
+// ICMP: echo request answered, echo reply delivered to a socket, error
+// reports sent -- "nothing is listening there" when UDP has nobody to
+// deliver to, "gave up reassembling" when fragments stall -- and the ones
+// that arrive handed to whoever sent the packet they are about.
 //
-// An unreachable message ARRIVING is still dropped rather than reported
-// upward: a socket has no error queue to put it on, so a client sees a
-// timeout where it could have seen a refusal. That is the remaining
-// half of this file's story and it is a roadmap item, not an oversight
-// -- sending the report is what stops OTHER hosts timing out against
-// us, and it is the half that is ours to get right.
+// A REPORT IS A CLAIM BY A STRANGER, and the packet it quotes is the only
+// evidence: it must be one WE sent, from the address the report came to,
+// and the socket or connection has to match on both ends (a TCP one on
+// the sequence number too, RFC 5927).
 //
 // THE REPLY IS THE REQUEST, EDITED. The identifier, sequence and
 // payload all have to come back unchanged for the sender to match the
@@ -18,6 +17,7 @@
 #include "netdev.h"
 #include "string.h"
 #include "heap.h"
+#include "errno.h"
 
 struct icmp_header {
     uint8_t  type;
@@ -40,6 +40,45 @@ _Static_assert(sizeof(struct icmp_header) == 8, "ICMP echo header is 8 bytes on 
 #define UNREACH_QUOTE 8
 
 static uint8_t g_msg[ICMP_ERR_MAX];
+
+// What a report means to the sender, or 0 for one that is not an error.
+static int error_of(uint8_t type, uint8_t code) {
+    if (type == ICMP_TIME_EXCEEDED || type == ICMP_PARAM_PROBLEM) return EHOSTUNREACH;
+    if (type != ICMP_DEST_UNREACHABLE) return 0;
+    switch (code) {
+    case 0: case 6: case 9: case 11: return ENETUNREACH;
+    case 2: case 3: return ECONNREFUSED;   // the machine is there; the protocol or port is not
+    case 4: return 0;                      // "fragmentation needed": DF is never set
+    default: return EHOSTUNREACH;          // the host, or a filter on the way
+    }
+}
+
+static uint16_t be16(const uint8_t *p) { return (uint16_t)((p[0] << 8) | p[1]); }
+static uint32_t be32(const uint8_t *p) { return ((uint32_t)be16(p) << 16) | be16(p + 2); }
+
+static void error_input(uint32_t src_ip, uint32_t dst_ip, uint8_t type, uint8_t code,
+                        const uint8_t *q, uint32_t len) {
+    int err = error_of(type, code);
+    if (!err || len < 20 || (q[0] >> 4) != 4) return;
+    uint32_t ihl = (uint32_t)(q[0] & 0x0F) * 4;
+    if (ihl < 20 || len < ihl + UNREACH_QUOTE) return;
+    if (be16(q + 6) & IP_FRAG_MASK) return;   // a later fragment: no transport header in it
+    if (be32(q + 12) != dst_ip) return;
+
+    const uint8_t *t = q + ihl;
+    struct net_unreach u = {
+        .proto = q[9], .local_ip = dst_ip, .remote_ip = be32(q + 16),
+        .local_port = be16(t), .remote_port = be16(t + 2), .seq = be32(t + 4),
+        .err = err, .by = src_ip, .what = (uint16_t)(type << 8 | code),
+    };
+    if (u.proto == IP_PROTO_TCP) { tcp_unreachable(&u); return; }
+    if (u.proto == IP_PROTO_ICMP) {
+        if (t[0] != ICMP_ECHO_REQUEST) return;   // never about another report
+        u.local_port = be16(t + 4);
+        u.remote_port = be16(t + 6);
+    }
+    net_sock_unreachable(&u);
+}
 
 void icmp_input(struct net_device *dev, uint32_t src_ip, uint32_t dst_ip,
                 const uint8_t *pkt, uint32_t len) {
@@ -67,8 +106,8 @@ void icmp_input(struct net_device *dev, uint32_t src_ip, uint32_t dst_ip,
         return;
     }
 
-    if (h.type == ICMP_ECHO_REPLY)
-        net_sock_deliver(IP_PROTO_ICMP, src_ip, pkt, len);
+    if (h.type == ICMP_ECHO_REPLY) net_sock_deliver(IP_PROTO_ICMP, src_ip, pkt, len);
+    else error_input(src_ip, dst_ip, h.type, h.code, pkt + sizeof h, len - (uint32_t)sizeof h);
 }
 
 void icmp_send_error(struct net_device *dev, uint32_t dst_ip, uint8_t type,

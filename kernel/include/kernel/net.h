@@ -58,17 +58,28 @@ int eth_output(struct net_device *dev, const uint8_t dst_mac[NET_MAC_LEN],
 
 void arp_input(struct net_device *dev, const uint8_t *pkt, uint32_t len);
 
-// Look `ip` up in the cache. Returns 1 with `out_mac` filled, or 0
-// having SENT a request -- an unresolved address is not an error, it
-// is the first half of a resolution the caller retries. An old entry is
-// used and checked at the same time (arp.c).
+// Look `ip` up in the cache. Returns 1 with `out_mac` filled, 0 having
+// SENT a request -- an unresolved address is not an error, it is the
+// first half of a resolution the caller retries -- or -EHOSTUNREACH once
+// nobody has answered several. NOT A BOOLEAN. An old entry is used and
+// checked at the same time (arp.c).
 int arp_resolve(struct net_device *dev, uint32_t ip, uint8_t out_mac[NET_MAC_LEN]);
 
-// Cache contents, for `arp` and the KTESTs. `index` walks all entries.
-struct arp_entry_view { uint32_t ip; uint8_t mac[NET_MAC_LEN]; const char *dev; };
+// Cache contents, for `arp` and the KTESTs. `index` walks every entry,
+// the unanswered ones too (`mac` is then zero).
+struct arp_entry_view {
+    uint32_t ip;
+    uint8_t mac[NET_MAC_LEN];
+    char dev[NET_NAME_MAX];
+    int state;         // QUERY_ARP_*
+    int checking;      // known, old, and asked about right now
+    uint64_t age_ns;   // since it was confirmed, or since it was last asked for
+};
 int arp_cache_count(void);
 int arp_cache_at(int index, struct arp_entry_view *out);
 void arp_cache_flush(void);
+// Forget one: 1, or 0 when there was none. The next sender asks again.
+int arp_forget(struct net_device *dev, uint32_t ip);
 // KTEST: this entry was confirmed, and last asked for, `ns` earlier.
 void arp_test_age(struct net_device *dev, uint32_t ip, uint64_t ns);
 
@@ -129,7 +140,7 @@ void ipv4_frag_flush_device(const struct net_device *dev);
 // Route, resolve and transmit one datagram. Returns 0, or a negative
 // errno -- notably -EAGAIN when the next hop's MAC is not cached yet,
 // which is a RETRY rather than a failure (the ARP request is already
-// on the wire by then). `src_ip` 0 is the sending card's own address;
+// on the wire by then), and -EHOSTUNREACH when nobody answers for it. `src_ip` 0 is the sending card's own address;
 // any other is kept as given, and picks the card when `dev` is NULL.
 int ipv4_output(struct net_device *dev, uint32_t src_ip, uint32_t dst_ip, uint8_t proto,
                 const void *payload, uint32_t len);
@@ -162,6 +173,7 @@ uint16_t net_checksum_two(const void *a, uint32_t a_len,
 #define ICMP_DEST_UNREACHABLE 3
 #define ICMP_ECHO_REQUEST     8
 #define ICMP_TIME_EXCEEDED    11
+#define ICMP_PARAM_PROBLEM    12
 #define ICMP_CODE_PORT        3   // with DEST_UNREACHABLE
 #define ICMP_CODE_REASSEMBLY  1   // with TIME_EXCEEDED
 
@@ -175,6 +187,19 @@ void icmp_input(struct net_device *dev, uint32_t src_ip, uint32_t dst_ip,
 // after it, and only a caller holding the header knows how long it was.
 void icmp_send_error(struct net_device *dev, uint32_t dst_ip, uint8_t type,
                      uint8_t code, const uint8_t *ip_datagram, uint32_t ip_len);
+
+// A report that ARRIVED, read: which packet of ours it is about -- ours
+// is the `local` end -- and what it says. To tcp_unreachable() or
+// net_sock_unreachable(), which find whose packet it was.
+struct net_unreach {
+    uint8_t  proto;                    // IP_PROTO_*
+    uint32_t local_ip, remote_ip;
+    uint16_t local_port, remote_port;  // ICMP: the echo's identifier, its sequence
+    uint32_t seq;                      // TCP's
+    int      err;                      // a positive errno
+    uint32_t by;                       // who reported it
+    uint16_t what;                     // its ICMP type << 8 | code
+};
 
 // --- UDP (udp.c) ------------------------------------------------------
 
@@ -220,7 +245,10 @@ int  tcp_seg_acceptable(uint32_t seq, uint32_t len, uint32_t rcv_nxt, uint32_t w
 void tcp_release(int idx);
 int  tcp_state(int idx);
 int  tcp_connected(int idx);   // the handshake finished, whatever came after
-int  tcp_error(int idx);   // -ECONNREFUSED / -ECONNRESET, or 0
+int  tcp_error(int idx);   // why it ended, -errno, or 0
+// An ICMP report about a segment. It ends a handshake; an established
+// connection carries on and remembers it, for when its retries run out.
+void tcp_unreachable(const struct net_unreach *u);
 int  tcp_connect(int idx, uint32_t ip, uint16_t port);   // starts the handshake
 
 // The passive open. tcp_listen() turns a block into a listener; an
@@ -246,9 +274,10 @@ void tcp_set_keepalive(int idx, const struct tcp_keepalive *ka);
 
 // For the KTESTs: what a peer would know, and the keepalive's state --
 // and time passing, by bringing its next probe that much nearer.
-struct tcp_test_view { uint32_t snd_nxt, rcv_nxt; int ka_armed, ka_probes, linger_long; };
+struct tcp_test_view { uint32_t snd_nxt, rcv_nxt; int ka_armed, ka_probes, linger_long, soft_err; };
 void tcp_test_view(int idx, struct tcp_test_view *out);
 void tcp_test_age_keepalive(int idx, uint64_t ns);
+void tcp_test_age_rto(int idx, uint64_t ns);   // its retransmission, likewise
 
 int  tcp_listen(int idx, int backlog);
 int  tcp_accept(int idx);
@@ -301,8 +330,16 @@ int net_sock_bind(int sock, uint32_t addr, uint16_t port, const char *dev);
 // net_sock_connect_state() says where it got to, so the waiting is the
 // syscall layer's as it is for a receive.
 int net_sock_is_stream(int sock);
+//
+// A UDP socket's connect() names its peer and sends nothing: from then on
+// it hears that peer alone, may send without an address, and is told of
+// network errors. 0 and 0 undo it.
 int net_sock_connect(int sock, uint32_t ip, uint16_t port);
 int net_sock_connect_state(int sock);   // 0, -EAGAIN, or the failure
+int net_sock_has_peer(int sock);        // a UDP socket that is connected
+// An ICMP report about a datagram: kept for the socket's next receive, or
+// a connected one's next send, whichever comes first, and told once.
+void net_sock_unreachable(const struct net_unreach *u);
 int net_sock_listen(int sock, int backlog);   // the socket must be bound first
 int net_sock_accept(int sock);          // a NEW socket index, or -EAGAIN
 void net_sock_peer(int sock, uint32_t *out_ip, uint16_t *out_port);
@@ -314,11 +351,13 @@ int net_sock_stream_recv(int sock, void *buf, uint32_t cap);
 
 // `src_ip` names the address of ours it leaves from, for this send alone;
 // 0 is the socket's own, else the route's. -EADDRNOTAVAIL if no card holds it.
+// `dst_ip` 0 is the connected peer; -EDESTADDRREQ when there is none.
 int net_sock_sendto(int sock, uint32_t src_ip, uint32_t dst_ip, uint16_t dst_port,
                     const void *buf, uint32_t len);
 // Returns bytes copied, -EAGAIN when nothing is queued, or -errno.
 // `out_src`/`out_port` are the sender's; `out_local` is the address of
-// ours it wrote to (0 for ICMP). THIS CALL NEVER BLOCKS -- the
+// ours it wrote to (0 for ICMP). For a network error somebody reported
+// (net_sock_unreachable()) they are the reporter and its type << 8 | code. THIS CALL NEVER BLOCKS -- the
 // waiting is the syscall layer's, because only it holds the trapframe a
 // block needs. See sys_recvfrom().
 int net_sock_recvfrom(int sock, void *buf, uint32_t cap,

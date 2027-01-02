@@ -7,12 +7,6 @@
 // individual layer's test, which is why this is the first network
 // program rather than a demo of one syscall.
 //
-// THE SOCKET DOES NOT BLOCK, so this polls. sys_recvfrom() is EAGAIN
-// for "nothing yet" (abi/syscall_abi.h says why blocking needs a wait
-// channel per socket, which is a roadmap item), so a reply is waited
-// for in short sleeps -- which is also what puts an upper bound on the
-// round-trip time this reports.
-//
 // -EAGAIN FROM A SEND IS NOT A FAILURE. The first packet to a new
 // destination usually gets it: the ARP request has just gone out and
 // the reply has not come back. Retrying is the whole handling, and a
@@ -46,6 +40,22 @@ static int parse_ip(const char *s, uint32_t *out) {
     if (*s) return 0;
     *out = v;
     return 1;
+}
+
+// What a router or the machine itself said instead of answering, from the
+// report's ICMP type << 8 | code.
+static const char *report_text(unsigned what) {
+    if (what >> 8 == 11) return (what & 0xFF) ? "it gave up putting the fragments together"
+                                              : "the packet went through too many routers";
+    if (what >> 8 != 3) return "the packet was refused";
+    switch (what & 0xFF) {
+    case 0: case 6: return "network unreachable";
+    case 1: case 7: return "host unreachable";
+    case 2: return "it does not answer pings";
+    case 3: return "port unreachable";
+    case 9: case 10: case 13: return "not allowed through";
+    default: return "unreachable";
+    }
 }
 
 #define USAGE "ping [-c count] [-s size] <address>"
@@ -128,7 +138,7 @@ int main(int argc, char **argv) {
             // whole budget was spent retrying and nothing answered the
             // ARP request, so the host is not on this network. Saying
             // "try again" would send the reader back to the same command.
-            if (sys_errno() == EAGAIN)
+            if (sys_errno() == EAGAIN || sys_errno() == EHOSTUNREACH)
                 snprintf(line, sizeof line, "ping: no ARP reply for %s -- is it on this subnet?\n",
                          target);
             else
@@ -146,7 +156,8 @@ int main(int argc, char **argv) {
         // number is now honest rather than an artefact of polling.
         uint64_t start = sys_monotonic_ns();
         uint32_t src = 0;
-        int64_t n = sys_recvfrom(fd, buf, (uint32_t)size + 1, &src, 0, REPLY_WAIT_MS);
+        uint16_t what = 0;
+        int64_t n = sys_recvfrom(fd, buf, (uint32_t)size + 1, &src, &what, REPLY_WAIT_MS);
         if (n > 0) {
             uint64_t us = (sys_monotonic_ns() - start) / 1000;
             snprintf(line, sizeof line,
@@ -171,6 +182,11 @@ int main(int argc, char **argv) {
                 sys_print(line);
             }
             received++;
+        } else if (n < 0 && src) {
+            snprintf(line, sizeof line, "from %u.%u.%u.%u: icmp_seq=%d %s\n",
+                     (src >> 24) & 0xFF, (src >> 16) & 0xFF, (src >> 8) & 0xFF, src & 0xFF,
+                     seq, report_text(what));
+            sys_print(line);
         } else {
             snprintf(line, sizeof line, "no reply from %s: icmp_seq=%d\n", target, seq);
             sys_print(line);

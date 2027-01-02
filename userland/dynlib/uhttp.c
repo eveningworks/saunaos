@@ -795,8 +795,17 @@ static int resolve_host(struct uhttp_request *req, const char *host, uint32_t *i
         fail(req, "no nameserver configured -- run `netd`, or set one in /etc/resolv.conf");
         return -1;
     }
-    if (rc != 0) {
+    if (rc == -ENOENT) {
         fail(req, "%s: not found", host);
+        return -1;
+    }
+    if (rc == -EINVAL) {   // no DNS name, or a reply that answers nothing
+        fail(req, "cannot look up %s", host);
+        return -1;
+    }
+    if (rc != 0) {   // the SERVER's fault, not the name's
+        fail(req, "cannot look up %s: nameserver: %s", host,
+             rc == -EAGAIN ? "no answer" : strerror(-rc));
         return -1;
     }
     return 0;

@@ -10,6 +10,7 @@
 // end: the only oracle that shares no code with this OS. `flood <ip> <port>
 // <senders> <count>` has several processes send at once, each datagram
 // filled with its sender's letter, for that tool to read off the wire.
+// `write <ip> <port>` connects and writes one byte, once.
 #include <stdint.h>
 #include "rt/sys.h"
 #include "errno.h"
@@ -43,6 +44,38 @@ static int parse_ip(const char *s, uint32_t *out) {
         if (part < 3) { if (*s != '.') return 0; s++; }
     }
     return *s ? 0 : (*out = v, 1);
+}
+
+// connect() on a UDP socket, all of it against this machine's own loopback.
+static void connected_checks(void) {
+    const uint32_t LO = 0x7F000001u;
+    char b[8] = "";
+    uint32_t src = 0;
+    uint16_t sport = 0;
+    int a = sys_socket(NET_ABI_AF_INET, NET_ABI_SOCK_DGRAM, NET_ABI_IPPROTO_UDP);
+    int s = sys_socket(NET_ABI_AF_INET, NET_ABI_SOCK_DGRAM, NET_ABI_IPPROTO_UDP);
+    int sp = sys_bind(s, LO, 0, 0);
+    utest_check(write(a, "x", 1) < 0, "write() on a UDP socket with no peer is refused");
+    utest_check(sys_connect(a, LO, (uint16_t)sp, 0) == 0, "a UDP socket connects");
+    utest_check(write(a, "hello", 5) == 5 && sys_recvfrom(s, b, sizeof b, &src, &sport, 2000) == 5 &&
+                !memcmp(b, "hello", 5), "write() sends one datagram to the peer");
+    utest_check(sys_sendto(s, "back", 4, src, sport) == 4 && read(a, b, sizeof b) == 4 &&
+                !memcmp(b, "back", 4), "and read() takes its answer");
+
+    // The peer's port closes. The report names the refusal, and who made it.
+    sys_close(s);
+    utest_check(write(a, "x", 1) == 1, "a datagram to a port since closed is sent");
+    src = 0, sport = 0;
+    int64_t n = sys_recvfrom(a, b, sizeof b, &src, &sport, 2000);
+    utest_checkf(n == -1 && sys_errno() == ECONNREFUSED && src == LO && sport == 0x0303,
+                 "and the receive ends in ECONNREFUSED (errno %d, %08x said %04x)",
+                 sys_errno(), src, sport);
+    utest_check(sys_recvfrom(a, b, sizeof b, 0, 0, 50) == -1 && sys_errno() == EAGAIN,
+                "once: the next one only times out");
+    utest_check(sys_connect(a, 0, 0, 0) == 0 && sys_sendto(a, "x", 1, LO, (uint16_t)sp) == 1 &&
+                sys_recvfrom(a, b, sizeof b, 0, 0, 200) == -1 && sys_errno() == EAGAIN,
+                "disconnected, it is not told");
+    sys_close(a);
 }
 
 static int local_checks(void) {
@@ -138,6 +171,7 @@ static int local_checks(void) {
           "a reused descriptor does not inherit a non-blocking flag");
     sys_close(fresh);
 
+    connected_checks();
     return utest_failed() ? 1 : 0;
 }
 
@@ -183,7 +217,18 @@ static int flood(int argc, char **argv) {
     return bad || started != senders;
 }
 
+// connect() and ONE write(), to an address ARP has yet to find.
+static int one_write(const char *ip, const char *port) {
+    uint32_t dst;
+    int fd = sys_socket(NET_ABI_AF_INET, NET_ABI_SOCK_DGRAM, NET_ABI_IPPROTO_UDP);
+    if (!parse_ip(ip, &dst) || sys_connect(fd, dst, (uint16_t)atoi(port), 0) < 0) return 1;
+    if (write(fd, "x", 1) != 1) { printf("udp_test: write: %s\n", strerror(sys_errno())); return 1; }
+    printf("udp_test: 1 byte written\n");
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 4 && !strcmp(argv[1], "write")) return one_write(argv[2], argv[3]);
     if (argc > 1 && strcmp(argv[1], "flood") == 0) return flood(argc, argv);
     if (argc < 4) {
         // Only the no-argument mode reports through the harness; with

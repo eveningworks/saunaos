@@ -66,7 +66,7 @@ static uint16_t g_port = NTP_PORT_DEFAULT;
 #define WAIT_MS   8000  // one exchange's whole budget
 #define RETX_MS   1000  // first retransmit; doubles inside the budget
 #define POLL_MS   10    // the ARP-still-resolving retry
-#define ARP_MS    3000  // how long a first send may spend resolving one
+#define ARP_MS    4000  // how long a first send may spend resolving one
 
 // How long to wait at startup for a network device to have an address.
 // A resident client retries forever anyway, so this only shortens the
@@ -206,9 +206,14 @@ static uint64_t ntp_to_unix_ns(uint64_t ts) {
 // subtracting it out again is a longer way to the same number. What the
 // server said, plus half the time the reply spent in flight, is the
 // whole answer.
+//
+// 1, or a negative errno: -EAGAIN when nothing came, else what the network
+// said. A refusal ends it; an unreachable one may be a router still coming
+// up (RFC 1122 3.2.2.1), so the retransmissions carry on.
 static int exchange(uint32_t server_ip, uint64_t *out_utc_ns, uint64_t *out_rtt_ns) {
     int fd = sys_socket(NET_ABI_AF_INET, NET_ABI_SOCK_DGRAM, NET_ABI_IPPROTO_UDP);
-    if (fd < 0) return 0;
+    if (fd < 0) return -sys_errno();
+    sys_connect(fd, server_ip, g_port, 0);   // or no error would reach it
 
     uint8_t tx[NTP_PACKET], rx[NTP_PACKET];
     memset(tx, 0, sizeof tx);
@@ -229,7 +234,7 @@ static int exchange(uint32_t server_ip, uint64_t *out_utc_ns, uint64_t *out_rtt_
     uint64_t next_send = 0;
     uint32_t backoff_ms = RETX_MS;
     uint64_t sent_mono = 0;
-    int ok = 0;
+    int result = -EAGAIN;
 
     for (;;) {
         uint64_t now = sys_monotonic_ns();
@@ -247,7 +252,10 @@ static int exchange(uint32_t server_ip, uint64_t *out_utc_ns, uint64_t *out_rtt_
                 if (rc >= 0 || sys_errno() != EAGAIN) break; // ARP still resolving
                 sys_sleep_ms(POLL_MS);
             }
-            if (rc < 0) break;
+            if (rc < 0) {
+                result = -sys_errno();
+                if (result != -EHOSTUNREACH && result != -ENETUNREACH) break;
+            }
             sent_mono = sys_monotonic_ns();
             next_send = sent_mono + (uint64_t)backoff_ms * 1000000ull;
             backoff_ms *= 2;
@@ -261,6 +269,10 @@ static int exchange(uint32_t server_ip, uint64_t *out_utc_ns, uint64_t *out_rtt_
         uint32_t src = 0;
         uint16_t port = 0;
         int64_t n = sys_recvfrom(fd, rx, sizeof rx, &src, &port, left ? left : 1);
+        if (n < 0 && sys_errno() != EAGAIN) {
+            result = -sys_errno();
+            if (result == -ECONNREFUSED) break;
+        }
         if (n <= 0) continue; // this slice expired -- retransmit or give up
         uint64_t arrived = sys_monotonic_ns();
 
@@ -298,12 +310,12 @@ static int exchange(uint32_t server_ip, uint64_t *out_utc_ns, uint64_t *out_rtt_
         // It is the assumption SNTP is built on, and it is why this
         // cannot be more accurate than the network is even.
         *out_utc_ns = ntp_to_unix_ns(transmit) + rtt / 2;
-        ok = 1;
+        result = 1;
         break;
     }
 
     sys_close(fd);
-    return ok;
+    return result;
 }
 
 // --- waiting for a network ---------------------------------------------
@@ -350,9 +362,11 @@ static int sync_once(int apply) {
     }
 
     uint64_t server_ns = 0, rtt_ns = 0;
-    if (!exchange(ip, &server_ns, &rtt_ns)) {
-        say("ntpd: no answer from %s (%u.%u.%u.%u)\n", host,
-            (ip >> 24) & 0xFF, (ip >> 16) & 0xFF, (ip >> 8) & 0xFF, ip & 0xFF);
+    int rc = exchange(ip, &server_ns, &rtt_ns);
+    if (rc < 0) {
+        say("ntpd: no answer from %s (%u.%u.%u.%u)%s%s\n", host,
+            (ip >> 24) & 0xFF, (ip >> 16) & 0xFF, (ip >> 8) & 0xFF, ip & 0xFF,
+            rc == -EAGAIN ? "" : ": ", rc == -EAGAIN ? "" : sys_strerror(-rc));
         return 0;
     }
 

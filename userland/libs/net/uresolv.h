@@ -38,7 +38,8 @@ uint32_t uresolv_server(void);
 // Resolve `name` to an IPv4 address. `server` of 0 means "whatever
 // uresolv_server() says". Returns 0 on success with *out_ip set, or a
 // negative errno: -ENODEV when no server is configured, -EAGAIN when
-// nothing answered in time, -ENOENT when the server said the name does
+// nothing answered in time, -ECONNREFUSED, -EHOSTUNREACH or -ENETUNREACH
+// when the network said the server is not there, -ENOENT when the server said the name does
 // not exist, -EINVAL on a malformed name or reply.
 int uresolv_lookup(const char *name, uint32_t server, uint32_t *out_ip);
 

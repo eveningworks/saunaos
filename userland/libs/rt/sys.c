@@ -136,6 +136,9 @@ static const struct { int code; const char *name; const char *msg; } g_errmsg[] 
     { EADDRNOTAVAIL, "EADDRNOTAVAIL", "no network card has that address" },
     { ENOPROTOOPT,  "ENOPROTOOPT", "no such socket option" },
     { ENETDOWN,     "ENETDOWN", "network is down" },
+    { ENETUNREACH,  "ENETUNREACH", "network is unreachable" },
+    { EHOSTUNREACH, "EHOSTUNREACH", "no route to host" },
+    { EDESTADDRREQ, "EDESTADDRREQ", "destination address required" },
     { EACCES, "EACCES", "permission denied" },
     { ELOOP,  "ELOOP", "too many levels of symbolic links" },
     { ECANCELED, "ECANCELED", "stopped on request" },
@@ -750,7 +753,8 @@ int64_t sys_recvfrom_at(int fd, void *buf, size_t cap, uint32_t *out_src,
         r = syscall2(SYS_RECVFROM, (uint64_t)fd, (uint64_t)(uintptr_t)&m);
     } while (r == SYS_RETRY);
     int64_t rc = err(r);
-    if (rc >= 0) {   // an empty datagram has a sender too
+    if (rc < 0 && sys_errno() == EAGAIN) return rc;
+    if (rc >= 0 || m.addr) {   // an empty datagram has a sender; a network error a reporter
         if (out_src) *out_src = m.addr;
         if (out_port) *out_port = m.port;
         if (out_local) *out_local = m.local;
@@ -845,13 +849,16 @@ int sys_net_rename(const char *dev, const char *to) {
     return (int)err(syscall1(SYS_NET_RENAME, (uint64_t)(uintptr_t)&req));
 }
 
-int sys_net_arp_probe(const char *dev, uint32_t ip) {
+static int arp_call(uint64_t nr, const char *dev, uint32_t ip) {
     struct net_arp_probe req;
     for (unsigned i = 0; i < sizeof req.name; i++) req.name[i] = 0;
     for (unsigned i = 0; dev && dev[i] && i < sizeof req.name - 1; i++) req.name[i] = dev[i];
     req.ip = ip;
-    return (int)err(syscall1(SYS_NET_ARP_PROBE, (uint64_t)(uintptr_t)&req));
+    return (int)err(syscall1(nr, (uint64_t)(uintptr_t)&req));
 }
+
+int sys_net_arp_probe(const char *dev, uint32_t ip) { return arp_call(SYS_NET_ARP_PROBE, dev, ip); }
+int sys_net_arp_del(const char *dev, uint32_t ip) { return arp_call(SYS_NET_ARP_DEL, dev, ip); }
 
 int sys_net_resolved(const char *name, uint32_t ip) {
     struct net_resolved req;

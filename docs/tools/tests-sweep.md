@@ -3302,6 +3302,10 @@ report is ON only after `enter_gui()`").
   dependency the machine might not have is a check that silently stops
   running.
 
+  Phase 20 puts the guest behind a fake ROUTER that forwards nothing and
+  reports why: `ping` prints its words, a connect ends with the report, and
+  one quoting a port the guest never used changes nothing.
+
   Phase 18 floods UDP from six processes on four cores (KVM where there is
   one), each filling its datagrams with its own letter: every one must be on
   the wire once and whole, on both cards.

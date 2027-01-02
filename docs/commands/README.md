@@ -266,6 +266,7 @@ aliases.
 
 ### Networking
 
+- [`arp`](arp.md)
 - [`dhcp`](dhcp.md)
 - [`host`](host.md)
 - [`httpd`](httpd.md)

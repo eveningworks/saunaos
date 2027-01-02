@@ -52,6 +52,8 @@ separate messages rather than one:
 | `no nameserver configured` | `/etc/resolv.conf` has none — run `dhcp` |
 | `not found` | the server answered, and the name does not exist |
 | `no answer from <ip>` | the server did not reply at all |
+| `nameserver <ip>: no route to host` | no machine answers at that address, or a router cannot reach it |
+| `nameserver <ip>: connection refused` | the machine is there, and no name service runs on it |
 
 Under QEMU's user networking the nameserver is `10.0.2.3`, a forwarder
 that asks the *host's* resolver — so a lookup here is a real one against

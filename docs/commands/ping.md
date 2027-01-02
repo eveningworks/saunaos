@@ -81,9 +81,17 @@ rather than a timeout, because those are different problems:
 
     ping: no ARP reply for 10.0.2.99 -- is it on this subnet?
 
+When a router, or the machine itself, answers that the request cannot be
+delivered, the line says who said it and why. It counts as a loss:
+
+    from 10.0.2.2: icmp_seq=1 host unreachable
+
+The other reasons are `network unreachable`, `not allowed through` (a
+firewall) and `the packet went through too many routers`.
+
 ## See also
 
-`netctl` for the addresses this uses and the counters that say whether
+`arp` for who answers on this network, `netctl` for the addresses this uses and the counters that say whether
 frames moved at all, `host` for resolution on its own, `netd` for where
 the nameserver comes from, and `docs/conventions/INDEX.md`'s networking
 entry for how the layers below fit together.

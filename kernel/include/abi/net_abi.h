@@ -66,7 +66,9 @@ struct net_msg {
     uint32_t addr;  // in: the destination. out: the sender.
     uint16_t port;  // UDP: in the destination port, out the sender's.
                     // Ignored for ICMP, whose demux key is an
-                    // identifier the kernel owns.
+                    // identifier the kernel owns. When a receive fails
+                    // with a network error, `addr` is who reported it
+                    // and this its ICMP type << 8 | code.
     uint16_t pad;   // explicit, so the struct's size is not a
                     // compiler's opinion about alignment
 
@@ -98,7 +100,7 @@ struct net_msg {
 // default and range. A stream socket with it on asks a peer that has been
 // silent for IDLE seconds whether it is still there, then every INTVL
 // seconds; after CNT unanswered probes the connection is over and a
-// blocked read ends in ECONNRESET. Off by default: without it a peer that
+// blocked read ends in ETIMEDOUT. Off by default: without it a peer that
 // vanished (a pulled cable, a sleeping laptop) is never noticed by a
 // program that only reads. A socket from accept() has its listener's.
 #define NET_OPT_KEEPALIVE  1    // 0 or 1
@@ -176,8 +178,8 @@ struct net_linkcfg {
 #define NET_MOD_MEDIUM 2u
 #define NET_MOD_HIGH   3u   // fewest interrupts: most throughput per CPU
 
-// SYS_NET_ARP_PROBE's argument: which device to ask on, and the address
-// to ask about. `ip` is host byte order like every address above the
+// SYS_NET_ARP_PROBE's and SYS_NET_ARP_DEL's argument: which device, and
+// the address to ask about or forget. `ip` is host byte order like every address above the
 // wire here.
 struct net_arp_probe {
     char name[NET_ABI_NAME_MAX];

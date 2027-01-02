@@ -49,6 +49,7 @@ static const struct { uint16_t nr; uint32_t right; } RIGHT_ROWS[] = {
     { SYS_NET_CONFIG,    CRED_RIGHT_NET },
     { SYS_NET_RENAME,    CRED_RIGHT_NET },
     { SYS_NET_ARP_PROBE, CRED_RIGHT_NET },
+    { SYS_NET_ARP_DEL,   CRED_RIGHT_NET },
     { SYS_NET_LINK,      CRED_RIGHT_NET },
     { SYS_MOUNT,         CRED_RIGHT_MOUNT },
     { SYS_UMOUNT,        CRED_RIGHT_MOUNT },

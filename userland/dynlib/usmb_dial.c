@@ -61,8 +61,7 @@ int usmb_dial(const char *server, uint16_t port, unsigned timeout_ms, struct usm
     d->fd = sys_socket(NET_ABI_AF_INET, NET_ABI_SOCK_STREAM, NET_ABI_IPPROTO_TCP);
     if (d->fd < 0) { free(d); return USMB_E_NET; }
     if (sys_connect(d->fd, ip, port ? port : 445, timeout_ms) < 0) {
-        // The stack reports a connect nobody answered as ECONNRESET.
-        int timed_out = sys_errno() == ECONNRESET;
+        int timed_out = sys_errno() == ETIMEDOUT || sys_errno() == EHOSTUNREACH;
         d_close(d);
         return timed_out ? USMB_E_TIMEOUT : USMB_E_NET;
     }

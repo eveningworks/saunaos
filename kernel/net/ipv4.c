@@ -216,8 +216,10 @@ int ipv4_output(struct net_device *dev, uint32_t src_ip, uint32_t dst_ip, uint8_
         k_memcpy(mac, ETH_BROADCAST, NET_MAC_LEN);   // nothing to resolve
     } else if (dev == net_loopback()) {
         k_memcpy(mac, dev->mac, NET_MAC_LEN);
-    } else if (!arp_resolve(dev, next_hop, mac)) {
-        return -EAGAIN;  // request sent; retry
+    } else {
+        int r = arp_resolve(dev, next_hop, mac);
+        if (r < 0) return r;       // nobody there
+        if (!r) return -EAGAIN;    // request sent; retry
     }
 
     // Every fragment but the last carries a whole number of 8-byte

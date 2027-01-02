@@ -177,6 +177,7 @@
 #define LX_sys_umount LX_NEVER
 #define LX_sys_net_rename LX_NEVER
 #define LX_sys_net_arp_probe LX_NEVER
+#define LX_sys_net_arp_del LX_NEVER
 #define LX_sys_wait_ready LX_NEVER
 #define LX_sys_modload LX_NEVER
 #define LX_sys_modunload LX_NEVER

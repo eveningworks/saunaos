@@ -17,6 +17,12 @@
 // and the address is broadcast for again. RFC 4861's STALE and PROBE, as
 // Linux and Windows do for IPv4 too.
 //
+// NOBODY THERE IS AN ANSWER TOO. ARP_ASKS broadcasts a second apart, and
+// a second after the last: the entry is FAILED and every sender hears
+// EHOSTUNREACH until one more second has passed, so several connections to
+// one dead machine all end together. The next sender after that starts
+// over. Linux's NUD_FAILED, in the same three seconds.
+//
 // AN UNRESOLVED ADDRESS IS ALSO AN ENTRY, and that is what rate-limits
 // the requests. Without it every caller retry emits a fresh broadcast:
 // `ping` polls every 10 ms for a second, so two pings at an address
@@ -28,12 +34,19 @@
 #include "netdev.h"
 #include "clocksource.h"   // the ARP retransmit interval is real time
 #include "string.h"
+#include "errno.h"
+#include "query_abi.h"     // QUERY_ARP_*, the states
 #include "scheduler.h"     // the preemption guard around the cache
 
 #define ARP_CACHE_MAX 16
 #define ARP_RETRY_NS  (1000ull * 1000ull * 1000ull)   // one request a second
 #define ARP_STALE_NS  (30ull * 1000ull * 1000ull * 1000ull)   // RFC 4861's REACHABLE_TIME
 #define ARP_PROBES    3                               // ...and MAX_UNICAST_SOLICIT
+#define ARP_ASKS      3                               // ...and MAX_MULTICAST_SOLICIT
+// A search nobody has pursued for this long starts over: its old requests
+// say nothing about now. Longer than TCP's slowest retry (TCP_RTO_MAX_MS),
+// which is what pursues one for an open connection.
+#define ARP_SEARCH_NS (10ull * 1000ull * 1000ull * 1000ull)
 
 // The packet, for Ethernet/IPv4 only -- the general form carries
 // variable-length addresses, and every field below assumes 6 and 4.
@@ -57,9 +70,9 @@ struct arp_entry {
     struct net_device *dev;   // NULL means the slot is free
     uint32_t ip;
     uint8_t mac[NET_MAC_LEN];
-    uint8_t resolved;         // 0 = a request is outstanding, no MAC yet
-    uint8_t probes;           // unicast requests since it was last confirmed
-    uint64_t asked_ns;        // when the last request went out
+    uint8_t state;            // QUERY_ARP_*; `mac` means something when KNOWN
+    uint8_t probes;           // requests since it was last confirmed
+    uint64_t asked_ns;        // when the last request went out, or it FAILED
     uint64_t confirmed_ns;    // when the peer last said so itself
 };
 
@@ -88,6 +101,7 @@ static struct arp_entry *cache_slot(struct net_device *dev, uint32_t ip) {
     k_memset(e, 0, sizeof *e);
     e->dev = dev;
     e->ip = ip;
+    e->state = QUERY_ARP_ASKING;
     return e;
 }
 
@@ -96,7 +110,7 @@ static void cache_insert(struct net_device *dev, uint32_t ip, const uint8_t *mac
     scheduler_preempt_disable();
     struct arp_entry *e = cache_slot(dev, ip);
     k_memcpy(e->mac, mac, NET_MAC_LEN);
-    e->resolved = 1;
+    e->state = QUERY_ARP_KNOWN;
     e->probes = 0;
     e->confirmed_ns = clocksource_now_ns();
     scheduler_preempt_enable();
@@ -107,7 +121,7 @@ static void cache_insert(struct net_device *dev, uint32_t ip, const uint8_t *mac
 static void cache_refresh(struct net_device *dev, uint32_t ip, const uint8_t *mac) {
     scheduler_preempt_disable();
     struct arp_entry *e = cache_find(dev, ip);
-    if (e && e->resolved) cache_insert(dev, ip, mac);
+    if (e && e->state == QUERY_ARP_KNOWN) cache_insert(dev, ip, mac);
     scheduler_preempt_enable();
 }
 
@@ -155,7 +169,7 @@ static int resolve_locked(struct net_device *dev, uint32_t ip, uint8_t out_mac[N
     uint64_t now = clocksource_now_ns();
     int waiting = e && now - e->asked_ns < ARP_RETRY_NS;   // one is already in flight
 
-    if (e && e->resolved) {
+    if (e && e->state == QUERY_ARP_KNOWN) {
         int stale = now - e->confirmed_ns >= ARP_STALE_NS;
         if (!stale || waiting || e->probes < ARP_PROBES) {
             k_memcpy(out_mac, e->mac, NET_MAC_LEN);
@@ -166,11 +180,28 @@ static int resolve_locked(struct net_device *dev, uint32_t ip, uint8_t out_mac[N
             }
             return 1;
         }
-        e->resolved = 0;   // nobody there: ask everybody, below
+        e->state = QUERY_ARP_ASKING;   // not there: ask everybody, below
+        e->probes = 0;
     }
-    if (waiting) return 0;
+    if (waiting) return e->state == QUERY_ARP_FAILED ? -EHOSTUNREACH : 0;
+    if (e && e->state == QUERY_ARP_ASKING && e->probes >= ARP_ASKS &&
+        now - e->asked_ns < ARP_SEARCH_NS) {
+        e->state = QUERY_ARP_FAILED;
+        e->asked_ns = now;
+        return -EHOSTUNREACH;
+    }
+
+    // OUR OWN ADDRESS IS ANNOUNCED, NOT LOOKED FOR (sys_net_arp_probe()):
+    // no answer is the good one, and no entry waits for it.
+    if (ip == dev->ip) {
+        send_packet(dev, ARP_OP_REQUEST, ip, unknown, ETH_BROADCAST);
+        return 0;
+    }
 
     e = cache_slot(dev, ip);
+    if (e->state == QUERY_ARP_FAILED || now - e->asked_ns >= ARP_SEARCH_NS) e->probes = 0;
+    e->state = QUERY_ARP_ASKING;
+    e->probes++;
     e->asked_ns = now;
     send_packet(dev, ARP_OP_REQUEST, ip, unknown, ETH_BROADCAST);
     return 0;
@@ -186,22 +217,38 @@ int arp_resolve(struct net_device *dev, uint32_t ip, uint8_t out_mac[NET_MAC_LEN
 
 int arp_cache_count(void) {
     int n = 0;
-    for (int i = 0; i < ARP_CACHE_MAX; i++) if (g_cache[i].dev && g_cache[i].resolved) n++;
+    for (int i = 0; i < ARP_CACHE_MAX; i++) if (g_cache[i].dev) n++;
     return n;
 }
 
 int arp_cache_at(int index, struct arp_entry_view *out) {
     if (!out || index < 0) return 0;
-    int n = 0;
-    for (int i = 0; i < ARP_CACHE_MAX; i++) {
-        if (!g_cache[i].dev || !g_cache[i].resolved) continue;
-        if (n++ != index) continue;
-        out->ip = g_cache[i].ip;
-        k_memcpy(out->mac, g_cache[i].mac, NET_MAC_LEN);
-        out->dev = g_cache[i].dev->name;
-        return 1;
+    int n = 0, found = 0;
+    uint64_t now = clocksource_now_ns();
+    scheduler_preempt_disable();
+    for (int i = 0; i < ARP_CACHE_MAX && !found; i++) {
+        const struct arp_entry *e = &g_cache[i];
+        if (!e->dev || n++ != index) continue;
+        int known = e->state == QUERY_ARP_KNOWN;
+        out->ip = e->ip;
+        if (known) k_memcpy(out->mac, e->mac, NET_MAC_LEN);
+        else k_memset(out->mac, 0, NET_MAC_LEN);
+        k_strlcpy(out->dev, e->dev->name, sizeof out->dev);
+        out->state = e->state;
+        out->checking = known && e->probes > 0;
+        out->age_ns = now - (known ? e->confirmed_ns : e->asked_ns);
+        found = 1;
     }
-    return 0;
+    scheduler_preempt_enable();
+    return found;
+}
+
+int arp_forget(struct net_device *dev, uint32_t ip) {
+    scheduler_preempt_disable();
+    struct arp_entry *e = cache_find(dev, ip);
+    if (e) k_memset(e, 0, sizeof *e);
+    scheduler_preempt_enable();
+    return e != 0;
 }
 
 void arp_test_age(struct net_device *dev, uint32_t ip, uint64_t ns) {

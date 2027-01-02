@@ -21,6 +21,7 @@
 #define DNS_CLASS_IN 1
 #define DNS_MAX      512     // the classic UDP message limit; no EDNS0 here
 #define WAIT_MS      3000
+#define ARP_MS       4000   // past the kernel's three ARP requests, a second apart
 #define POLL_MS      10
 
 // A reply that made this many pointer jumps is looping or hostile.
@@ -132,17 +133,22 @@ int uresolv_lookup(const char *name, uint32_t server, uint32_t *out_ip) {
     int fd = sys_socket(NET_ABI_AF_INET, NET_ABI_SOCK_DGRAM, NET_ABI_IPPROTO_UDP);
     if (fd < 0) return -ENODEV;
 
+    // Connected, so that a server which is not there says so instead of
+    // costing the whole wait.
+    sys_connect(fd, server, DNS_PORT, 0);
+
     int64_t rc = -1;
-    for (int waited = 0; waited < WAIT_MS; waited += POLL_MS) {
+    for (int waited = 0; waited < ARP_MS; waited += POLL_MS) {
         rc = sys_sendto(fd, query, qlen, server, DNS_PORT);
         if (rc >= 0 || sys_errno() != EAGAIN) break;   // ARP still resolving
         sys_sleep_ms(POLL_MS);
     }
-    if (rc < 0) { sys_close(fd); return -EAGAIN; }
+    if (rc < 0) { int e = sys_errno(); sys_close(fd); return -e; }
 
     // Blocking, on what is LEFT of the budget each time round: a reply
     // that is not ours must not extend the deadline.
     uint32_t len = 0;
+    int why = EAGAIN;
     uint64_t deadline = sys_monotonic_ns() + (uint64_t)WAIT_MS * 1000000ull;
     for (;;) {
         uint64_t now = sys_monotonic_ns();
@@ -152,6 +158,7 @@ int uresolv_lookup(const char *name, uint32_t server, uint32_t *out_ip) {
         uint32_t src = 0;
         uint16_t port = 0;
         int64_t got = sys_recvfrom(fd, reply, sizeof reply, &src, &port, left ? left : 1);
+        if (got < 0) why = sys_errno();
         if (got <= 0) break;
 
         // Ours, and from the server we asked. A reply carrying somebody
@@ -163,7 +170,7 @@ int uresolv_lookup(const char *name, uint32_t server, uint32_t *out_ip) {
         }
     }
     sys_close(fd);
-    if (!len) return -EAGAIN;
+    if (!len) return -why;
 
     uint8_t rcode = reply[3] & 0x0F;
     if (rcode == 3) return -ENOENT;   // NXDOMAIN: the name does not exist

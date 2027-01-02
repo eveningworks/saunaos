@@ -144,14 +144,18 @@
                    // reader closed, or a socket this process has already
                    // shut down. Distinct from EBADF: the descriptor is
                    // fine, the CONVERSATION is over.
-#define ECONNRESET 104 // the peer aborted the connection, or stopped
-                   // answering long enough that the stack gave up. A
-                   // caller that would retry a timeout usually should
-                   // NOT retry this.
+#define ECONNRESET 104 // the peer aborted the connection. A caller that
+                   // would retry a timeout usually should NOT retry this.
 #define ECONNREFUSED 111 // nothing is listening on that port. The most
                    // useful message a network stack produces, and the
                    // reason it is separate from ECONNRESET: one means
                    // "try a different port", the other "try again".
+#define ENETUNREACH 101 // a router said it knows no way to that network
+#define EHOSTUNREACH 113 // no way to that machine: a router said so, or it is
+                   // on our own network and nobody answers for its address.
+                   // Distinct from ETIMEDOUT, where somebody may be there.
+#define EDESTADDRREQ 89 // a datagram written to a socket nobody has named a
+                   // destination for (connect())
 #define ENETDOWN 100 // the interface is administratively DOWN (`netctl down`):
                    // switched off on purpose, unlike a cable that is out
 #define ENOTCONN 107 // the socket is not connected, so there is no
@@ -161,7 +165,7 @@
 #define EADDRNOTAVAIL 99 // no network card here holds that address (bind())
 #define ENOPROTOOPT 92 // no such option, or not on this kind of socket
 #define ETIMEDOUT 110 // waited as long as allowed and nothing answered --
-                   // a network share's server, today (userfs). A
+                   // a TCP peer, or a network share's server (userfs). A
                    // caller may retry it, unlike ECONNRESET.
 
 #define ELOOP  40  // too many symbolic links resolving one path

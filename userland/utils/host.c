@@ -54,6 +54,11 @@ int main(int argc, char **argv) {
         printf("host: no answer from %u.%u.%u.%u\n",
                (used >> 24) & 0xFF, (used >> 16) & 0xFF, (used >> 8) & 0xFF, used & 0xFF);
         break;
+    case -ECONNREFUSED: case -EHOSTUNREACH: case -ENETUNREACH:
+        printf("host: nameserver %u.%u.%u.%u: %s\n",
+               (used >> 24) & 0xFF, (used >> 16) & 0xFF, (used >> 8) & 0xFF, used & 0xFF,
+               strerror(-rc));
+        break;
     default:
         printf("host: %s: %s\n", argv[1], strerror(-rc));
         break;
