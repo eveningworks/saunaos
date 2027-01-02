@@ -133,7 +133,9 @@ descriptor: a process opens it, reads and writes it, and a spawn can
 hand one to a child, which is what makes `inetd`'s handler an ordinary
 filter reading fd 0 and writing fd 1. The receive path is split across
 an interrupt, and a blocking receive parks on a channel with a deadline
-on the socket rather than a timer per wait.
+on the socket rather than a timer per wait. The machine reaches itself at
+`localhost` and at its own addresses, with no card or cable needed, and a
+port nobody listens on is refused at once.
 
 **Nothing invents an address.** A card comes up unconfigured and
 `/bin/netd` runs at boot to give it one: DHCP with real lease *renewal*

@@ -31,6 +31,9 @@ record type is a different program's question.
 honest at this scale and it is the first thing to revisit if anything
 ever resolves in a loop.
 
+**`localhost` is never looked up.** It, and any name ending in
+`.localhost`, is 127.0.0.1: this machine, with or without a network.
+
 **An address given as the name is not looked up.** `host 10.0.2.2` says
 so and stops, because asking a server to resolve an address is a
 question about a name that is already an answer — and the reply would be

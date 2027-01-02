@@ -1608,7 +1608,7 @@ def phase_server(r, disk, tmp):
                 (w.stdout + w.stderr)[-300:])
         return
 
-    extra = f",hostfwd=tcp::{SERVER_PORT}-:80"
+    extra = f",hostfwd=tcp::{SERVER_PORT}-:80,hostfwd=tcp::{REFUSED_PORT}-:81"
     sh, pidfile = launch(disk, tmp, "server", "e1000", None, netdev_extra=extra)
     try:
         # httpd holds the console, so the command is sent and not waited
@@ -1687,12 +1687,27 @@ def phase_server(r, disk, tmp):
             pass
         r.check("[server] a path leaving the served root is refused",
                 forbidden == 403, f"status {forbidden}")
+
+        # NOTHING LISTENS ON 81. SLIRP has taken the host's connection by
+        # the time it asks the guest, so the guest's reset shows here as the
+        # connection ending; unanswered, SLIRP asks again for over a minute.
+        refused = "still open after 15 s"
+        try:
+            with socket.create_connection(("127.0.0.1", REFUSED_PORT), timeout=15) as c:
+                refused = "ended" if c.recv(1) == b"" else "sent something"
+        except ConnectionError:
+            refused = "ended"
+        except OSError:
+            pass
+        r.check("[server] a connect to a port nobody listens on is refused",
+                refused == "ended", refused)
     finally:
         kill(pidfile)
         sh.close()
 
 
 INETD_PORT = 18090
+REFUSED_PORT = 18091      # forwarded to a guest port nobody listens on
 
 
 def phase_inetd(r, disk, tmp):

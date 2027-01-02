@@ -1219,6 +1219,7 @@ them by title.
 - [x] ~~Remote desktop: Tight encoding with JPEG, for a VNC viewer on a slow link~~ DONE 2026-10-09
 - [x] ~~`wget` following redirects, which most https URLs now answer with~~ DONE 2026-10-12 -- 20 by default, `--max-redirect`
 - [x] ~~A second NIC driver, to prove the interface isn't shaped around the first~~ DONE 2026-08-29 -- both landed together
+- [x] The loopback: 127.0.0.0/8, `localhost` and this machine's own addresses -- Linux's `lo`, listed nowhere
 
 ### Sound
 

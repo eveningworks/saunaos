@@ -13,6 +13,8 @@
 #include "rt/sys.h"
 #include "net_abi.h"
 #include <string.h>
+#include <strings.h>
+#include <netinet/in.h>   // INADDR_LOOPBACK
 
 #define DNS_PORT     53
 #define DNS_TYPE_A   1
@@ -90,8 +92,17 @@ static uint32_t skip_name(const uint8_t *msg, uint32_t len, uint32_t off) {
     }
 }
 
+static int is_localhost(const char *name) {
+    static const char LOCAL[] = "localhost";
+    size_t n = strlen(name), want = sizeof LOCAL - 1;
+    if (n && name[n - 1] == '.') n--;              // the root's own dot
+    if (n < want || strncasecmp(name + n - want, LOCAL, want) != 0) return 0;
+    return n == want || name[n - want - 1] == '.';
+}
+
 int uresolv_lookup(const char *name, uint32_t server, uint32_t *out_ip) {
     if (!name || !*name || !out_ip) return -EINVAL;
+    if (is_localhost(name)) { *out_ip = INADDR_LOOPBACK; return 0; }
     if (!server) server = uresolv_server();
     if (!server) return -ENODEV;
 

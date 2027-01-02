@@ -72,6 +72,16 @@ void arp_cache_flush(void);
 // One device's entries, for net_unregister() -- see arp.c.
 void arp_flush_device(const struct net_device *dev);
 
+// --- the loopback (loopback.c) -----------------------------------------
+// The device that carries what this machine sends to itself. Not in
+// net_device_at()'s table: it is no card.
+struct net_device *net_loopback(void);
+int net_addr_is_loopback(uint32_t ip);   // 127.0.0.0/8
+int net_addr_is_local(uint32_t ip);      // that, or a card of ours holds it
+// Deliver up to `budget` queued frames; how many it did. net_poll()'s.
+int net_loopback_poll(int budget);
+int net_loopback_pending(void);
+
 // --- IPv4 (ipv4.c) ----------------------------------------------------
 
 #define IP_PROTO_ICMP 1
@@ -121,12 +131,17 @@ void ipv4_frag_flush_device(const struct net_device *dev);
 int ipv4_output(struct net_device *dev, uint32_t src_ip, uint32_t dst_ip, uint8_t proto,
                 const void *payload, uint32_t len);
 
-// Which device reaches `dst`, and through which next-hop IP.
+// Which device reaches `dst`, and through which next-hop IP. An address
+// of our own is reached through the loopback.
 struct net_device *ipv4_route(uint32_t dst, uint32_t *out_next_hop);
 // The same for a sender whose address is already settled: the card that
 // holds `src` if it can reach `dst`, else ipv4_route()'s answer. `src` 0
-// is ipv4_route().
+// is ipv4_route(). NULL for a 127.x source and somebody else's address.
 struct net_device *ipv4_route_from(uint32_t src, uint32_t dst, uint32_t *out_next_hop);
+
+// The address a sender that named none has when it writes to `dst` by
+// `dev`: the card's own, or on the loopback the one being written to.
+uint32_t ipv4_source(const struct net_device *dev, uint32_t dst);
 
 // The one's-complement sum every header here carries.
 uint16_t net_checksum(const void *data, uint32_t len);
@@ -147,7 +162,9 @@ uint16_t net_checksum_two(const void *a, uint32_t a_len,
 #define ICMP_CODE_PORT        3   // with DEST_UNREACHABLE
 #define ICMP_CODE_REASSEMBLY  1   // with TIME_EXCEEDED
 
-void icmp_input(struct net_device *dev, uint32_t src_ip, const uint8_t *pkt, uint32_t len);
+// `dst_ip` is the address of ours it was sent to, which answers.
+void icmp_input(struct net_device *dev, uint32_t src_ip, uint32_t dst_ip,
+                const uint8_t *pkt, uint32_t len);
 
 // An error report to `dst_ip` -- port unreachable, reassembly timed
 // out. Takes the offending IPv4 datagram (or as much as is held),
@@ -170,7 +187,7 @@ int udp_input(struct net_device *dev, uint32_t src_ip, uint32_t dst_ip,
 
 // `dev` NULL routes by destination; naming one sends out that card
 // regardless, which is what a broadcast from an unaddressed device
-// needs. `src_ip` as ipv4_output()'s. Returns 0, or a negative errno
+// needs -- except to an address of ours, which no card reaches. `src_ip` as ipv4_output()'s. Returns 0, or a negative errno
 // (-EAGAIN while ARP resolves).
 int udp_output(struct net_device *dev, uint32_t src_ip, uint16_t src_port,
                uint32_t dst_ip, uint16_t dst_port, const void *payload, uint32_t len);

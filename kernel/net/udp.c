@@ -76,9 +76,10 @@ int udp_output(struct net_device *dev, uint32_t src_ip, uint16_t src_port,
 
     // Routed HERE, once: the checksum covers the source address, so the
     // card has to be known before ipv4_output() is asked.
-    if (!dev) dev = ipv4_route_from(src_ip, dst_ip, 0);
+    // An address of ours is the loopback's whatever card was named.
+    if (!dev || net_addr_is_local(dst_ip)) dev = ipv4_route_from(src_ip, dst_ip, 0);
     if (!dev) return -ENODEV;
-    if (!src_ip) src_ip = dev->ip;
+    if (!src_ip) src_ip = ipv4_source(dev, dst_ip);
 
     // From the heap: a datagram can be 64 KiB now that ipv4_output()
     // fragments, and a static that size would sit idle for every DNS

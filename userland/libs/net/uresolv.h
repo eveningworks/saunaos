@@ -20,6 +20,10 @@ extern "C" {
 // (`nameserver=10.0.2.3`), because there is one config parser here and
 // a second one for one field is the drift nobody looks for.
 //
+// `localhost`, and any name ending in `.localhost`, is 127.0.0.1 and never
+// asked for (RFC 6761): it must work with no server, and no server may say
+// that it is somewhere else.
+//
 // A ONLY. No AAAA (there is no IPv6), no MX, no TXT, no reverse
 // lookups -- a caller wants an address to connect to, and every other
 // record type is a different program's question.

@@ -368,9 +368,9 @@ int net_sock_bind(int sock, uint32_t addr, uint16_t port, const char *dev) {
     if (s->proto != IP_PROTO_UDP && s->proto != IP_PROTO_TCP) return -EINVAL;
 
     if (dev && dev[0] && !net_device_by_name(dev)) return -ENODEV;
-    // An address no card holds could never be written to, nor honestly
+    // An address that is not ours could never be written to, nor honestly
     // sent from (Linux refuses it too, unless ip_nonlocal_bind says not to).
-    if (addr && !net_device_by_ip(addr)) return -EADDRNOTAVAIL;
+    if (addr && !net_addr_is_local(addr)) return -EADDRNOTAVAIL;
 
     if (port) {
         if (port_taken(s->proto, port, sock)) return -EBUSY;
@@ -432,7 +432,7 @@ int net_sock_sendto(int sock, uint32_t src_ip, uint32_t dst_ip, uint16_t dst_por
     if (len > SOCK_MSG_MAX) return -EINVAL;
     if (!dst_ip) return -EINVAL;
     // bind()'s rule, or a program could send as somebody else.
-    if (src_ip && !net_device_by_ip(src_ip)) return -EADDRNOTAVAIL;
+    if (src_ip && !net_addr_is_local(src_ip)) return -EADDRNOTAVAIL;
 
     if (s->proto == IP_PROTO_ICMP) return send_icmp(s, src_ip, dst_ip, buf, len);
 

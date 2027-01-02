@@ -309,6 +309,11 @@ TESTS = [
     # flag. It was written when `run` had no scheduler slot, so
     # both checks measured nothing there.
     ("udp_test", None, None, None),
+    # The loopback, both ends of it: TCP, UDP and ping to 127.0.0.1 and to
+    # the card's own address, a refused port, and a reader slower than the
+    # sender's close. SPAWNED: it forks, and its receives block. Two of its
+    # checks wait 3 and 4 s on purpose: that is the lateness under test.
+    ("loopback_test", None, None, None),
     # Named shared memory across two processes, which is the only shape
     # that can see it working: one process mapping its own object twice
     # sees its own writes whether or not the frames are shared. SPAWNED

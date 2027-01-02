@@ -300,6 +300,11 @@ int net_tx(struct net_device *dev, const void *frame, uint32_t len) {
     return 0;
 }
 
+// Loopback frames one pass delivers. A bound, because each may queue
+// another: two ends that disagree would otherwise answer each other here
+// for ever, with no wire between them to pace it.
+#define NET_LO_BUDGET 512
+
 void net_poll(void) {
     // Re-entrancy guard: a ring-3 process is preemptible inside a
     // syscall, and both a socket call and scheduler_idle() reach here.
@@ -337,7 +342,16 @@ void net_poll(void) {
         g_rx_head = (g_rx_head + 1) % NET_RX_QUEUE;
     }
 
+    delivered += net_loopback_poll(NET_LO_BUDGET);
+
     __atomic_store_n(&in_poll, 0, __ATOMIC_RELEASE);
+    // Over the budget, or sent by a context this one preempted or was
+    // preempted by, whose own net_poll() found in_poll set: a reader or
+    // the next idle pass takes it from here.
+    if (net_loopback_pending()) {
+        clockevent_idle_wake_by(now);
+        delivered = 1;
+    }
     // WHAT WAS DELIVERED WAKES THE READERS, as Linux's sk_data_ready does.
     // net_rx()'s wake alone is lost twice over: one landing before a
     // reader parks finds nobody, and a reader it woke while ANOTHER

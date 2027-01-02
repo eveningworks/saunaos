@@ -13,6 +13,9 @@
 // the first device whose subnet contains the destination wins, and
 // only then does the default fall through to a gateway.
 //
+// AN ADDRESS OF OUR OWN IS NEITHER: it goes to the loopback
+// (loopback.c), whichever card holds it.
+//
 // A SENDER WITH AN ADDRESS OF ITS OWN KEEPS IT, and leaves by the card
 // that holds it when that card can reach the peer (ipv4_route_from()):
 // ipv4_input() takes a packet only on the card it is addressed to, so
@@ -73,11 +76,18 @@ uint16_t net_checksum_two(const void *a, uint32_t a_len,
 // 0 -- this card cannot reach it.
 static uint32_t next_hop_on(const struct net_device *d, uint32_t dst) {
     if (dst == IP_BROADCAST) return dst;
+    if (d == net_loopback()) return net_addr_is_local(dst) ? dst : 0;
     if ((d->ip & d->netmask) == (dst & d->netmask)) return dst;
     return d->gateway;
 }
 
+uint32_t ipv4_source(const struct net_device *dev, uint32_t dst) {
+    return dev == net_loopback() && !net_addr_is_loopback(dst) ? dst : dev->ip;
+}
+
 struct net_device *ipv4_route_from(uint32_t src, uint32_t dst, uint32_t *out_next_hop) {
+    if (net_addr_is_local(dst)) return ipv4_route(dst, out_next_hop);
+    if (net_addr_is_loopback(src)) return 0;   // 127.x means nothing on a wire
     struct net_device *d = net_device_by_ip(src);
     uint32_t next = d && dst && !d->admin_down ? next_hop_on(d, dst) : 0;
     if (!next) return ipv4_route(dst, out_next_hop);
@@ -87,6 +97,10 @@ struct net_device *ipv4_route_from(uint32_t src, uint32_t dst, uint32_t *out_nex
 
 struct net_device *ipv4_route(uint32_t dst, uint32_t *out_next_hop) {
     if (!dst) return 0;
+    if (net_addr_is_local(dst)) {
+        if (out_next_hop) *out_next_hop = dst;
+        return net_loopback();
+    }
 
     // A broadcast is not routed, it is put on a wire. The first
     // registered device is the only sensible default, and a caller that
@@ -133,10 +147,18 @@ void ipv4_input(struct net_device *dev, const uint8_t *pkt, uint32_t len) {
     if (total < ihl || total > len) return;    // trailing padding is fine; a lie is not
 
     uint32_t dst = net_ntohl(h.dst);
-    // Our own address, or a broadcast. A device with NO address still
-    // accepts broadcasts, which is the only way a DHCP offer can reach
-    // the client that asked for one.
-    if (dst != IP_BROADCAST && (!dev->ip || dst != dev->ip)) return;
+    if (dev == net_loopback()) {
+        if (!net_addr_is_local(dst)) return;
+    } else {
+        // Our own address, or a broadcast. A device with NO address still
+        // accepts broadcasts, which is the only way a DHCP offer can reach
+        // the client that asked for one.
+        if (dst != IP_BROADCAST && (!dev->ip || dst != dev->ip)) return;
+        // NOTHING OF OURS ARRIVES BY WIRE: a packet claiming an address of
+        // this machine is forged, and would otherwise reach a connection
+        // between two of its own programs. Linux calls it a martian source.
+        if (net_addr_is_local(net_ntohl(h.src))) return;
+    }
 
     // Checked AFTER the address, so nobody else's fragments cost memory.
     uint16_t frag = net_ntohs(h.flags_frag);
@@ -157,14 +179,8 @@ void ipv4_deliver(struct net_device *dev, const uint8_t *pkt,
     uint32_t plen = total - ihl;
 
     if (h.proto == IP_PROTO_ICMP) {
-        icmp_input(dev, src, payload, plen);
+        icmp_input(dev, src, dst, payload, plen);
     } else if (h.proto == IP_PROTO_TCP) {
-        // A segment for no connection is DROPPED rather than answered
-        // with a RST. A RST needs the segment's own sequence numbers
-        // reflected correctly, and getting that wrong is worse than
-        // staying quiet: this stack makes only outbound connections, so
-        // the only unmatched segments it sees are late ones from a
-        // connection it has already forgotten.
         (void)tcp_input(dev, src, dst, payload, plen);
     } else if (h.proto == IP_PROTO_UDP) {
         if (udp_input(dev, src, dst, payload, plen)) return;
@@ -173,7 +189,7 @@ void ipv4_deliver(struct net_device *dev, const uint8_t *pkt,
         // whole timeout, which is the case where the diagnosis matters
         // most. NEVER for a broadcast -- answering one would have every
         // host on the segment reply to a datagram sent to all of them.
-        if (dst != IP_BROADCAST && dst == dev->ip)
+        if (dst != IP_BROADCAST)
             icmp_send_error(dev, src, ICMP_DEST_UNREACHABLE, ICMP_CODE_PORT, pkt, total);
     }
 }
@@ -190,12 +206,16 @@ int ipv4_output(struct net_device *dev, uint32_t src_ip, uint32_t dst_ip, uint8_
     // the literal state a DHCP client is in until it has a lease.
     if (!dev->ip && dst_ip != IP_BROADCAST) return -ENODEV;
     if (!next_hop) return -ENODEV;
+    if (!src_ip) src_ip = ipv4_source(dev, dst_ip);
+    if (net_addr_is_loopback(src_ip) && dev != net_loopback()) return -ENODEV;
     if (len + sizeof(struct ipv4_header) > IP_DATAGRAM_MAX) return -EINVAL;
     if (dev->mtu <= sizeof(struct ipv4_header) + 8) return -EINVAL;
 
     uint8_t mac[NET_MAC_LEN];
     if (dst_ip == IP_BROADCAST) {
         k_memcpy(mac, ETH_BROADCAST, NET_MAC_LEN);   // nothing to resolve
+    } else if (dev == net_loopback()) {
+        k_memcpy(mac, dev->mac, NET_MAC_LEN);
     } else if (!arp_resolve(dev, next_hop, mac)) {
         return -EAGAIN;  // request sent; retry
     }
@@ -223,7 +243,7 @@ int ipv4_output(struct net_device *dev, uint32_t src_ip, uint32_t dst_ip, uint8_
         h->ttl = IP_DEFAULT_TTL;
         h->proto = proto;
         h->checksum = 0;
-        h->src = net_htonl(src_ip ? src_ip : dev->ip);
+        h->src = net_htonl(src_ip);
         h->dst = net_htonl(dst_ip);
         h->checksum = net_htons(net_checksum(h, sizeof *h));
         if (n) k_memcpy(g_datagram + sizeof *h, src + off, n);

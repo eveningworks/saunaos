@@ -33,13 +33,13 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 16 | 11 |
 | [Storage](#storage) | 98 | 88 |
 | [The GUI](#the-gui) | 275 | 480 |
-| [Hardware](#hardware) | 133 | 212 |
+| [Hardware](#hardware) | 132 | 213 |
 | [Tooling and docs](#tooling-and-docs) | 60 | 114 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **716** | **1225** |
+| **Total** | **715** | **1226** |
 <!-- END at-a-glance -->
 
 
@@ -1023,9 +1023,10 @@ run on, not by order.
 *35 done -- [roadmap-done.md](roadmap-done.md#usb)*
 
 ### Networking
+**Status (2027-01-02; `net:`):** last shipped: the loopback -- 127.x, `localhost` and a card's own address reach this machine, and a port nobody listens on is refused at once. Next: not picked -- the items below.
+
 **Needs:** nothing for the next item -- the stack, both NIC drivers and `ping` are built.
 
-- [ ] No loopback interface: a connect to `127.0.0.1` or to this machine's own address waits out its time -- Linux's `lo`
 - [ ] A transmit the driver refuses is a DROPPED frame (`rtl_usb` says -ENOSPC with every buffer busy) -- queue it in the stack
 - [ ] A watchdog for a USB NIC whose link stays up while traffic stops -- Linux's `dev_watchdog`; wait for a second sighting
 - [ ] An RTT estimate, and Nagle -- the retransmit timeout is a fixed floor with backoff
@@ -1054,7 +1055,7 @@ run on, not by order.
 - [ ] IPv6, or a written decision against it -- link-local, neighbour discovery and SLAAC first
 - [ ] Wi-Fi, or a written decision against it -- both laptops have an Intel card; the USB NICs stand in for it
 
-*37 done -- [roadmap-done.md](roadmap-done.md#networking)*
+*38 done -- [roadmap-done.md](roadmap-done.md#networking)*
 
 ### Sound
 

@@ -41,7 +41,8 @@ _Static_assert(sizeof(struct icmp_header) == 8, "ICMP echo header is 8 bytes on 
 
 static uint8_t g_msg[ICMP_ERR_MAX];
 
-void icmp_input(struct net_device *dev, uint32_t src_ip, const uint8_t *pkt, uint32_t len) {
+void icmp_input(struct net_device *dev, uint32_t src_ip, uint32_t dst_ip,
+                const uint8_t *pkt, uint32_t len) {
     if (len < sizeof(struct icmp_header)) return;
     if (net_checksum(pkt, len) != 0) return;
 
@@ -59,7 +60,9 @@ void icmp_input(struct net_device *dev, uint32_t src_ip, const uint8_t *pkt, uin
         r->type = ICMP_ECHO_REPLY;
         r->checksum = 0;
         r->checksum = net_htons(net_checksum(msg, len));
-        ipv4_output(dev, 0, src_ip, IP_PROTO_ICMP, msg, len);
+        // From the address that was asked, which on the loopback is not
+        // the device's one; a broadcast is answered from the card's.
+        ipv4_output(dev, dst_ip == IP_BROADCAST ? 0 : dst_ip, src_ip, IP_PROTO_ICMP, msg, len);
         kfree(msg);
         return;
     }
@@ -91,5 +94,6 @@ void icmp_send_error(struct net_device *dev, uint32_t dst_ip, uint8_t type,
 
     uint32_t total = (uint32_t)sizeof *h + body;
     h->checksum = net_htons(net_checksum(g_msg, total));
-    ipv4_output(dev, 0, dst_ip, IP_PROTO_ICMP, g_msg, total);
+    uint32_t asked = net_ntohl(*(const uint32_t *)(ip_datagram + 16));   // as icmp_input()
+    ipv4_output(dev, asked == IP_BROADCAST ? 0 : asked, dst_ip, IP_PROTO_ICMP, g_msg, total);
 }

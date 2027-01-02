@@ -372,7 +372,7 @@ static uint16_t tcp_checksum(uint32_t src, uint32_t dst, const uint8_t *seg, uin
 static uint32_t local_ip_for(uint32_t dst) {
     uint32_t next = 0;
     struct net_device *d = ipv4_route(dst, &next);
-    return d ? d->ip : 0;
+    return d ? ipv4_source(d, dst) : 0;
 }
 
 // One segment onto the wire, carrying `data_len` bytes of the send ring
@@ -619,6 +619,8 @@ static int tcp_connect_locked(int idx, uint32_t ip, uint16_t port) {
     if (c->state != TCP_STATE_CLOSED) return -EBUSY;
     uint32_t local_ip = c->local_ip ? c->local_ip : local_ip_for(ip);
     if (!local_ip) return -ENODEV;
+    // Its own two ends: nobody is listening on a port a client holds.
+    if (ip == local_ip && port == c->local_port) return -ECONNREFUSED;
     if (!bufs_alloc(c)) return -ENOMEM;
     c->local_ip = local_ip;
 
@@ -964,6 +966,32 @@ static void passive_open(struct tcp_conn *lis, uint32_t src_ip, uint16_t src_por
     arm_timer(c);
 }
 
+// A SEGMENT FOR NO CONNECTION IS ANSWERED WITH A RESET (RFC 9293
+// 3.10.7.1), or a client of a port nobody listens on waits out its whole
+// timeout. Its numbers are the segment's own reflected, which is what
+// makes the other end believe it. Never in answer to a reset.
+static void refuse_segment(uint32_t src_ip, uint32_t dst_ip,
+                           const struct tcp_header *in, uint32_t data_len) {
+    if ((in->flags & TH_RST) || src_ip == IP_BROADCAST) return;
+    struct tcp_header h;
+    k_memset(&h, 0, sizeof h);
+    h.src_port = in->dst_port;
+    h.dst_port = in->src_port;
+    h.offset = (uint8_t)((sizeof h / 4) << 4);
+    h.flags = TH_RST;
+    if (in->flags & TH_ACK) {
+        h.seq = in->ack;
+    } else {
+        h.flags |= TH_ACK;
+        h.ack = net_htonl(net_ntohl(in->seq) + data_len + ((in->flags & TH_SYN) ? 1u : 0u) +
+                          ((in->flags & TH_FIN) ? 1u : 0u));
+    }
+    uint16_t sum = tcp_checksum(dst_ip, src_ip, (const uint8_t *)&h, sizeof h);
+    h.checksum = net_htons(sum ? sum : 0xFFFF);
+    g_out_rsts++;
+    ipv4_output(0, dst_ip, src_ip, IP_PROTO_TCP, &h, sizeof h);
+}
+
 // RFC 9293's four cases: a segment of `len` sequence numbers at `seq` is
 // acceptable when any of it falls in [rcv_nxt, rcv_nxt + wnd); with
 // nothing in it, its sequence must; with a zero window, only an empty
@@ -1004,6 +1032,7 @@ static int tcp_input_locked(struct net_device *dev, uint32_t src_ip, uint32_t ds
                          pkt + sizeof h, doff - (uint32_t)sizeof h);
             return 1;
         }
+        refuse_segment(src_ip, dst_ip, &h, len - doff);
         return 0;
     }
 
