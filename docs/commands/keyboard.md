@@ -75,7 +75,8 @@ only the character column. That is the split `kbd` prints, and swapping
 layouts is the quickest way to see it.
 
 **Only Caps Lock has a state.** It capitalises letters, accented ones
-included, and lights the PS/2 LED; NumLock's off-state (the keypad as
+included, and lights the keyboard's own light, PS/2 or USB; a password
+field says while it is on. NumLock's off-state (the keypad as
 arrows) is deliberately not modelled -- the keypad always types the
 characters on its keycaps.
 

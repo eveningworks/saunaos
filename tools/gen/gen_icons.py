@@ -681,6 +681,14 @@ def icon_tb_hide():
     p = _Pen(); _eye(p); p.line((4, 20), (20, 4)); return p.done()
 
 
+def icon_tb_caps():
+    # Caps Lock's own legend: an outlined arrow up over a bar.
+    p = _Pen()
+    p.line((12, 3), (20, 11), (15.5, 11), (15.5, 16), (8.5, 16), (8.5, 11), (4, 11), (12, 3))
+    p.line((8.5, 20), (15.5, 20))
+    return p.done()
+
+
 def icon_tb_key():
     p = _Pen()
     p.circle(7.5, 12, 4)
@@ -1893,6 +1901,7 @@ ICONS = {
     "tb-drive": icon_tb_drive,
     "tb-disc": icon_tb_disc,
     "tb-show": icon_tb_show,
+    "tb-caps": icon_tb_caps,
     "tb-hide": icon_tb_hide,
     "tb-key": icon_tb_key,
     "tb-plug": icon_tb_plug,

@@ -30,11 +30,13 @@ and the serial console does not care who owns the keyboard.
 
 # Boots its own guests with -device qemu-xhci, so it is in the sweep
 # rather than the gate: three phases and two reboots per phase.
-RUNNER = {"covers": "xHCI, and a HID keyboard and mouse"}
+RUNNER = {"covers": "xHCI, and a HID keyboard and mouse, its Caps Lock light"}
 
 import argparse
 import os
 import re
+import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -46,7 +48,7 @@ import port_guard
 import vm as vm_mod
 from gui_debug import DebugConsole
 from qmp_test import QMPSession
-from harness import copy_disk  # noqa: E402
+from harness import copy_disk, poll  # noqa: E402
 
 REPO = toolpath.REPO
 
@@ -71,10 +73,11 @@ def check(name, ok, detail=""):
 class Guest:
     """One booted guest with USB attached, on a copy of disk.img."""
 
-    def __init__(self, instance, usb, kvm=False):
+    def __init__(self, instance, usb, kvm=False, extra=()):
         self.instance = instance
         self.usb = usb
         self.kvm = kvm
+        self.extra = list(extra)
         t = tempfile.NamedTemporaryFile(suffix=".img", delete=False)
         t.close()
         self.disk = t.name
@@ -83,7 +86,7 @@ class Guest:
     def _run(self, *args):
         cmd = [sys.executable, toolpath.tool("vm.py"),
                "--disk", self.disk, "--instance", str(self.instance),
-               "--usb", self.usb] + (["--kvm"] if self.kvm else []) + list(args)
+               "--usb", self.usb] + (["--kvm"] if self.kvm else []) + self.extra + list(args)
         return subprocess.run(cmd, capture_output=True, text=True,
                               cwd=REPO).stdout
 
@@ -669,6 +672,98 @@ def phase_wide(instance, kvm=False):
         g.cleanup()
 
 
+class LedWatch:
+    """The lock lights as QEMU has them: its VNC server tells a client that
+    asks for the LED-state pseudo-encoding (-261) each time a keyboard is
+    sent new ones. The DEVICE's own state, so nothing the driver says about
+    itself is taken for it. Caps Lock is bit 2."""
+
+    def __init__(self, port):
+        self.s = socket.create_connection(("127.0.0.1", port), timeout=10)
+        self._take(12)
+        self.s.sendall(b"RFB 003.008\n")
+        self._take(self._take(1)[0])
+        self.s.sendall(b"\x01")                      # security: none
+        assert self._take(4) == b"\0\0\0\0", "the VNC server refused"
+        self.s.sendall(b"\x01")                      # shared
+        head = self._take(24)
+        self._take(struct.unpack(">I", head[20:])[0])
+        self.s.sendall(struct.pack(">BxHi", 2, 1, -261))
+
+    def _take(self, n):
+        b = b""
+        while len(b) < n:
+            got = self.s.recv(n - len(b))
+            if not got:
+                raise EOFError("the VNC server closed")
+            b += got
+        return b
+
+    def wait(self, caps, timeout=10.0):
+        """The next state whose Caps bit is `caps`, or None."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            self.s.settimeout(max(0.05, end - time.monotonic()))
+            try:
+                # No frame is ever asked for, so an update is one LED rectangle.
+                kind, _, n, _, _, _, _, enc = struct.unpack(">BBHHHHHi", self._take(16))
+                led = self._take(1)[0]
+            except socket.timeout:
+                return None
+            assert (kind, n, enc) == (0, 1, -261), (kind, n, enc)
+            if bool(led & 4) == caps:
+                return led
+        return None
+
+
+def phase_lights(instance, kvm=False):
+    """A USB keyboard's Caps Lock light follows the key, and a keyboard
+    plugged in while it is on is lit too.
+
+    NO PS/2 CONTROLLER in this guest (i8042=off): QEMU keeps one set of
+    lights for every keyboard, so the PS/2 driver's own would pass for
+    these.
+    """
+    print("\nphase 10: the Caps Lock light")
+    g = Guest(instance, "xhci", kvm, extra=["--machine", "pc,i8042=off"])
+    try:
+        if not g.start():
+            return check("guest boots with a USB keyboard and no PS/2", False)
+        d, qmp = g.console(), g.qmp()
+        leds = LedWatch(5900 + vm_mod.VNC_DISPLAY + g.instance)
+
+        def locks():
+            return ((d.send("sh config get input.locks") or "").split() or ["?"])[0]
+
+        check("Caps Lock starts off", locks() == "0", locks())
+        qmp.send_key("caps_lock")
+        on = leds.wait(True)
+        check("Caps Lock lights the USB keyboard", on is not None, f"lights {on}")
+        check("...and the kernel reports it on", locks() == "4", locks())
+        qmp.send_key("caps_lock")
+        off = leds.wait(False)
+        check("pressed again, the light goes out", off is not None, f"lights {off}")
+        check("...and the kernel reports it off", locks() == "0", locks())
+
+        # A KEYBOARD PLUGGED IN WHILE IT IS ON. QEMU's one set of lights
+        # cannot show this (the first keyboard has lit them already), so the
+        # driver's line per keyboard is read: what it sent, and no refusal.
+        qmp.send_key("caps_lock")
+        check("on again", leds.wait(True) is not None)
+        qmp.device_add("usb-kbd", "kbd2", bus="xhci.0")
+        def lights():
+            return re.findall(r"usb-keyboard .*lights (\S+.*?)\s*$", d.send("usb") or "", re.M)
+        poll(lambda: lights() == ["0x4", "0x4"] or None, 15, 0.3)
+        check("a keyboard plugged in while Caps Lock is on is lit too", lights() == ["0x4", "0x4"], str(lights()))
+        log = d.send("sh dmesg") or ""
+        check("no keyboard refused its lights, and no lock was taken in the wrong context",
+              "refused its lock lights" not in log and "atomic context" not in log,
+              next((ln for ln in log.splitlines() if "refused its" in ln or "atomic context" in ln), ""))
+        return True
+    finally:
+        g.cleanup()
+
+
 def phase_asked(instance, kvm=False):
     """Three claimed devices asked for their descriptors at once.
 
@@ -694,7 +789,7 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--instance", default="auto")
     ap.add_argument("--phase", choices=("all", "keyboard", "wrap", "mouse",
-                                        "hotplug", "hub", "wide", "netreplug", "netd", "asked"),
+                                        "hotplug", "hub", "wide", "netreplug", "netd", "asked", "lights"),
                     default="all")
     # The INTx storm class this driver's acknowledge path guards against
     # is INVISIBLE under TCG -- virtio-input's version of it hung 3 boots
@@ -736,6 +831,8 @@ def main():
         phase_netd(inst, args.kvm)
     if args.phase in ("all", "asked"):
         phase_asked(inst, args.kvm)
+    if args.phase in ("all", "lights"):
+        phase_lights(inst, args.kvm)
 
     failed = [n for n, ok, _ in results if not ok]
     print(f"\nusb_test: {len(results) - len(failed)}/{len(results)} checks passed")

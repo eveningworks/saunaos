@@ -55,6 +55,8 @@ int  wm_keys_private(void);
 // For `gui login --json`: the mode, the account shown, the error line,
 // BUSY, the characters typed, and each control's rect by name.
 int  wm_login_state(int *mode, const char **account, const char **err, int *busy, int *typed);
+// "Caps Lock is on" is written under the field.
+int  wm_login_caps(void);
 // The backdrop: whether the last open found it ready, stale or none,
 // how many the worker has made, and whether one is being made.
 void wm_login_backdrop(const char **at_open, unsigned *made, int *busy);

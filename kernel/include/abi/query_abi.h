@@ -747,7 +747,8 @@ struct query_firmware {
 // the debug console's and a remote desktop's count, as a person at
 // another machine is one). Windows' GetLastInputInfo, logind's idle
 // hint: "has anyone touched this machine?" -- netheal asks it before
-// restarting. SCALAR (struct query_input); `config get input.events`.
+// restarting. Also the LOCK STATE: a password field asks it whether Caps
+// Lock is on. SCALAR (struct query_input); `config get input.events`.
 #define QUERY_INPUT 69
 // THE EMBEDDED CONTROLLER the AML interpreter serves
 // (kernel/acpi/uacpi_ec.c). SCALAR (struct query_acpi_ec); `via` 0 means
@@ -783,7 +784,9 @@ struct query_firmware {
 struct query_input {
     uint64_t events;    // key presses, moves, button changes, wheel notches
     uint64_t last_ms;   // sys_monotonic ms of the last one; 0 for none
+    uint64_t locks;     // QUERY_INPUT_LOCK_* now on, which the lights show
 };
+#define QUERY_INPUT_LOCK_CAPS 0x04
 
 struct query_imgcache {
     char     path[QUERY_IMGCACHE_PATH_MAX];

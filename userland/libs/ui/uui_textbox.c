@@ -8,9 +8,11 @@
 #include "ui/uui_widget.h"  // the ops tables at the bottom of this file
 #include "ui/uui_route.h"   // UUI_NOWHERE, for edit_target
 #include "keyboard.h" // KEY_* codes, as delivered by WIN_EV_KEY
+#include "query_abi.h"  // QUERY_INPUT: is Caps Lock on
+#include "rt/sys.h"
 #include "base/uutf8.h"   // a masked field's stars, and cutting on a boundary
 #include "base/udclick.h"
-#include "media/icon_cache.h"   // the eye: the theme's tb-show / tb-hide
+#include "media/icon_cache.h"   // the eye: the theme's tb-show / tb-hide, and tb-caps
 
 // Caret width in pixels -- a bar, not a block, so it sits between
 // characters rather than covering one.
@@ -221,10 +223,22 @@ static int eye_hit(const struct uui_textbox *f, int cx, int cy) {
     return eye_on(f) && s > 0 && uui_hit(x, y, s, s, cx, cy);
 }
 
+int uui_textbox_caps_lock(const struct uui_textbox *f) {
+    struct query_input in;
+    if (!f->masked || !f->active || f->disabled) return 0;
+    return sys_query_record(QUERY_INPUT, 0, &in, sizeof in) >= (int)sizeof in && (in.locks & QUERY_INPUT_LOCK_CAPS);
+}
+
+// CAPS LOCK'S MARK: left of the eye, or in its place on an empty field.
+static void caps_rect(const struct uui_textbox *f, int *x, int *y, int *s) {
+    eye_rect(f, x, y, s);
+    if (eye_on(f)) *x -= *s;
+}
+
 // The pixels the text gets: the box less its padding, and less the
 // caret when there is one -- a caret at the very end of a full value
 // has to land inside the field rather than on its border -- and less
-// the eye.
+// the eye and Caps Lock's mark.
 static int field_avail(const struct uui_textbox *f) {
     int avail = f->w - text_left(f) - UUI_TEXTBOX_PAD - (f->active ? CARET_W : 0);
     if (eye_on(f)) {
@@ -232,6 +246,7 @@ static int field_avail(const struct uui_textbox *f) {
         eye_rect(f, &x, &y, &s);
         avail -= s + ugfx_px(3);
     }
+    if (uui_textbox_caps_lock(f)) avail -= f->h - 2 * ugfx_px(3);
     return avail > 0 ? avail : 0;
 }
 
@@ -465,6 +480,14 @@ void uui_textbox_draw(struct ugfx_surface *s, const struct uui_textbox *f0) {
         const struct uimg *eye = icon_get(f0->revealed ? "tb-hide" : "tb-show", es - ugfx_px(4));
         if (eye) ugfx_blit_tinted(s, ex + (es - eye->w) / 2, ey + (es - eye->h) / 2, eye->w, eye->h, eye->px, eye->w,
                                   f0->revealed ? UTHEME_ACCENT : uui_state_bg(fg, UUI_STATE_DISABLED));
+    }
+
+    if (uui_textbox_caps_lock(f0)) {
+        int mx, my, ms;
+        caps_rect(f0, &mx, &my, &ms);
+        const struct uimg *mark = icon_get("tb-caps", ms - ugfx_px(4));
+        if (mark) ugfx_blit_tinted(s, mx + (ms - mark->w) / 2, my + (ms - mark->h) / 2, mark->w, mark->h, mark->px,
+                                   mark->w, utheme_severity(UTHEME_SEV_WARNING));
     }
 
     if (f->active) {

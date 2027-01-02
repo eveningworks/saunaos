@@ -150,6 +150,15 @@ LIBC_OWN = ["userland/libs/libc/stat.c", "userland/libs/libc/time.c", "userland/
 # Each control: (source, before, after, cases that must go red). The edit
 # is applied to a COPY; the checked-in file is never touched.
 CONTROLS = [
+    # Caps Lock's mark over the end of a long password, and on every field.
+    ("userland/libs/ui/uui_textbox.c",
+     "    if (uui_textbox_caps_lock(f)) avail -= f->h - 2 * ugfx_px(3);",
+     "",
+     ["textbox_reveal"]),
+    ("userland/libs/ui/uui_textbox.c",
+     "    if (!f->masked || !f->active || f->disabled) return 0;",
+     "",
+     ["textbox_reveal"]),
     # A dialog's Esc that a control had already used: the list closed and the dialog with it.
     ("userland/libs/ui/uapp_window.c",
      "    if (!t->key_taken && key == 0x1B && w->desc.cancel_button) {",

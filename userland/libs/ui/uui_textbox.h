@@ -184,6 +184,11 @@ uint32_t uui_textbox_c_bg(const struct uui_textbox *f);
 uint32_t uui_textbox_c_fg(const struct uui_textbox *f);
 uint32_t uui_textbox_c_border(const struct uui_textbox *f);
 
+// 1 while a password is being typed here with CAPS LOCK on: the field then
+// draws an amber mark by its eye. For a screen that says it in words too
+// (the sign-in screen). Asks the kernel each time, so what it says is now.
+int uui_textbox_caps_lock(const struct uui_textbox *f);
+
 int uui_textbox_hit(const struct uui_textbox *f, int cx, int cy);
 // Over its TEXT -- the I-beam's place -- rather than its show-password eye,
 // which is a button and takes the arrow. For a field drawn outside a uapp

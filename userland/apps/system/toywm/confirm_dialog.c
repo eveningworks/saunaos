@@ -216,6 +216,10 @@ static void close_dialog(void) {
     WM_REDRAW();
 }
 
+int confirm_dialog_caps(void) {
+    return confirm_dialog_open && g_d.pw_on && !g_d.busy && uui_textbox_caps_lock(&g_pw);
+}
+
 // A padlock, from rectangles: the shackle's two sides and top over the body.
 static void draw_lock(int x, int y, int size, uint32_t c) {
     int t = size / 12 > 1 ? size / 12 : 2;
@@ -277,9 +281,16 @@ static void draw_detailed(void) {
         ugfx_draw_string_clipped(s, tx, g_d.pw_label_y, tw, g_d.pw_label, text, UTHEME_WHITE);
         ugfx_set_font(was);
         uui_textbox_draw(s, &g_pw);
-        if (g_d.pw_err[0])
+        // One line under the field: what was wrong, then Caps Lock.
+        int ex = tx;
+        if (g_d.pw_err[0]) {
             ugfx_draw_string_clipped(s, tx, g_d.pw_err_y, tw, g_d.pw_err,
                                      utheme_severity(UTHEME_SEV_ERROR), UTHEME_WHITE);
+            ex += ugfx_text_width(g_d.pw_err) + ugfx_px(12);
+        }
+        if (confirm_dialog_caps() && ex < tx + tw)
+            ugfx_draw_string_clipped(s, ex, g_d.pw_err_y, tx + tw - ex, "Caps Lock is on",
+                                     utheme_severity(UTHEME_SEV_WARNING), UTHEME_WHITE);
     }
     int foot_y = g_btns[BTN_YES].y - ugfx_px(12);
     ugfx_fill_rect(s, g_x, foot_y, g_w, g_y + g_h - foot_y, UTHEME_PANEL_BG);
@@ -385,6 +396,7 @@ int confirm_dialog_key(int key, uint8_t mods) {
         WM_REDRAW();
         return 1;
     }
+    if (key == KEY_CAPS_LOCK) { confirm_dialog_damage(); WM_REDRAW(); return 1; }   // confirm_dialog_caps()
     if (key == '\n' || key == '\r') { commit(BTN_YES); return 1; }
     if (!g_d.busy && uui_textbox_key_mods(&g_pw, key, mods)) {
         uui_caret_reset();

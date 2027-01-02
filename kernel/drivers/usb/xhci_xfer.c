@@ -459,12 +459,27 @@ int xhci_slot_usable(usb_dev_t dev) {
     return hc && slot && slot <= hc->nslots && hc->slots[slot].in_use && !hc->slots[slot].ep0_dead;
 }
 
+static int control_locked(struct xhci_hc *hc, struct xhci_slot *sl, usb_dev_t dev,
+                          const uint8_t setup[8], void *buf, uint16_t len, int in);
+
+// ONE TRANSFER AT A TIME PER DEVICE: its interfaces share endpoint 0, and
+// their drivers run in different contexts -- a headset's volume in a system
+// call, its keyboard's lights in the deferred work.
 int xhci_control(usb_dev_t dev, const uint8_t setup[8],
                  void *buf, uint16_t len, int in) {
     struct xhci_hc *hc = xhci_hc_of(dev);
     uint8_t slot = USB_DEV_SLOT(dev);
     if (!hc || !slot || slot > hc->nslots || !hc->slots[slot].in_use) return -1;
     struct xhci_slot *sl = &hc->slots[slot];
+    kmutex_lock(&sl->ep0_lock);
+    int rc = sl->in_use ? control_locked(hc, sl, dev, setup, buf, len, in) : -1;
+    kmutex_unlock(&sl->ep0_lock);
+    return rc;
+}
+
+static int control_locked(struct xhci_hc *hc, struct xhci_slot *sl, usb_dev_t dev,
+                          const uint8_t setup[8], void *buf, uint16_t len, int in) {
+    uint8_t slot = USB_DEV_SLOT(dev);
     if (sl->ep0_dead) return -1;
 
     // The SETUP packet rides in the TRB itself (IDT), so there is no
@@ -1090,6 +1105,10 @@ void xhci_disable_slot(usb_dev_t dev) {
                     "frames, the controller may still be writing them\n",
                     slot, xhci_completion_name((uint32_t)cc));
 
+    // A control transfer still waiting on this device ends first (at worst at
+    // its deadline): the ring it reads is freed below.
+    kmutex_lock(&sl->ep0_lock);
+
     for (int i = 0; i < MAX_EPS; i++) {
         struct xhci_ep *e = &hc->eps[i];
         if (!e->in_use || e->slot != slot) continue;
@@ -1109,7 +1128,8 @@ void xhci_disable_slot(usb_dev_t dev) {
         if (sl->out_ctx_phys) pmm_free_contiguous(sl->out_ctx_phys, 1);
         if (sl->ep0.phys)     pmm_free_contiguous(sl->ep0.phys, 1);
     }
-    k_memset(sl, 0, sizeof *sl);
+    k_memset(sl, 0, offsetof(struct xhci_slot, ep0_lock));
+    kmutex_unlock(&sl->ep0_lock);
 }
 
 // --- interrupts -------------------------------------------------------
@@ -1414,6 +1434,7 @@ void xhci_poll_source(void) {
     usb_hid_service_all();
     usb_hub_service();
     xhci_deferred_work();
+    usb_hid_leds_flush();
     // The given-up heartbeat is the one deferred job due at a time.
     for (unsigned i = 0; i < g_nxhci; i++)
         if (g_xhcis[i]->wedged) clockevent_idle_wake_by(clocksource_now_ns() + 1000000000ull);

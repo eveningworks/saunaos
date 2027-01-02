@@ -9,6 +9,11 @@
 // field that kept showing after new text passes the toggle, so set_text
 // and emptying it must hide it; an eye on an EMPTY field would show for
 // nothing, so it must be absent until something is typed.
+//
+// And CAPS LOCK (2027-01-02, mockup C): a field that said it always passes
+// "it says so", so an ordinary field, one without the keys and a greyed one
+// must not; a mark drawn OVER a long password passes too, so the text must
+// give it its room, and take it back.
 #include <stdint.h>
 #include <string.h>
 #include "ui/ugfx.h"
@@ -82,6 +87,27 @@ int main(int argc, char **argv) {
     uitest_key(&win, '\b', 0);
     uitest_key(&win, '\b', 0);
     utest_check(!g_tb.revealed && !g_tb.len, "emptied by Backspace: hidden, for the next password");
+
+    // --- Caps Lock ------------------------------------------------------
+    utest_check(!uui_textbox_caps_lock(&g_tb), "Caps Lock off: the field says nothing");
+    for (int i = 0; i < 60; i++) uitest_key(&win, 'a', 0);   // longer than the field
+    uint32_t off = text_sum(&win);
+    uitest_caps_lock(1);
+    utest_check(uui_textbox_caps_lock(&g_tb), "Caps Lock on: a password field with the keys says so");
+    utest_check(text_sum(&win) != off, "...and a long password gives the mark its room");
+    int box = g_tb.h - 2 * ugfx_px(3), mark_x = g_tb.x + g_tb.w - ugfx_px(3) - 2 * box, ink = 0;
+    for (int y = g_tb.y + 3; y < g_tb.y + g_tb.h - 3; y++)
+        for (int x = mark_x; x < mark_x + box; x++) ink += uitest_pixel_at(&win, x, y) != uitest_pixel_at(&win, mark_x, g_tb.y + 3);
+    utest_check(ink == 0, "...no star or caret where the mark goes (its icon is the theme's, not here)");
+    g_tb.active = 0;
+    utest_check(!uui_textbox_caps_lock(&g_tb), "a field without the keys does not");
+    g_tb.active = 1; g_tb.disabled = 1;
+    utest_check(!uui_textbox_caps_lock(&g_tb), "nor a greyed one");
+    g_tb.disabled = 0; g_tb.masked = 0;
+    utest_check(!uui_textbox_caps_lock(&g_tb), "nor an ordinary one");
+    g_tb.masked = 1;
+    uitest_caps_lock(0);
+    utest_check(text_sum(&win) == off, "off again: the field as it was");
 
     return uitest_end();
 }

@@ -18,7 +18,8 @@ person through the desktop (toywm's wm_priv.c). So:
   * Allow: the Disks window comes, and the process behind it is ROOT;
   * WITH A PASSWORD (users D2a): the prompt asks for user's, a wrong one
     typed and Entered comes back as "Wrong password" with the field
-    emptied, its dots drawn and then gone; the right one and Allow
+    emptied, its dots drawn and then gone; Caps Lock, by the real key,
+    adds its words on that line and takes them off; the right one and Allow
     bring Disks, as root.
   * WHAT THE PROMPT ASKS (login.admin_prompt, 2026-11-26), from Settings >
     Users' drop-down: choosing "Password, then Allow for 5 minutes" asks
@@ -61,7 +62,7 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 from gui_debug import DebugConsole, enter_gui  # noqa: E402
 from qmp_test import QMPSession  # noqa: E402
 import port_guard  # noqa: E402
-from harness import Results  # noqa: E402
+from harness import Results, poll  # noqa: E402
 from PIL import Image  # noqa: E402
 
 DISKS = "/bin/wm/apps/disks"
@@ -276,6 +277,21 @@ def password_round(dbg, qmp, tmp):
         # The caret stays (a 2-pixel bar); five dots are what must go.
         check("...with its dots gone, the caret alone left", left + 20 <= typed_dark,
               f"{left} dark pixels now, {typed_dark} with five typed")
+        # CAPS LOCK, in the theme's warning ink on the line under the field.
+        def warn():
+            qmp.screenshot(shot)
+            img = Image.open(shot).convert("RGB")
+            return sum(1 for x in range(pw["x"], pw["x"] + pw["w"]) for y in range(pw["y"] + pw["h"] + 2, pw["y"] + 2 * pw["h"])
+                       if all(abs(a - b) <= 40 for a, b in zip(img.getpixel((x, y)), (160, 92, 0))))
+        before = warn()
+        qmp.send_key("caps_lock")
+        said = poll(lambda: (lambda v: v if v.get("caps") else None)(dialog(dbg).get("password") or {}), 10, 0.2)
+        on = warn()
+        check("Caps Lock is said beside it, the error kept", bool(said) and "Wrong password" in said.get("error", "")
+              and on > before + 40, f"{said}, {before} -> {on} pixels")
+        qmp.send_key("caps_lock")
+        gone = poll(lambda: (dialog(dbg).get("password") or {}).get("caps") is False or None, 10, 0.2)
+        check("...and not once it is off", bool(gone) and warn() <= before + 4, str(dialog(dbg).get("password")))
     type_text(dbg, PW)
     pick(dbg, "Allow")
     wins = _res.check_eventually("the right password and Allow: the Disks window comes",

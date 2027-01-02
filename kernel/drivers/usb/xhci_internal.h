@@ -136,6 +136,9 @@ struct xhci_slot {
     // then ended the first one's wait.
     volatile struct xhci_completion xfer_done;
     uint8_t  ep0_dead;      // a control transfer timed out (xhci_slot_usable())
+    // One control transfer at a time (xhci_control()). LAST, and outlives the
+    // device: xhci_disable_slot() clears what is before it, under it.
+    struct kmutex ep0_lock;
 };
 
 

@@ -104,6 +104,7 @@ static int trial_left(void);
 
 #define WHITE ugfx_rgb(255, 255, 255)
 #define SOFT  ugfx_rgb(223, 230, 238)
+#define AMBER ugfx_rgb(250, 214, 165)   // the line under the field
 
 static int u(void) { return ugfx_px(8); }
 
@@ -708,7 +709,12 @@ static void login_draw(struct ugfx_surface *s, int cx, int top, int pic_r) {
         ugfx_fill_rect(s, ax + al - i - ugfx_px(1), ay + i, ugfx_px(2), 1, WHITE);
     }
     const char *line = g_signed_in ? "Signing in..." : g_busy ? "Checking..." : g_err;
-    if (line[0]) text_c(s, cx, f->y + f->h + u(), line, g_err[0] && !g_busy ? ugfx_rgb(250, 214, 165) : SOFT);
+    int y = f->y + f->h + u();
+    if (line[0]) {
+        text_c(s, cx, y, line, g_err[0] && !g_busy ? AMBER : SOFT);
+        y += ch + u() / 2;
+    }
+    if (wm_login_caps()) text_c(s, cx, y, "Caps Lock is on", AMBER);
 }
 
 // The trial's question (mockup A): a screen in the picture's disc, the
@@ -978,6 +984,7 @@ void wm_login_damage(void) { if (wm_login_open) WM_REDRAW(); }
 int wm_login_key(int key, uint8_t mods) {
     if (!wm_login_open) return 0;
     if (g_trial_on) return 1;   // no key answers the question (g_trial_on's comment)
+    if (key == KEY_CAPS_LOCK) { WM_REDRAW(); return 1; }   // what wm_login_caps() says changed
     if (key == '\n' || key == '\r') { submit(); return 1; }
     if (!g_busy && !g_signed_in && uui_textbox_key_mods(&g_pw, key, mods)) {
         g_err[0] = '\0';
@@ -988,6 +995,10 @@ int wm_login_key(int key, uint8_t mods) {
 }
 
 int wm_login_covers(void) { return wm_login_open; }
+
+int wm_login_caps(void) {
+    return wm_login_open && !g_trial_on && !g_busy && !g_signed_in && uui_textbox_caps_lock(&g_pw);
+}
 
 int wm_login_text_at(int mx, int my) {
     return wm_login_open && g_r[C_FIELD].w > 0 && uui_textbox_text_at(&g_pw, mx, my);

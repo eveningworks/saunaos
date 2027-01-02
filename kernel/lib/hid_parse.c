@@ -22,6 +22,7 @@
 #define TYPE_LOCAL  2
 
 #define MAIN_INPUT            0x8
+#define MAIN_OUTPUT           0x9
 #define MAIN_COLLECTION       0xA
 #define MAIN_END_COLLECTION   0xC
 
@@ -38,6 +39,7 @@
 
 #define PAGE_GENERIC_DESKTOP 0x01
 #define PAGE_KEYBOARD        0x07
+#define PAGE_LED             0x08
 #define PAGE_BUTTON          0x09
 #define PAGE_CONSUMER        0x0C
 
@@ -118,6 +120,7 @@ int hid_parse_report_descriptor(const uint8_t *desc, uint32_t len,
     // G305 has) would otherwise keep matching after its mouse ended.
     int depth = 0, want_depth = -1, matched = 0;
     uint16_t bit_off = 0;       // within the current report's body
+    uint16_t out_off = 0;       // the same, for its Output report
     uint8_t  cur_id = 0;
 
     const uint16_t want_usage = want_mouse ? USAGE_MOUSE : USAGE_KEYBOARD;
@@ -152,7 +155,7 @@ int hid_parse_report_descriptor(const uint8_t *desc, uint32_t len,
                 // EACH REPORT ID IS ITS OWN REPORT, so the bit offset
                 // starts again. Carrying it across is how every field
                 // after the first ID ends up read from the wrong place.
-                if (report_id != cur_id) { cur_id = report_id; bit_off = 0; }
+                if (report_id != cur_id) { cur_id = report_id; bit_off = out_off = 0; }
                 // THE ID USUALLY ARRIVES AFTER ITS COLLECTION OPENS --
                 // `05 01 09 02 a1 01 85 02` is the ordinary shape, so
                 // reading it only at the collection catches a 0 that
@@ -189,7 +192,7 @@ int hid_parse_report_descriptor(const uint8_t *desc, uint32_t len,
                     matched = 1;
                     want_depth = depth;
                     out->report_id = report_id;
-                    bit_off = 0;
+                    bit_off = out_off = 0;
                 }
                 depth++;
                 break;
@@ -280,6 +283,37 @@ int hid_parse_report_descriptor(const uint8_t *desc, uint32_t len,
                 }
                 break;
             }
+
+            case MAIN_OUTPUT: {
+                uint32_t flags = item_data(data, nbytes);
+                uint32_t bits = report_size * report_count;
+                if (report_size > 32 || report_count > 512 || bits > 4096) {   // as for an Input
+                    out_off = 0xFFFF;
+                    break;
+                }
+                if (out_off == 0xFFFF) break;
+                int leds = 0;
+                if (matched && usage_page == PAGE_LED && report_size == 1 &&
+                    (flags & INPUT_VARIABLE) && !(flags & INPUT_CONSTANT)) {
+                    // One usage a bit, in order, from the range or the list.
+                    for (uint32_t k = 0; k < report_count; k++) {
+                        uint32_t u = have_range ? usage_min + k : k < local_count ? local_usages[k] & 0xFFFF : 0;
+                        if (have_range && u > usage_max) break;
+                        if (u < HID_LED_NUM + 1 || u > HID_LED_SCROLL + 1) continue;
+                        // One report carries them: the first that has any.
+                        if (out->led_bits && out->led_report_id != report_id) continue;
+                        field_set(&out->leds[u - 1], (uint16_t)(out_off + k), 1, 1, 0);
+                        out->led_report_id = report_id;
+                        leds = 1;
+                    }
+                }
+                uint32_t next = (uint32_t)out_off + bits;
+                out_off = next > 0xFFFE ? 0xFFFF : (uint16_t)next;
+                // The body runs to the report's LAST field, padding included.
+                if (matched && out_off != 0xFFFF && (leds || (out->led_bits && out->led_report_id == report_id)))
+                    out->led_bits = out_off;
+                break;
+            }
             default: break;
             }
             // A Main item consumes the local state, always -- including
@@ -321,4 +355,18 @@ int32_t hid_field_read(const struct hid_field *f, const uint8_t *body,
     if (f->is_signed && f->bits < 32 && (v & (1u << (f->bits - 1))))
         v |= ~((1u << f->bits) - 1u);          // sign-extend
     return (int32_t)v;
+}
+
+uint32_t hid_led_report(const struct hid_layout *l, unsigned on, uint8_t *buf, uint32_t cap) {
+    if (!l || !buf || !l->led_bits) return 0;
+    uint32_t id = l->led_report_id ? 1 : 0, len = id + (l->led_bits + 7u) / 8u;
+    if (len > cap) return 0;
+    for (uint32_t i = 0; i < len; i++) buf[i] = 0;
+    if (id) buf[0] = l->led_report_id;
+    for (unsigned k = 0; k <= HID_LED_SCROLL; k++) {
+        const struct hid_field *f = &l->leds[k];
+        if (!f->present || !(on & (1u << k)) || f->bit_off >= l->led_bits) continue;
+        buf[id + (f->bit_off >> 3)] |= (uint8_t)(1u << (f->bit_off & 7));
+    }
+    return len;
 }

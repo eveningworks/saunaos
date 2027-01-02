@@ -1132,3 +1132,30 @@ KTEST("input", "a key press and a pointer move count as a person's input; a rele
     KTEST_ASSERT(q.events >= e3 && q.events <= e4);
     KTEST_ASSERT(q.last_ms >= ms && q.last_ms <= ms4);
 }
+
+// What a password field asks. A broken version that toggled on the release
+// too, or on a repeat, ends where it started: so each step is read.
+KTEST("input", "Caps Lock's state is reported: on with a press, kept through a repeat and the release, off with the next") {
+    SKIP_IF_ROLE_HELD;
+    struct query_input q;
+    uint8_t was = input_leds(), held, kept, off, mods = 0;
+    scheduler_preempt_disable();
+    input_report_key(INPUT_KEY_CAPSLOCK, 1);
+    held = input_leds();
+    input_report_key(INPUT_KEY_CAPSLOCK, 1);   // typematic
+    input_report_key(INPUT_KEY_CAPSLOCK, 0);
+    kept = input_leds();
+    scheduler_preempt_enable();
+    int rc = query_read(QUERY_INPUT, 0, &q, sizeof q);
+    scheduler_preempt_disable();
+    input_report_key(INPUT_KEY_CAPSLOCK, 1);
+    input_report_key(INPUT_KEY_CAPSLOCK, 0);
+    off = input_leds();
+    while (keyboard_try_getchar_mods(&mods) != -1) { }
+    scheduler_preempt_enable();
+    KTEST_ASSERT_EQ(held, was ^ INPUT_LED_CAPS);
+    KTEST_ASSERT_EQ(kept, held);
+    KTEST_ASSERT_EQ(off, was);
+    KTEST_ASSERT_EQ(rc, (int)sizeof q);
+    KTEST_ASSERT_EQ((int)(q.locks & QUERY_INPUT_LOCK_CAPS), (int)(held & INPUT_LED_CAPS));
+}

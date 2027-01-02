@@ -801,6 +801,9 @@ static int record_key(struct uapp_top *t, int key, unsigned mods) {
 // re-read the widget whose value just changed.
 void top_key(struct uapp_top *t, const struct win_event *ev) {
     t->key_taken = 0;
+    // No widget takes it, and a password field draws differently after it
+    // (uui_textbox_caps_lock()).
+    if (ev->a == KEY_CAPS_LOCK) t->dirty = 1;
     // The edit menu outranks everything while it is up: it is the
     // grabbing popup the compositor sends keys for.
     if (g_menu_router == &t->router && uui_editmenu_is_open()) {
@@ -1032,6 +1035,7 @@ void dlg_dispatch(struct uapp_window *w, const struct win_event *ev) {
         return;
     case WIN_EV_FOCUS:
         w->focused = ev->a != 0;
+        w->top.dirty = 1;   // as the main window's: what it shows of the keyboard may be old
         if (d->on_focus) d->on_focus(w, ev->a != 0);
         return;
     case WIN_EV_SUSPENDED:

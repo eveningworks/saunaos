@@ -395,10 +395,13 @@ static void users_open_dialog(struct uapp *a, int mode) {
     uui_button_set(&g_ud_cancel, "Cancel", UD_CANCEL);
     int cap = ugfx_text_width("Current password") + ugfx_char_w();
 
-    UD_CUR[0] = (struct uui_item)UUI_ITEM(label, g_cur_l, 0, .main_size = cap);
+    UD_CUR[0] = (struct uui_item)UUI_ITEM(label, g_cur_l, "users_current_label", .flags = UUI_CENTER, .main_size = cap);
     UD_CUR[1] = (struct uui_item)UUI_ITEM(textbox, g_cur, "users_current", .flags = UUI_FILL_W,
                                    .id = UD_CURRENT);
     UD_CUR_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = UD_CUR, .count = 2 };
+    // One column of fields, evenly spaced: the pair below starts where this
+    // row's field does, and the rows are as far apart as the pair's own.
+    if (mode != U_SET) g_np.label_min = cap + uui_layout_gap(&UD_CUR_ROW);
     UD_BTNS[0] = (struct uui_item)UUI_ITEM(button, g_ud_ok, "users_ok", .id = UD_OK);
     UD_BTNS[1] = (struct uui_item)UUI_ITEM(button, g_ud_cancel, "users_cancel", .id = UD_CANCEL);
     UD_BTN_ROW = (struct uui_layout){ .dir = UUI_ROW, .items = UD_BTNS, .count = 2 };
@@ -416,7 +419,7 @@ static void users_open_dialog(struct uapp *a, int mode) {
     UD[n++] = (struct uui_item)UUI_ITEM(layout, UD_BTN_ROW, 0, .flags = UUI_CENTER);
     UD_FOCUS[nf++] = (struct uui_focusable){ &g_ud_ok, &uui_button_ops };
     UD_FOCUS[nf++] = (struct uui_focusable){ &g_ud_cancel, &uui_button_ops };
-    UD_LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = UD, .count = n };
+    UD_LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = UD, .count = n, .gap = ugfx_char_w() / 2 };
     uui_focus_init(&g_ud_focus, UD_FOCUS, nf);
     uui_focus_set(&g_ud_focus, 0);   // the first field takes the keys at once
     ud_refresh();

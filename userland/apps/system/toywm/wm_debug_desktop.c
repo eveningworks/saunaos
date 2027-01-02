@@ -221,8 +221,8 @@ void cmd_dialog(struct dbg_out *o, int json) {
             dbg_out_jstr(o, pl);   // the account's real name: anything may be in it
             dbg_out_write(o, "\",\"error\":\"");
             dbg_out_jstr(o, pe);
-            dbg_out_printf(o, "\",\"busy\":%s,\"typed\":%d,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d}",
-                           busy ? "true" : "false", typed, px, py, pw, ph);
+            dbg_out_printf(o, "\",\"busy\":%s,\"caps\":%s,\"typed\":%d,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d}",
+                           busy ? "true" : "false", confirm_dialog_caps() ? "true" : "false", typed, px, py, pw, ph);
         }
         int ss, sn, so, sx, sy, sw, sh, rx, ry, rh;
         if (confirm_dialog_signer_state(&ss, &sn, &so, &sx, &sy, &sw, &sh, &rx, &ry, &rh))
@@ -256,8 +256,9 @@ static void cmd_login(struct dbg_out *o) {
     dbg_out_jstr(o, err);
     const char *bd_open; unsigned bd_made; int bd_busy;
     wm_login_backdrop(&bd_open, &bd_made, &bd_busy);
-    dbg_out_printf(o, "\",\"busy\":%s,\"typed\":%d,\"backdrop\":{\"at_open\":\"%s\",\"made\":%u,"
-                   "\"making\":%s},\"controls\":[", busy ? "true" : "false", typed, bd_open, bd_made,
+    dbg_out_printf(o, "\",\"busy\":%s,\"caps\":%s,\"typed\":%d,\"backdrop\":{\"at_open\":\"%s\",\"made\":%u,"
+                   "\"making\":%s},\"controls\":[", busy ? "true" : "false", wm_login_caps() ? "true" : "false",
+                   typed, bd_open, bd_made,
                    bd_busy ? "true" : "false");
     const char *name; int x, y, w, h, hot = wm_login_hot();
     for (int i = 0; wm_login_control(i, &name, &x, &y, &w, &h); i++)

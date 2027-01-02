@@ -96,6 +96,17 @@ QEMU_MOUSE = hexbytes("""
 81 06 c0 c0
 """)
 
+# INVENTED, for the two shapes the captures lack: the keyboard is report 3
+# of a composite, its LEDs are LISTED usages behind two bits of padding, and
+# a second Output report (ID 5, vendor) follows. The Input report's 72 bits
+# must not shift the LEDs, and report 5 must not take the ID.
+LISTED_LEDS = hexbytes("""
+05 01 09 06 a1 01 85 03 05 07 19 e0 29 e7 15 00
+25 01 75 01 95 08 81 02 95 40 81 03 95 02 91 01
+05 08 09 01 09 02 09 03 95 03 91 02 95 03 91 01
+85 05 06 00 ff 09 01 75 08 95 02 91 02 c0
+""")
+
 # QEMU's usb-kbd: the textbook boot keyboard.
 QEMU_KBD = hexbytes("""
 05 01 09 06 a1 01 75 01 95 08 05 07 19 e0 29 e7
@@ -136,6 +147,16 @@ int main(int argc, char **argv) {
     emit("pan", &L.pan);
     emit("mods", &L.mods);
     emit("keys", &L.keys);
+    emit("num", &L.leds[HID_LED_NUM]);
+    emit("caps", &L.leds[HID_LED_CAPS]);
+    emit("scroll", &L.leds[HID_LED_SCROLL]);
+    /* the Output report that lights Caps Lock alone, and one too big for its buffer */
+    uint8_t rep[8];
+    uint32_t rn = hid_led_report(&L, 1u << HID_LED_CAPS, rep, sizeof rep);
+    printf("led_report %u", rn);
+    for (uint32_t z = 0; z < rn; z++) printf(" %u", rep[z]);
+    printf("\n");
+    printf("led_short %u\n", hid_led_report(&L, 7, rep, rn ? rn - 1 : 0));
 
     /* Round trip: build a body from argv[3..] as "field=value" and read
        it back through the layout. */
@@ -232,6 +253,17 @@ def main():
         c.eq("G305 kbd: the keys are an ARRAY, so no button field",
              k["buttons"][0], 0)
 
+        # THE LOCK LEDs: an Output report's own bits, which start at 0
+        # whatever the Input fields before them took.
+        c.eq("G305 kbd: Num, Caps and Scroll Lock at bits 0, 1, 2",
+             (k["num"], k["caps"], k["scroll"]), ((1, 0, 1, 1, 0), (1, 1, 1, 1, 0), (1, 2, 1, 1, 0)))
+        c.eq("G305 kbd: Caps Lock alone is the one byte 2", k["led_report"], (1, 2))
+        c.eq("G305 kbd: a buffer too short gets nothing", k["led_short"], (0,))
+        c.eq("G305 mouse: no lock LEDs", m["led_report"], (0,))
+        ll = run(exe, LISTED_LEDS, False)
+        c.eq("listed LEDs behind padding: Caps Lock at bit 3", ll["caps"], (1, 3, 1, 1, 0))
+        c.eq("...its report is ID 3 and one byte", ll["led_report"], (2, 3, 8))
+
         # --- QEMU's devices, which every other test here runs on ------
         q = run(exe, QEMU_MOUSE, True, extra=(-3, 5))
         c.eq("QEMU mouse: a layout is derived", q["ok"], 1)
@@ -250,6 +282,7 @@ def main():
         c.eq("QEMU kbd: a layout is derived", qk["ok"], 1)
         c.eq("QEMU kbd: 8 modifier bits at bit 0", qk["mods"], (1, 0, 1, 8, 0))
         c.eq("QEMU kbd: 6 key slots of 8 bits at bit 16", qk["keys"], (1, 16, 8, 6, 0))
+        c.eq("QEMU kbd: Caps Lock alone is the one byte 2", qk["led_report"], (1, 2))
 
         # --- asking the wrong question --------------------------------
         c.eq("a mouse descriptor yields no keyboard",

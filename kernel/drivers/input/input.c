@@ -29,7 +29,12 @@
 static const struct input_source *g_sources[MAX_INPUT_SOURCES];
 static int g_count;
 
+static volatile uint8_t g_leds;
+
+uint8_t input_leds(void) { return g_leds; }
+
 void input_set_leds(uint8_t leds) {
+    g_leds = leds;
     for (int i = 0; i < g_count; i++)
         if (g_sources[i]->set_leds) g_sources[i]->set_leds(leds);
 }
@@ -149,12 +154,15 @@ static int input_query_fill(int index, void *out) {
     struct query_input *q = out;
     k_memset(q, 0, sizeof *q);
     input_activity_read(&q->events, &q->last_ms);
+    _Static_assert(QUERY_INPUT_LOCK_CAPS == INPUT_LED_CAPS, "the query hands the LED bits out as they are");
+    q->locks = input_leds();
     return 1;
 }
 
 static const struct query_field input_query_fields[] = {
     QUERY_FIELD(struct query_input, events, QUERY_TYPE_U64),
     QUERY_FIELD(struct query_input, last_ms, QUERY_TYPE_U64),
+    QUERY_FIELD(struct query_input, locks, QUERY_TYPE_U64),
 };
 
 static const struct query_provider input_query_provider = {

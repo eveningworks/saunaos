@@ -97,6 +97,8 @@ struct input_source {
 
 // Tells every source that can show them. Safe from an interrupt handler.
 void input_set_leds(uint8_t leds);
+// The lights as last set: the lock state, which QUERY_INPUT reports.
+uint8_t input_leds(void);
 
 void input_register_source(const struct input_source *src);
 

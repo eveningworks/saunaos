@@ -722,6 +722,7 @@ static int usb_probe(const struct pci_device *d) {
     if (!hc->slots)
         return decline_hc(hc, d, "no memory for %u slots", hc->max_slots);
     hc->nslots = hc->max_slots;
+    for (uint32_t i = 0; i <= hc->max_slots; i++) kmutex_name(&hc->slots[i].ep0_lock, "usb control");
     uint32_t slots = hc->nslots;
     USBT("usb: trace: writing CONFIG=%u\n", slots);
     mw32(hc->op, XHCI_CONFIG, slots);

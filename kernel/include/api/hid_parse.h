@@ -17,8 +17,8 @@
 // and `forward` does not exist on the wire at all.
 //
 // WHAT THIS IS NOT. It is not a general HID parser. It does not do
-// Feature reports, Output reports, Push/Pop, delimiters, or usages it
-// has no use for. It walks the item stream, tracks the state table a
+// Feature reports, Push/Pop, delimiters, or usages it has no use for;
+// of Output reports it reads a keyboard's lock LEDs and nothing else. It walks the item stream, tracks the state table a
 // report's geometry needs, and fills in WHERE the fields it cares about
 // sit. Anything else advances the bit offset and is dropped -- which is
 // the one thing it must get right, because a field it ignores still
@@ -58,7 +58,16 @@ struct hid_layout {
 
     struct hid_field mods;     // keyboard: 8 modifier bits
     struct hid_field keys;     // keyboard: `count` usages, 8 bits each
+
+    // keyboard: its OUTPUT report's lock LEDs, one bit each, by HID_LED_*.
+    // An Output report counts its bits apart from an Input one.
+    struct hid_field leds[3];
+    uint8_t  led_report_id;    // 0 for none, as report_id
+    uint16_t led_bits;         // that report's body, ID byte excluded
 };
+#define HID_LED_NUM    0       // the LED page's usage, less one
+#define HID_LED_CAPS   1
+#define HID_LED_SCROLL 2
 
 // Fills `out` from the descriptor, for the first top-level collection
 // whose usage is Mouse (want_mouse) or Keyboard (!want_mouse).
@@ -78,5 +87,11 @@ int hid_parse_report_descriptor(const uint8_t *desc, uint32_t len,
 // Returns 0 for a field that is absent or that does not fit the report.
 int32_t hid_field_read(const struct hid_field *f, const uint8_t *body,
                        uint32_t body_len, uint8_t index);
+
+// Builds the Output report that lights the LEDs whose bit
+// (1 << HID_LED_*) is in `on`, the report ID first when there is one.
+// Returns its length, or 0 when the device has no such LEDs or the report
+// does not fit `cap`.
+uint32_t hid_led_report(const struct hid_layout *l, unsigned on, uint8_t *buf, uint32_t cap);
 
 #endif // HID_PARSE_H

@@ -31,9 +31,12 @@
 DRIVER_DECLARE("usb-hid", "input", "USB HID keyboards and mice");
 
 // HID class requests, on the INTERFACE.
+#define HID_REQ_SET_REPORT   0x09
 #define HID_REQ_SET_IDLE     0x0A
 #define HID_REQ_SET_PROTOCOL 0x0B
 #define HID_TYPE_CLASS_IF    0x21   // host->device, class, interface
+
+#define HID_REPORT_OUTPUT    2      // SET_REPORT's wValue, high byte
 
 #define HID_PROTO_BOOT       0
 #define HID_PROTO_REPORT     1
@@ -121,6 +124,11 @@ struct hid_dev {
     // not to transmit its fifth button at all (api/hid_parse.h).
     uint8_t use_report;
     struct hid_layout layout;
+    uint8_t leds;           // the INPUT_LED_* this keyboard took last
+    uint8_t leds_asked;     // ...and was last asked for: a refusal is not repeated
+    uint8_t leds_none;      // it has no lock lights this driver can send
+    uint8_t leds_refused;   // said once in the log
+    uint8_t led_report[8];  // a DMA source: the transfer reads it here
     char    name[24];
     struct input_source src;
 };
@@ -153,8 +161,12 @@ int usb_hid_describe(int index, char *buf, uint32_t cap) {
     for (int i = 0; i < MAX_HID; i++) {
         if (!g_hid[i].in_use) continue;
         if (index-- == 0) {
-            k_snprintf(buf, cap, "%s slot %u ep 0x%x",
-                       g_hid[i].name, g_hid[i].slot, g_hid[i].ep);
+            if (g_hid[i].is_mouse)
+                k_snprintf(buf, cap, "%s slot %u ep 0x%x", g_hid[i].name, g_hid[i].slot, g_hid[i].ep);
+            else
+                k_snprintf(buf, cap, "%s slot %u ep 0x%x lights 0x%x%s", g_hid[i].name, g_hid[i].slot,
+                           g_hid[i].ep, g_hid[i].leds, g_hid[i].leds_none ? " none" :
+                           g_hid[i].leds != g_hid[i].leds_asked ? " refused" : "");
             return 1;
         }
     }
@@ -318,6 +330,48 @@ static void hid_kbd_diff_report(struct hid_dev *d, const uint8_t *r, uint32_t le
         boot[2 + k] = (uint8_t)hid_field_read(&L->keys, body, blen, k);
 
     usb_hid_keyboard_diff(d->prev, boot, sizeof boot);
+}
+
+// --- the lock LEDs -----------------------------------------------------
+//
+// A KEY HANDLER CANNOT SEND THEM: it runs in the controller's interrupt,
+// and a control transfer waits for one. So these keyboards have no
+// `set_leds`: the deferred work, which every key wakes, compares the lock
+// state with what each was last asked to show. One plugged in while Caps
+// Lock is on starts at 0, so it is caught up by the same comparison.
+#define LED_TRIES 3   // one transaction error must not leave a light wrong
+
+static uint32_t led_report(struct hid_dev *d, uint8_t leds) {
+    unsigned on = ((leds & INPUT_LED_NUM) ? 1u << HID_LED_NUM : 0) |
+                  ((leds & INPUT_LED_CAPS) ? 1u << HID_LED_CAPS : 0) |
+                  ((leds & INPUT_LED_SCROLL) ? 1u << HID_LED_SCROLL : 0);
+    if (d->use_report) return hid_led_report(&d->layout, on, d->led_report, sizeof d->led_report);
+    d->led_report[0] = (uint8_t)on;   // the boot protocol's one byte has the same order
+    return 1;
+}
+
+void usb_hid_leds_flush(void) {
+    for (int i = 0; i < MAX_HID; i++) {
+        struct hid_dev *d = &g_hid[i];
+        uint8_t want = input_leds();
+        if (!d->in_use || d->is_mouse || d->leds_none || d->leds_asked == want) continue;
+        d->leds_asked = want;
+        uint32_t len = led_report(d, want);
+        if (!len) { d->leds_none = 1; continue; }
+        uint8_t setup[8] = { HID_TYPE_CLASS_IF, HID_REQ_SET_REPORT,
+                             d->use_report ? d->layout.led_report_id : 0, HID_REPORT_OUTPUT,
+                             d->ifnum, 0, (uint8_t)len, 0 };
+        int rc = -1;
+        for (int t = 0; t < LED_TRIES && rc < 0; t++)
+            rc = xhci_control(d->slot, setup, d->led_report, (uint16_t)len, 0);
+        if (rc >= 0) {
+            d->leds = want;
+        } else if (!d->leds_refused) {
+            d->leds_refused = 1;
+            klog_printf(KLOG_WARN "usb: slot %u if %u: the keyboard refused its lock lights\n",
+                        d->slot, d->ifnum);
+        }
+    }
 }
 
 // --- polling ----------------------------------------------------------

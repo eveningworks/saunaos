@@ -484,7 +484,17 @@ void uitest_mount(const char *point, unsigned long long used, unsigned long long
     m->total_bytes = total;
 }
 
+static int g_caps_lock;
+void uitest_caps_lock(int on) { g_caps_lock = on; }
+
 int sys_query_record(unsigned cls, unsigned index, void *out, unsigned len) {
+    if (cls == QUERY_INPUT && !index && len >= sizeof(struct query_input)) {
+        struct query_input r;
+        memset(&r, 0, sizeof r);
+        r.locks = g_caps_lock ? QUERY_INPUT_LOCK_CAPS : 0;
+        memcpy(out, &r, sizeof r);
+        return (int)sizeof r;
+    }
     if (cls == QUERY_FSINFO && g_nmounts && len >= sizeof g_mounts[0]) {
         if (index >= g_nmounts) return 0;
         memcpy(out, &g_mounts[index], sizeof g_mounts[0]);

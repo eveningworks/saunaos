@@ -33,6 +33,11 @@ uint16_t usb_hid_keycode(uint8_t usage);
 // usable IRQ line.
 void usb_hid_service_all(void);
 
+// Sends the lock LEDs (input_leds()) to every keyboard not asked for them yet: a
+// control transfer, so from the controller's deferred work and never from
+// an interrupt.
+void usb_hid_leds_flush(void);
+
 // How many reports have been decoded. A test uses this to tell "the
 // driver never ran" from "the driver ran and decoded nothing", which no
 // assertion on behaviour alone can distinguish.

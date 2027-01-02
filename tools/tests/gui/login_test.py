@@ -41,6 +41,13 @@ WHAT IT CHECKS (users D2b, docs/design/users-design.md)
     person's -- fontd restarted as `user`, at 125%; signing out with them
     live puts the machine's back.
 
+  * (2027-01-02, mockup C) CAPS LOCK, by the real key: on the login screen
+    and on the lock screen `gui login` says it, the amber line is drawn
+    under the field and the mark in it; beside "Wrong password" both lines
+    show, and turning it off takes only its own away.
+  * the Change password dialog's three fields start at one place, as far
+    apart as each other, the first's label level with it.
+
 What a broken version would still pass, and what stops it: a greeter
 that let any password in passes the sign-in, so a wrong one must be
 refused first; a sign-out that only restarted the desktop passes "a
@@ -233,6 +240,107 @@ def network_round(dbg, qmp, tmp):
               str(ctls().get("netcard")))
 
 
+LOGIN_AMBER = (250, 214, 165)   # wm_login.c's AMBER
+MARK = (160, 92, 0)             # the theme's warning ink, the mark in the field
+
+
+def caps_round(dbg, qmp, tmp, where):
+    """Caps Lock on and off again, by the real key, over a field with text in it."""
+    f = {c["name"]: c for c in login_state(dbg).get("controls", [])}.get("field")
+    if not f:
+        check(f"{where}: the field is there for Caps Lock", False, str(login_state(dbg))[:160])
+        return
+    scr = dbg.json("gui state --json")["screen"]
+
+    def near(p, want, tol):
+        return all(abs(a - b) <= tol for a, b in zip(p, want))
+
+    def ink(tag):
+        """(amber pixels in the two lines under the field, the mark's in it)"""
+        dbg.warp_cursor(qmp, scr["w"] - 5, 5, settle=False)
+        dbg.settle()
+        p = os.path.join(tmp, f"login-caps-{tag}.png")
+        qmp.screenshot(p)
+        img = Image.open(p).convert("RGB")
+        under = sum(1 for x in range(f["x"], f["x"] + f["w"]) for y in range(f["y"] + f["h"] + 4, f["y"] + 3 * f["h"])
+                    if near(img.getpixel((x, y)), LOGIN_AMBER, 30))
+        mark = sum(1 for x in range(f["x"] + f["w"] - 2 * f["h"], f["x"] + f["w"] - 2)
+                   for y in range(f["y"] + 3, f["y"] + f["h"] - 3) if near(img.getpixel((x, y)), MARK, 40))
+        return under, mark
+
+    u0, m0 = ink("off")
+    check(f"{where}: with Caps Lock off nothing is said", login_state(dbg).get("caps") is False and m0 == 0,
+          f"{u0} amber under, {m0} in the field")
+    qmp.send_key("caps_lock")
+    on = poll(lambda: login_state(dbg).get("caps") or None, 10, 0.2)
+    check(f"{where}: Caps Lock is said", bool(on), str(login_state(dbg))[:200])
+    u1, m1 = ink("on")
+    check(f"{where}: ...in words under the field", u1 > u0 + 60, f"{u0} -> {u1} amber pixels")
+    check(f"{where}: ...and by the mark in it", m1 > 12, f"{m0} -> {m1} pixels of the mark")
+    msg = login_state(dbg).get("message")
+    qmp.send_key("caps_lock")
+    off = poll(lambda: login_state(dbg).get("caps") is False or None, 10, 0.2)
+    u2, m2 = ink("again")
+    check(f"{where}: turned off, both go and what was there stays", bool(off) and m2 == 0 and abs(u2 - u0) <= 8
+          and login_state(dbg).get("message") == msg, f"{u2} amber (was {u0}), {m2} of the mark, {msg!r}")
+
+
+def change_dialog_round(dbg, qmp, tmp):
+    """Change password's fields in one column (2027-01-02)."""
+    dbg.logs("settings.users: layout", clear=True)
+    click_widget(dbg, "users_change", SETTINGS)
+    if not check("Change... opens its dialog", dbg.wait_window("Change password") is not None):
+        return
+    dbg.window_settled("Change password")
+    d = dialog_widgets(dbg, "Change password", "users_ok")
+    rows = [d.get(n) for n in ("users_current", "newpw_field", "newpw_confirm")]
+    if not check("...laid out with its three fields and the label", all(rows) and "users_current_label" in d, str(sorted(d))):
+        return
+    check("the three fields are one column", len({(r[2], r[4]) for r in rows}) == 1, str(rows))
+    check("...evenly spaced", rows[1][3] - rows[0][3] == rows[2][3] - rows[1][3], str(rows))
+    check("...and the first's label is level with it", abs(d["users_current_label"][1] - rows[0][1]) <= 1,
+          f"label {d['users_current_label']}, field {rows[0]}")
+
+    # CAPS LOCK PRESSED IN ANOTHER WINDOW: the dialog, coming back, draws the
+    # mark at once, with no key of its own to tell it.
+    def mark():
+        p = os.path.join(tmp, "change-caps.png")
+        dbg.settle()
+        qmp.screenshot(p)
+        img = Image.open(p).convert("RGB")
+        x1, cy = rows[0][2] + rows[0][4], rows[0][1]
+        return sum(1 for x in range(x1 - 40, x1 - 2) for y in range(cy - 12, cy + 12)
+                   if all(abs(a - b) <= 40 for a, b in zip(img.getpixel((x, y)), MARK)))
+
+    def locks():
+        return ((dbg.send("sh config get input.locks") or "").split() or ["?"])[0]
+    def back():
+        """To the dialog by Settings' taskbar button: no key and no click of its own."""
+        b = next((b for b in dbg.taskbar()["buttons"] if b.get("title") == SETTINGS), None)
+        if b:
+            dbg.click(b["cx"], b["cy"])
+        return bool(poll(lambda: (dbg.window("Change password") or {}).get("focused") or None, 5, 0.2))
+    dbg.send("gui spawn /bin/wm/apps/notepad")
+    other = poll(lambda: next((w["title"] for w in dbg.windows() if "Notepad" in w["title"]), None), 15, 0.3)
+    if check("another window opens beside the dialog", bool(other) and dbg.focus_window(other)):
+        qmp.send_key("caps_lock")
+        poll(lambda: locks() == "4" or None, 5, 0.2)
+        here = back()
+        m = mark()
+        check("Caps Lock pressed there shows in the dialog when it is back", here and m > 12,
+              f"dialog focused {here}, {m} pixels of the mark")
+        dbg.focus_window(other)
+        qmp.send_key("caps_lock")
+        poll(lambda: locks() == "0" or None, 5, 0.2)
+        here = back()
+        m = mark()
+        check("...and is gone when it was turned off there", here and m == 0,
+              f"dialog focused {here}, {m} pixels of the mark")
+        dbg.close_window(other)
+    dbg.key("0x1b")
+    dbg.wait_gone("Change password")
+
+
 def reveal_round(dbg, qmp, tmp):
     """The field's eye (uui_textbox `revealed`): drawn once something is
     typed, and a click shows the letters, a second the stars again."""
@@ -294,7 +402,7 @@ def click_widget(dbg, name, title):
 def dialog_widgets(dbg, title, want, timeout=8.0):
     """A uapp DIALOG publishes no widget map, only its layout log
     (`settings.users: layout <name> x y w h`, content-relative, behind
-    desktop.layout_log, which enter_gui() turns on): the screen rects."""
+    desktop.layout_log, which enter_gui() turns on): on the screen, each one's centre x and y, then its left, top and width."""
     deadline = time.time() + timeout
     found = {}
     while time.time() < deadline and want not in found:
@@ -307,7 +415,7 @@ def dialog_widgets(dbg, title, want, timeout=8.0):
     if not win:
         return {}
     ox, oy = win["content"]["x"], win["content"]["y"]
-    return {n: (ox + r[0] + r[2] // 2, oy + r[1] + r[3] // 2) for n, r in found.items()}
+    return {n: (ox + r[0] + r[2] // 2, oy + r[1] + r[3] // 2, ox + r[0], oy + r[1], r[2]) for n, r in found.items()}
 
 
 def click_in_dialog(dbg, d, name):
@@ -316,7 +424,7 @@ def click_in_dialog(dbg, d, name):
     return name in d
 
 
-def set_password(dbg):
+def set_password(dbg, qmp, tmp):
     # Through the desktop, so it holds the seat: privd asks about a first
     # password only from the machine. The question is exit_sudo_test.py's.
     dbg.prompt_policy("allow")
@@ -361,6 +469,7 @@ def set_password(dbg):
     have = dbg.widgets(SETTINGS)
     check("the page now offers Change and Remove", "users_change" in have and "users_remove" in have,
           ", ".join(sorted(k for k in have if k.startswith("users"))))
+    change_dialog_round(dbg, qmp, tmp)
     dbg.close_window(SETTINGS)
     return True
 
@@ -449,7 +558,7 @@ def main():
     machine = kernel_values(dbg)
     try:
         want = person_settings(dbg, machine)
-        if set_password(dbg) and sign_out(dbg):
+        if set_password(dbg, qmp, args.tmp) and sign_out(dbg):
             got = kernel_values(dbg)
             check("the login screen has the machine's font size and pointer speed (users D3c)",
                   got == machine, f"{got} vs the machine's {machine}")
@@ -504,12 +613,14 @@ def main():
             network_round(dbg, qmp, args.tmp)
             type_text(dbg, "not-it")
             reveal_round(dbg, qmp, args.tmp)
+            caps_round(dbg, qmp, args.tmp, "login screen")
             dbg.key("0x0a")
             st = poll(lambda: (lambda s: s if "Wrong password" in s.get("message", "") and not s.get("busy")
                                else None)(login_state(dbg)), 20, 0.5)
             check("a wrong password is refused, and the login screen stays", bool(st) and st.get("greeter"),
                   str(login_state(dbg))[:160])
             check("...its field emptied", bool(st) and st.get("typed") == 0, str(st)[:160])
+            caps_round(dbg, qmp, args.tmp, "beside Wrong password")
 
             type_text(dbg, PW)
             dbg.key("0x0a")
